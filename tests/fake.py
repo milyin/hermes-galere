@@ -104,8 +104,10 @@ class Forge:
         self.trace = trace
         self.issues = {}
         self.pulls = {}
+        self.grants = {}
         self.targets = {"demo/project": HEAD}
         self.advances = set()
+        self.comparisons = {}
         self.lose_close = False
 
     def target(self, repo):
@@ -113,6 +115,9 @@ class Forge:
 
     def heads(self):
         return dict(self.targets)
+
+    def comparison(self, repo, base, head):
+        return self.comparisons.get((repo, base, head), {})
 
     def advanced(self, repo, base, head):
         return (repo, base, head) in self.advances
@@ -234,7 +239,7 @@ class Lab:
     def boot(self):
         self.seen = set()
         self.store = Store(self.path, now=self.now, new_id=lambda: f"id{next(self.ids):05d}")
-        self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics))
+        self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics), github=self.forge)
         self.service = Service(self.store, github=self.forge, scheduler=self.engine)
         self.engine.memory = self.service.projects.remember
 

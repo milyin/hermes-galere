@@ -13,7 +13,18 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
-from galere import VERSION, activation, cards, diagnostics, documents, host, runs, staff_models, updates
+from galere import (
+    VERSION,
+    activation,
+    cards,
+    diagnostics,
+    documents,
+    host,
+    runs,
+    staff_models,
+    updates,
+    workspace,
+)
 from galere.manager import Manager
 from galere.prompts import signature
 from galere.store import Error, encode
@@ -21,7 +32,94 @@ from galere.store import Error, encode
 from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
+from .token_stats_browser import forum_turns, standalone
 from .usability import browser
+
+
+def token_lanes(w, folder):
+    forum_turns(w)
+    w.home.now += 1800
+    standalone(w, 42)
+    w.home.now += 3600
+    w.click("Refresh")
+    w.has("≈ 1,200 tokens in view")
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("token-lanes")
+    w.page.set_viewport_size(dict(width=1280, height=1500))
+    timeline = w.root.locator(".gl-timeline")
+    box = timeline.bounding_box()
+    chart = timeline.locator(".gl-axis-row").filter(has_text="Estimated tokens").bounding_box()
+    box["height"] = chart["y"] + chart["height"] - box["y"]
+    w.page.screenshot(path=folder / "token-lanes.png", clip=box)
+    assert not w.failures
+
+
+def review_evidence(w, folder):
+    home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    title = "Measure allocation costs for the new parser"
+    card = home.service.operator(
+        "card.create", dict(project=project, title=title, links={"task": "work:parser"})
+    )
+    home.engine.dispatch()
+    home.finish()
+    home.engine.dispatch()
+    review = home.pending[0]
+    selection = workspace.directory(home.store, review) / workspace.evidence_name(review)
+    selection.mkdir(parents=True)
+    for name in ("timings.csv", "allocations.csv", "README", "SHA256SUMS"):
+        (selection / name).write_bytes(b"x" * 32768)
+    home.finish("accept")
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card " + title)
+    dialog = w.dialog("Card PORT-local-1")
+    dialog.get_by_text("Saved review evidence (1)").click()
+    expect(dialog).to_contain_text("Reviewer · 4 files · 128 KiB")
+    expect(dialog).to_contain_text(f"cards/{card}.evidence-" + review["request"])
+    w.audit("review-evidence")
+    dialog.screenshot(path=folder / "review-evidence.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("review-evidence-phone")
+    assert not w.failures
+
+
+def quiet_host(w, folder):
+    home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    title = "Measure callback latency"
+    home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
+    home.engine.dispatch()
+    home.finish(
+        "blocked",
+        reason="Eight pairs met the load limits. Continue with the remaining 24 pairs.",
+        quiet_host={"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}},
+    )
+    home.now += 60
+    with patch(
+        "galere.scheduler.logical_cpu_load", return_value=dict(enumerate([50, 25, 30, 30, 50, 40, 10, 5]))
+    ):
+        home.engine.dispatch()
+    assert not home.pending
+    w.click("Refresh")
+    w.click("Portside")
+    w.click("Blocked or waiting 1")
+    w.contains("Waiting for quiet host")
+    w.button("Open card " + title).press("Enter")
+    dialog = w.dialog("Card PORT-1")
+    expect(dialog).to_contain_text("selected CPU peak 40%")
+    w.audit("quiet-host")
+    dialog.screenshot(path=folder / "quiet-host.png")
+    assert not w.failures
 
 
 def verification_retry(w, folder):
@@ -44,7 +142,7 @@ def verification_retry(w, folder):
             links={"task": ISSUE, "report": ISSUE + "#issuecomment-1"},
         )
     )
-    assert runs.defer_check(home.store, run, reply, {"tokens": 20})
+    assert runs.defer_check(home.store, run, reply, {"tokens": 20, "token_status": "complete"})
     home.now += 3600
 
     def press(name):
@@ -86,7 +184,7 @@ def verification_retry(w, folder):
     expect(dialog).to_contain_text("Developer · Verifying reply")
     expect(dialog).to_contain_text("Galère saved the Worker’s reply")
     expect(dialog).to_contain_text("The Worker slot is free")
-    expect(dialog.locator(".gl-line").filter(has_text="Developer")).to_contain_text("Verifying reply")
+    expect(dialog.locator(".gl-line").filter(has_text="Developer")).to_contain_text("7s · Verifying reply")
     w.audit("verifying-reply")
     dialog.screenshot(path=folder / "verifying-reply.png")
     w.page.keyboard.press("Escape")
@@ -96,6 +194,17 @@ def verification_retry(w, folder):
     expect(lane).to_contain_text("Developer · Verifying reply")
     w.field("Project").select_option(project)
     expect(lane).to_contain_text("Developer · Verifying reply")
+    w.tab("Events")
+    w.root.get_by_role("button", name=re.compile("^Inspect .*Verifying reply · 7s · 20 tokens")).click()
+    w.click("View session")
+    session = w.root.get_by_role("dialog", name=re.compile("^Developer · "))
+    expect(session).to_contain_text("Working on the test task")
+    expect(session.locator(".gl-tag").first).to_have_text("Verifying reply")
+    w.page.set_viewport_size(dict(width=1280, height=1120))
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("verification-session")
+    session.screenshot(path=folder / "verification-session.png")
     assert not w.failures
 
 
@@ -515,7 +624,13 @@ def gallery(w, folder):
     w.has("Global · 2 / 3")
     decisions = w.root.locator(".gl-line").filter(has=w.page.get_by_role("button", name="View card"))
     expect(decisions.filter(has_text="Remember the selected project")).to_contain_text("PORT-41")
-    capture("overview")
+    w.root.locator(".gl-metrics button").filter(has_text="Worker slots").click()
+    expect(w.field("Running tasks only")).to_be_checked()
+    expect(w.root.locator(".gl-task-row")).to_have_count(2)
+    expect(w.root.locator(".gl-task-row .gl-lane-name small")).to_have_text(
+        ["312 tokens · partial", "Tokens pending"]
+    )
+    capture("running-cards", 560, width=1000)
     w.nav("Project")
     capture("project-navigation", 388, width=668)
     w.field("Project priority").fill("9")
@@ -582,12 +697,14 @@ def gallery(w, folder):
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
     w.click("Tasks · Portside")
-    capture("stats-navigation", 640, width=668)
+    w.click("Shared statistics")
+    capture("stats-navigation", 840, width=668)
+    w.click("Shared statistics")
     w.click("Tasks · Portside")
     capture("stats")
     w.tab("Usage")
     w.root.get_by_role("figure", name="Tokens").wait_for()
-    capture("agent-usage", 842, width=1000)
+    capture("agent-usage", 882, width=1000)
     w.tab("Events")
     w.click("Filter")
     w.field("Find a timeline event").fill("zzzz-missing")
@@ -689,6 +806,9 @@ def gallery(w, folder):
     w.has("Build tools")
     expect(decisions.filter(has_text="Link failed checks")).to_contain_text("PORT-43")
     capture("projects", 640)
+    w.click("Portside")
+    expect(decisions.filter(has_text="Remember the selected project")).to_contain_text("PORT-41")
+    capture("overview")
     w.nav("Cards")
     w.click("List")
     w.click("Filter")
@@ -696,6 +816,10 @@ def gallery(w, folder):
     w.click("Done")
     w.has("Publish the migration checklist")
     capture("all-cards")
+    w.nav("Projects")
+    w.click("Awaiting approval · Portside · 2")
+    expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(2)
+    capture("project-approvals", 500, width=1180)
     assert not w.failures
 
 
@@ -817,3 +941,9 @@ if __name__ == "__main__":
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        token_lanes(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        review_evidence(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        quiet_host(browser(stack, pw, target, Path(tmp)), args.output)

@@ -8,7 +8,7 @@ The menu stays the same across the installation.
 
 | Page | What you can do |
 | --- | --- |
-| **Projects** | Compare repository branches, open cards, Worker slots, approvals and blocked work. Select a count to inspect it. Pause or start automation on the same row. |
+| **Projects** | Compare repository branches, open cards, Worker slots, approvals, blocked work and merging cards. Select a count to inspect it. Pause or start automation on the same row. |
 | **Cards** | Search the combined board. Use **Filter → Project** to narrow the list or tree. |
 | [**Merge Queues**](CARDS.md#merge-queues) | Follow approved PRs by repository and destination branch. Pause or resume a shared queue. |
 | **Stats** | Choose a project or compare them all. Inspect the timeline, events, usage, invalid replies, runs and skips, and the event journal. |
@@ -17,7 +17,7 @@ The menu stays the same across the installation.
 
 [![Three projects with their repositories, Worker slots, decisions and automation controls](images/projects.png)](images/projects.png)
 
-Select a name in **Projects** to open its five tabs. **Overview** shows decisions and progress. **Cards** stays within that project. **Merge Queues** shows its branches, including any shared work. **Workflow** defines the team, operations, pipelines and schedules. The project’s **Settings** tab contains its resources, access rules, backup and YAML. Use **All projects** to return to the list.
+Select a name in **Projects** to open its three tabs. **Overview** shows decisions and progress. Its five counts match the project row and open **Cards**, **Stats** or **Merge Queues** with that project selected. **Workflow** defines the team, operations, pipelines and schedules. The project’s **Settings** tab contains its resources, access rules, backup and YAML. Use **All projects** to return to the list.
 
 Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.
 
@@ -26,6 +26,10 @@ The top-level **Settings** page applies across projects. Use **System** to check
 ## Is this the right project?
 
 Use **Projects → Filter** to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the [project name beside the tabs](images/project-navigation.png) before editing. In [Stats](images/stats-navigation.png), the project selector applies to all six tabs. Choose **All projects** to compare them. In narrow panes, controls wrap onto more lines.
+
+If you pause a project while **Automation** is set to **Not paused**, its row disappears and focus returns to **Filter**. Press Enter, change **Automation** to **Paused** and press Escape to find it again. Your search stays in place. Starting the project removes it from **Paused** and returns focus to **Filter** when you close the startup dialog.
+
+[![Filter has keyboard focus after pausing the last matching project](images/project-filter-focus.png)](images/project-filter-focus.png)
 
 Use **Logs** at the top for [recent checks and background operations](SCHEDULES.md#diagnostic-log). In a dialog, **View diagnostic log** opens matching entries. Close the log to return to the same draft or progress checklist.
 
@@ -55,9 +59,9 @@ Select a topic title to read the conversation and reply. A card link takes you d
 
 ## Where is my task?
 
-For approved PRs, open [Merge Queues](CARDS.md#merge-queues) to check the destination, order and current run. Use the project tab to narrow the list to its repositories.
+For approved PRs, open [Merge Queues](CARDS.md#merge-queues) to check the destination, order and current run. Select **Merging** in **Projects** or **Overview** to see just that project’s destinations.
 
-1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
+1. In the **Projects** table or a project’s **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. Each count opens [the matching cards](CARDS.md#find-cards-by-workflow-details) for that project. Choose **Worker slots** in either place to open [the timeline with running tasks expanded](images/running-cards.png).
 2. In **Cards**, use [**Search all cards**](CARDS.md#find-a-card-by-name-or-issue-number) to find a name, issue number, title, ID or link. It ignores filters and includes closed and parked work. Clear the field to restore your view. Use **Filter** to search within that view.
 3. Open a card. Check its [workflow details](CARDS.md#understand-a-cards-status), links and prerequisites. While a card waits to start, **Preview** shows what it would run now. Once work begins, expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. Expand **Instructions** to check the saved Worker, model and prompts. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
 4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Stats → Runs and skips → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.

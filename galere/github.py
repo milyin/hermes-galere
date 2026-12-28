@@ -627,17 +627,21 @@ class GitHub:
         """Read the exact integrated target in each repository."""
         return {r["name"]: self.target(r) for r in self.cfg["resources"]}
 
-    def advanced(self, repo, base, head):
-        """Check that the reviewed commit is still integrated after the branch moved."""
+    def comparison(self, repo, base, head):
+        """Read the first page, which includes the file changes for the whole comparison."""
         try:
             comparison = self.api(repo, f"compare/{base}...{head}?per_page=1")
         except GitHubResponseError as exc:
             if exc.status == 404:
-                return False
+                return {}
             raise
         if comparison.get("status") not in {"ahead", "behind", "diverged", "identical"}:
             raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
-        return comparison["status"] == "ahead"
+        return comparison
+
+    def advanced(self, repo, base, head):
+        """Check that the reviewed commit is still integrated after the branch moved."""
+        return self.comparison(repo, base, head).get("status") == "ahead"
 
     def issue_record(self, url):
         repo, _, number = reference(self.cfg, url, "issues")

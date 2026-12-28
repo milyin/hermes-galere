@@ -145,7 +145,7 @@ class BrowserHome:
             self.store,
             run["request"],
             raw,
-            metrics={"tokens": 312, **metrics},
+            metrics={"tokens": 312, "token_status": "complete", **metrics},
         )
         assert self.engine.collect(run["request"])
         self.engine.sample()
@@ -312,14 +312,12 @@ class Walk:
             self.nav(parent)
             self.tab(name)
             return
-        if name in ("Overview", "Workflow", "Project", "Project cards"):
+        if name in ("Overview", "Workflow", "Project"):
             tabs = self.root.get_by_role("tablist", name="Project pages")
             if not tabs.count():
                 self.nav("Projects")
                 self.root.locator(".gl-projects .gl-name").first.click()
-            tabs.get_by_role(
-                "tab", name={"Project": "Settings", "Project cards": "Cards"}.get(name, name), exact=True
-            ).click()
+            tabs.get_by_role("tab", name="Settings" if name == "Project" else name, exact=True).click()
             return
         if name == "Runs":
             self.nav("Stats")

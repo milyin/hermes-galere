@@ -20,6 +20,8 @@ import {
   ListDialog,
   LogLink,
   RunLink,
+  runDuration,
+  runState,
   Pairs,
   Panel,
   Sheet,
@@ -29,6 +31,7 @@ import {
   cardDisk,
   copy,
   format,
+  formatBytes,
   id,
   label,
   paint,
@@ -46,6 +49,7 @@ import {
   allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, prerequisiteOptions,
   priorityOrder, shortcuts,
 } from './card-board.mjs'
+import { tokenReport, tokenText } from './token-usage.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
 import { Topics } from './forum'
@@ -78,6 +82,8 @@ const activityNames = {
   'pipeline.stalled': 'Card stalled',
   'pipeline.reselected': 'Queued step changed',
   'pipeline.review_restored': 'Workspace check failed',
+  'host.wait': 'Waiting for a quiet host',
+  'host.resumed': 'Resumed on a quiet host',
   'pipeline.loop': 'Repeated route paused',
   'pipeline.preflight': 'Evidence changed before a turn',
   'pipeline.renamed': 'Pipeline renamed for future starts',
@@ -97,6 +103,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
+  'workspace.evidence': 'Review evidence saved on disk',
   'workspace.saved': 'Card scratch directory saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
@@ -171,7 +178,7 @@ function EventList({ events, cards = null, all = false }) {
                 {x.kind === 'pipeline.transition' &&
                   ' → ' + (x.details.target || x.details.destination + ' / ' + x.details.state)}
                 {x.details.revision ? ' · ' + id(x.details.revision) : ''}
-                {x.kind === 'workspace.saved'
+                {x.kind === 'workspace.saved' || x.kind === 'workspace.evidence'
                   ? row && ' · See card details for the recovery location.'
                   : x.details.message && ' · ' + x.details.message}
                 {x.kind === 'plan.updated' && x.details.url && (
@@ -382,7 +389,7 @@ function Runs({ runs, row }) {
             cardLabel(card) || r.job || r.card_name
           )}
           <p>
-            {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
+            {format(r.start)} · {runDuration(r, state.now)} ·{' '}
             {r.awaiting_collection ? 'Reply received · awaiting scheduler' : status}
           </p>
         </div>
@@ -923,10 +930,9 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
   })
 }
 
-function FactFilters({ filters, change, cards, scoped }) {
-  const { state, project } = useApp()
-  const cfg = project.config
-  const boards = Object.values(state.boards || {})
+function FactFilters({ filters, change, cards }) {
+  const { state } = useApp()
+  const boards = Object.values(state.boards)
   const names = (key) => boards.flatMap((b) => b[key])
   // Include captured definitions and retain a saved choice when its last card moves on.
   function choices(key, names = [], describe = (v) => v) {
@@ -934,11 +940,7 @@ function FactFilters({ filters, change, cards, scoped }) {
     return [...values].filter((v) => v && v !== '-').sort().map((v) => [v, describe(v)])
   }
   const check = (v) => state.catalog.checks[v]?.title || v
-  const workers = scoped ? Object.keys(cfg.workers) : names('workers')
-  const pipelines = scoped ? Object.keys(cfg.pipelines) : state.projects.flatMap((p) => p.pipelines)
-  const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
-  const steps = !scoped ? names('steps') : placements.map(([key]) => key)
-  const outcomes = !scoped ? names('outcomes') : placements.flatMap(([, node]) => Object.keys(node.on))
+  const pipelines = state.projects.flatMap((p) => p.pipelines)
   const prerequisites = prerequisiteOptions(cards, filters)
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
     prerequisites.set(filters.prerequisite, null)
@@ -951,17 +953,15 @@ function FactFilters({ filters, change, cards, scoped }) {
       />
       <div className="gl-list-options gl-card-filters">
         <FilterFields values={filters} change={change} fields={[
-          ...(scoped ? [] : [
-            { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
-          ]),
+          { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
           { key: 'pipeline', label: 'Pipeline', options: [
             ['', 'All pipelines'], ...choices('pipeline', pipelines),
           ] },
           { key: 'step', label: 'Step', options: [
-            ['', 'All steps'], ...choices('step', steps),
+            ['', 'All steps'], ...choices('step', names('steps')),
           ] },
           { key: 'worker', label: 'Assigned Worker', options: [
-            ['', 'All assignments'], ['-', 'No Worker'], ...choices('worker', workers),
+            ['', 'All assignments'], ['-', 'No Worker'], ...choices('worker', names('workers')),
           ] },
           { key: 'decision', label: 'Pending decision', options: [
             ['', 'All decisions'], ['-', 'No decision'], ...choices('decision', Object.keys(state.catalog.waits), check),
@@ -970,20 +970,20 @@ function FactFilters({ filters, change, cards, scoped }) {
             ['', 'All checks'], ['-', 'No check'], ...choices('check', Object.keys(state.catalog.operations), check),
           ] },
           { key: 'outcome', label: 'Last outcome', options: [
-            ['', 'All outcomes'], ['-', 'No outcome'], ...choices('outcome', [...outcomes, 'failed', 'cancelled']),
+            ['', 'All outcomes'], ['-', 'No outcome'], ...choices('outcome', [...names('outcomes'), 'failed', 'cancelled']),
           ] },
           { key: 'run', label: 'Run state', options: [
             ['', 'All run states'], ['-', 'No active run'], ...choices('run', ['reserved', 'running', 'verifying'], tagLabel),
           ] },
           { key: 'runner', label: 'Worker on run', options: [
-            ['', 'All Workers'], ...choices('runner', workers),
+            ['', 'All Workers'], ...choices('runner', names('workers')),
           ] },
           { key: 'hold', label: 'Hold', options: [
             ['', 'All holds'], ['unparked', 'Except parked'], ['-', 'No hold'],
             ['controlled', 'Operator control'], ['parked', 'Parked'],
           ] },
           { key: 'stop', label: 'Step interruption', options: [
-            ['', 'All steps'], ['-', 'None'], ...choices('stop', ['blocked', 'invalid', 'stalled'], tagLabel),
+            ['', 'All steps'], ['-', 'None'], ...choices('stop', ['blocked', 'quiet_host', 'invalid', 'stalled'], tagLabel),
           ] },
           { key: 'unmet', label: 'Unmet prerequisites', options: [
             ['', 'All cards'], ['some', 'One or more'], ['none', 'None'],
@@ -998,21 +998,15 @@ function FactFilters({ filters, change, cards, scoped }) {
   )
 }
 
-export function Cards({ scoped = false }) {
-  const { state, open, destination, ctx, cardQueries } = useApp()
-  const cards = scoped ? state.cards : state.allCards
-  const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
+export function Cards() {
+  const { state, open, destination, ctx, cardQuery, setCardQuery } = useApp()
+  const cards = state.allCards
+  const disk = useQuery('workspace_usage', { project: '' }, 60000)
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
   const filterButton = useRef()
   const filterSearch = useRef()
-  const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
-  // Overview shortcuts start with the whole count. A normal visit resumes this board's query.
-  const [query, setQuery] = useState(() => destination ? '' : cardQueries.current.get(storageKey) || '')
-  function search(value) {
-    cardQueries.current.set(storageKey, value)
-    setQuery(value)
-  }
+  const storageKey = 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
     const owner = saved.filters.project
@@ -1020,7 +1014,13 @@ export function Cards({ scoped = false }) {
       return { ...saved, filters: { ...saved.filters, project: '' } }
     return saved
   })
+  // A project count opens with its own empty search. Dismissing it restores the saved view.
   const [shortcut, choose] = useState(destination)
+  const query = shortcut ? shortcut.query || '' : cardQuery
+  function search(value) {
+    if (shortcut) choose({ ...shortcut, query: value })
+    else setCardQuery(value)
+  }
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
@@ -1034,13 +1034,14 @@ export function Cards({ scoped = false }) {
     setView(next)
     ctx.storage.set(storageKey, next)
   }
-  function selectFacts(filters) {
+  function selectFacts(filters, text = query) {
+    setCardQuery(text)
     choose(null)
     update({ filters })
   }
   const newCard = () => {
-    const project = scoped || state.projects.length === 1 ? state.project.id : filters.project
-    if (project && (scoped || state.boards[project])) open('edit', { project })
+    const project = state.projects.length === 1 ? state.project.id : filters.project
+    if (project && state.boards[project]) open('edit', { project })
     else open('chooseProject')
   }
   const tree = !!view.tree
@@ -1061,8 +1062,12 @@ export function Cards({ scoped = false }) {
         }
       >
         <div className="gl-switch" role="group" aria-label="Cards view">
-          <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
-          <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
+          <button autoFocus={!!destination && !tree} aria-pressed={!tree} onClick={() => update({ tree: false })}>
+            List
+          </button>
+          <button autoFocus={!!destination && tree} aria-pressed={tree} onClick={() => update({ tree: true })}>
+            Tree
+          </button>
         </div>
         <input
           type="search"
@@ -1083,15 +1088,9 @@ export function Cards({ scoped = false }) {
               {searching && <><br />Filters paused</>}
             </>
           }
-          clear={() => {
-            search('')
-            selectFacts({ scope: [] })
-          }}
+          clear={() => selectFacts({ scope: [] }, '')}
           selectAll={() => selectFacts(allFilters)}
-          restore={() => {
-            search('')
-            selectFacts(defaultFilters)
-          }}
+          restore={() => selectFacts(defaultFilters, '')}
         >
           {searching && (
             <div className="gl-row">
@@ -1111,15 +1110,15 @@ export function Cards({ scoped = false }) {
             {shortcuts.map(({ shortcut: key, label: name }) => (
               <Button
                 key={key}
-                aria-pressed={shortcut === key}
-                onClick={() => choose(shortcut === key ? null : key)}
+                aria-pressed={shortcut?.key === key}
+                onClick={() => choose(shortcut?.key === key ? null : { key, project: filters.project, query })}
               >
                 {name}
               </Button>
             ))}
           </div>
-          <p>Combine filters to narrow the list. Changing a filter replaces the shortcut and saves your choices on this device.</p>
-          <FactFilters filters={filters} change={selectFacts} cards={cards} scoped={scoped} />
+          <p>Press a shortcut again to return to saved filters. Changing a filter replaces the shortcut and saves your choices on this device.</p>
+          <FactFilters filters={filters} change={selectFacts} cards={cards} />
         </ListDialog>
         <ListDialog
           name="Columns"
@@ -1172,8 +1171,7 @@ export function Cards({ scoped = false }) {
                     {row.title}
                   </button>
                   <p>
-                    {!scoped && <>{projectName(state, row.project)} · </>}
-                    <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
+                    {projectName(state, row.project)} · <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
                     {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
                     {!tree && row.dependencies.length
                       ? ' · ' +
@@ -1235,7 +1233,7 @@ export function Cards({ scoped = false }) {
           />
         ) : !cards.length ? (
           <div className="gl-pad">
-            {(scoped || state.projects.length === 1) && <Intake />}
+            {state.projects.length === 1 && <Intake />}
             <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
           </div>
         ) : searching ? (
@@ -1252,14 +1250,7 @@ export function Cards({ scoped = false }) {
               {query.trim() && (
                 <Button onClick={() => applyToolbarSearch(query)}>Search without filters</Button>
               )}
-              <Button
-                onClick={() => {
-                  setQuery('')
-                  choose('All')
-                }}
-              >
-                Show all cards
-              </Button>
+              <Button onClick={() => choose({ key: 'All' })}>Show all cards</Button>
             </div>
           </Empty>
         )}
@@ -1272,7 +1263,7 @@ export function Cards({ scoped = false }) {
             approval. Choose <b>Wait for closure</b> if you need its integrated result. Delivery always waits
             for closure.
           </p>
-          {(scoped || state.projects.length === 1) && <Intake />}
+          {state.projects.length === 1 && <Intake />}
         </Help>
       )}
     </>
@@ -1695,6 +1686,19 @@ function NextAction({ row, queued, terminal }) {
           <Doc topic="loops">Visit limits</Doc>
         </>
       ) : 'Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.'
+    if (row.quiet_host) {
+      const { limits, reading } = row.quiet_host
+      const selected = limits.per_cpu
+      return (
+        <>
+          The Worker slot is free. Galère checks CPU use for two seconds before resuming {step}.
+          {' '}Host limit · {limits.max_busy_cpus} busy {limits.max_busy_cpus === 1 ? 'CPU' : 'CPUs'}.
+          {selected && <> Logical CPUs {selected.ids.join(', ')} · at most {selected.max_percent}% each.</>}
+          {reading && <> Last sample · {reading}.</>}
+          {' '}Retry step skips this wait. The benchmark still has to verify its own conditions.
+        </>
+      )
+    }
     if (row.stop === 'blocked')
       return 'Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with ' + step + '.'
     if (wait === 'proposal')
@@ -1876,6 +1880,7 @@ export function CardSheet({ card, target }) {
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
   const saved = data.saved_workspaces || []
+  const evidence = data.saved_evidence || []
   const send = (action, extra = {}, done) =>
     act('card.' + action, { project: row.project, card, ...extra }, done)
   const confirm = (name, note, action) =>
@@ -1964,6 +1969,23 @@ export function CardSheet({ card, target }) {
         {projectName(state, row.project)} · Card disk now · {cardDisk(disk, card)}
         {data.cleanup_pending && ' · Cleanup pending. Galère retries after work stops on the next scheduler check.'}
       </p>
+      {evidence.length > 0 && (
+        <details>
+          <summary>Saved review evidence ({evidence.length})</summary>
+          {evidence.map(({ seq, at, details }) => (
+            <p key={seq}>
+              {format(at, true)} · {details.worker} · {details.files} {details.files === 1 ? 'file' : 'files'} ·{' '}
+              {formatBytes(details.size)}
+              <br />
+              <code>{details.folder}</code>
+            </p>
+          ))}
+          <p>
+            Find each folder under the project scratch directory used for that review. These files stay
+            on disk after card cleanup. Remove them when you no longer need them.
+          </p>
+        </details>
+      )}
       {saved.length > 0 && (
         <details>
           <summary>Card scratch directories saved on restart ({saved.length})</summary>
@@ -2271,11 +2293,11 @@ export function Session({ run, card, info }) {
       {meta && (
         <>
           <div className="gl-row">
-            <Tag value={meta.state} />
+            <Tag value={runState(meta)} />
             {!!meta.awaiting_collection && <span>Reply received · awaiting scheduler</span>}
             {meta.result && <b>{meta.result}</b>}
             {format(meta.start, true)}
-            <small>{age((meta.finish || state.now) - meta.start)}</small>
+            <small>{runDuration(meta, state.now)}</small>
           </div>
           {cfg && (
             <Pairs
@@ -2308,7 +2330,7 @@ export function Session({ run, card, info }) {
                 ['Revision', cfg.version],
                 ['Identity', Object.values(cfg.identity || {}).join(', ') || 'Hermes profile'],
                 ['Session', session?.thread || meta.session],
-                ['Tokens', meta.metrics?.tokens],
+                ['Tokens', tokenText(tokenReport(meta))],
                 ['Card disk now', card ? cardDisk(disk, card) : null],
               ].filter(([, v]) => v != null)}
             />

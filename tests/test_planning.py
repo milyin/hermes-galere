@@ -61,7 +61,7 @@ def publish(lab, **kw):
     return note
 
 
-def candidate(tmp_path):
+def candidate(tmp_path, *, extra=""):
     lab = Lab(tmp_path, schedules=PLAN_JOB)
     parent = objective(lab)
     lab.forge.open(CHILD)
@@ -69,7 +69,7 @@ def candidate(tmp_path):
     lab.engine.tick(timers=False)
     architect = lab.active("Architect")
     assert architect["card"] == parent and "assessment" in architect["context"]
-    note = assessment(lab, architect, verify=True)
+    note = assessment(lab, architect, verify=True, extra=extra)
     lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
     reviewer = lab.active("Reviewer")
     assert reviewer["card"] == parent and reviewer["context"]["links"] == dict(task=ISSUE, plan=PLAN)
@@ -565,6 +565,44 @@ def completed_umbrella(lab, **changes):
     return issue
 
 
+@pytest.mark.parametrize("comment", [True, False])
+def test_timeline_distinguishes_verified_consent_from_local_completion(tmp_path, comment):
+    lab, parent, _, _ = candidate(tmp_path)
+    lab.t = 1010
+    if comment:
+        approve(lab, parent)
+    else:
+        lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+        completed_umbrella(lab)
+    lab.t = 1020
+    lab.reconcile_sources()
+    proof = lab.tool("confirm", card=parent, **({"comment": DECISION} if comment else {}))
+    assert proof["operator"] == "operator"
+    lab.t = 1030
+    lab.boot()
+    lab.tool("close", card=parent)
+    for project_id in ("", lab.project):
+        stats = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1031)
+        )
+        approval, completion = stats["timeline"]
+        assert approval["at"] == lab.epoch + 1020 and completion["at"] == lab.epoch + 1030
+        assert approval["actor"] == completion["actor"] == completion["initiator"] == "GitHubManager"
+        assert approval["initiator"] == "operator"
+        assert approval["details"]["step"] == "decision" and approval["details"]["state"] == "close"
+        assert completion["details"]["step"] == "close" and completion["details"]["target"] == "Complete"
+        assert DECISION not in str(approval) and REVIEW not in str(approval)
+
+    # A legacy mark cannot borrow attribution from the card's current proof.
+    with lab.store.transaction() as tx:
+        tx.execute(
+            "UPDATE events SET details=json_remove(details,'$.initiator') WHERE seq=?", approval["seq"]
+        )
+    past = lab.service.read("stats", dict(start=lab.epoch + 1019, end=lab.epoch + 1021))
+    (legacy,) = past["timeline"]
+    assert legacy["actor"] == "GitHubManager" and legacy["initiator"] is None
+
+
 def test_completed_closure_after_review_is_agreement_without_a_github_write(tmp_path, monkeypatch):
     lab, parent, _, report = candidate(tmp_path)
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
@@ -749,6 +787,166 @@ def test_target_advance_cannot_hide_changed_evidence(tmp_path, change, monkeypat
     lab.reconcile_sources()
     row = lab.board()[parent]
     assert row["phase"] in {"work", "tracking"} and not row["acceptance"]
+
+
+UNRELATED = """Unrelated path: demo/project examples/c/
+Unrelated path: demo/project docs/clients.md#L40-L90
+Unrelated path: demo/project notes.txt"""
+
+
+def advance_client(lab, revision, *extra):
+    head = revision * 40
+    lab.forge.targets["demo/project"] = head
+    lab.forge.comparisons["demo/project", HEAD, head] = {
+        "status": "ahead",
+        "files": [
+            {"filename": "examples/c/client.c", "status": "added"},
+            {"filename": "notes.txt", "status": "removed"},
+            {
+                "filename": "docs/clients.md",
+                "status": "modified",
+                "patch": "@@ -52,2 +52,3 @@ C example\n before\n+extra\n after",
+                "additions": 1,
+                "deletions": 0,
+            },
+            *extra,
+        ],
+    }
+
+
+def test_open_goal_waits_for_explicit_approval_across_unrelated_advances(tmp_path):
+    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
+    assert "Unrelated path:" in next(
+        e["prompt"] for e in lab.trace if e.get("worker") == "Architect" and "prompt" in e
+    )
+    assert "Check every Unrelated path" in lab.trace[-1]["prompt"]
+    assert "docs/clients.md#L40-L90" in lab.trace[-1]["prompt"]
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    original = lab.board()[parent]
+    for revision in "23456":
+        advance_client(lab, revision)
+        lab.boot()
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+        row = lab.board()[parent]
+        assert row["node"] == "decision" and not row["acceptance"] and not lab.pending
+        assert row["plan"] == original["plan"] and row["links"] == original["links"]
+    with pytest.raises(Error, match="operator"):
+        lab.tool("confirm", card=parent)
+    assert lab.forge.issues[ISSUE]["state"] == "open"
+    decision = item("operator", DECISION, "I approve the goal", updated_at="2026-01-01T05:00:00Z")
+    lab.forge.issues[ISSUE]["comments_log"].append(decision)
+    advance_client(lab, "7")
+    accepted = lab.tool("confirm", card=parent, comment=DECISION)
+    advance_client(lab, "8")
+    lab.reconcile_sources()
+    assert lab.board()[parent]["acceptance"] == accepted
+    advance_client(lab, "9")
+    lab.tool("close", card=parent)
+    assert lab.board()[parent]["closed"]
+    assert sum(event["operation"] == "worker.request" for event in lab.trace) == 2
+
+
+@pytest.mark.parametrize("change", ["shared", "plan", "goal", "child", "review"])
+def test_open_goal_rechecks_live_evidence_after_unrelated_work(tmp_path, change):
+    lab, parent, note, report = candidate(tmp_path, extra=UNRELATED)
+    approve(lab, parent)
+    lab.t += 10
+    advance_client(lab, "2")
+    lab.reconcile_sources()
+    assert lab.board()[parent]["node"] == "decision"
+    lab.t += 10
+    if change == "shared":
+        advance_client(lab, "3", {"filename": "shared/library.rs", "status": "modified"})
+    elif change == "plan":
+        note["body"] = note["body"].replace("examples/c/", "examples/")
+    elif change == "goal":
+        lab.forge.issues[ISSUE]["body"] += "Include the C client."
+    elif change == "child":
+        lab.forge.issues[CHILD]["state"] = "open"
+    else:
+        report["body"] += " Amended"
+    with pytest.raises(Error):
+        lab.tool("confirm", card=parent, comment=DECISION)
+    lab.reconcile_sources()
+    row = lab.board()[parent]
+    assert row["phase"] in {"tracking", "work"} and not row["acceptance"]
+    if change == "shared":
+        for project_id in ("", lab.project):
+            stats = lab.service.read(
+                "stats", dict(project=project_id, start=lab.now() - 11, end=lab.now() + 1)
+            )
+            (move,) = stats["timeline"]
+            assert move["at"] == lab.now() and move["initiator"] == "GitHubManager"
+            assert move["details"]["state"] == "assess"
+
+
+@pytest.mark.parametrize("scan", [False, True])
+@pytest.mark.parametrize("interruption", ["acknowledgement", "commit"])
+def test_scoped_comment_approval_survives_interrupted_close(tmp_path, monkeypatch, scan, interruption):
+    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
+    approve(lab, parent)
+    advance_client(lab, "2")
+    accepted = lab.tool("confirm", card=parent, comment=DECISION)
+    issue = lab.forge.issues[ISSUE]
+    manager = Manager(lab.store, lab.project, lab.forge)
+    if interruption == "acknowledgement":
+        lab.forge.lose_close = True
+    else:
+        check = manager._check_closing
+
+        def interrupt_after_write(tx, row):
+            if issue["state"] == "closed":
+                issue.update(state_reason="completed", closed_by={"login": "example[bot]"})
+                raise Error("interrupted commit")
+            return check(tx, row)
+
+        monkeypatch.setattr(manager, "_check_closing", interrupt_after_write)
+    with pytest.raises(Error, match=interruption):
+        manager.close({"card": parent})
+    assert issue["state"] == "closed" and not lab.board()[parent]["closed"]
+    lab.boot()
+    if scan:
+        lab.reconcile_sources()
+        assert lab.board()[parent]["acceptance"] == accepted
+    lab.tool("close", card=parent)
+    row = lab.board()[parent]
+    assert row["closed"] and row["acceptance"] == accepted
+    assert sum(event.get("action") == "close" for event in lab.trace) == 1
+    assert sum(event["operation"] == "worker.request" for event in lab.trace) == 2
+
+
+@pytest.mark.parametrize("attempt", ["first", "retry", "reconcile"])
+@pytest.mark.parametrize("change", ["shared", "withdraw"])
+def test_comment_approval_still_checked_at_close_after_unrelated_work(tmp_path, change, attempt):
+    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
+    comment = approve(lab, parent)
+    lab.tool("confirm", card=parent, comment=DECISION)
+    advance_client(lab, "2")
+    if attempt != "first":
+        lab.forge.lose_close = True
+        with pytest.raises(Error, match="acknowledgement"):
+            lab.tool("close", card=parent)
+        lab.boot()
+    if change == "shared":
+        advance_client(lab, "3", {"filename": "shared/library.rs", "status": "modified"})
+        lab.forge.advances.add(("demo/project", HEAD, "3" * 40))
+    else:
+        comment["body"] = "Wait"
+    if attempt == "reconcile":
+        lab.reconcile_sources()
+    with pytest.raises(Error):
+        lab.tool("close", card=parent)
+    row = lab.board()[parent]
+    assert not row["closed"] and not row["acceptance"]
+    assert lab.forge.issues[ISSUE]["state"] == ("open" if attempt == "first" else "closed")
+
+
+def test_scope_only_applies_after_independent_acceptance(tmp_path):
+    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
+    advance_client(lab, "2")
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    assert lab.board()[parent]["node"] == "assess"
 
 
 def test_repeated_target_changes_pause_at_the_visit_limit(tmp_path):

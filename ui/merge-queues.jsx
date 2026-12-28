@@ -188,10 +188,10 @@ function Queue({ queue, now }) {
   )
 }
 
-export function MergeQueues({ projectId }) {
+export function MergeQueues() {
   const { state, destination } = useApp()
   const [selected, select] = useState(destination?.project || '')
-  const scope = projectId || (state.boards?.[selected] ? selected : '')
+  const scope = state.boards?.[selected] ? selected : ''
   const data = useQuery('merge.queues', {}, 5000)
   const groups = data?.queues.filter((q) => !scope || q.projects.includes(scope))
   return (
@@ -200,16 +200,14 @@ export function MergeQueues({ projectId }) {
         name="Merge Queues"
         note="One queue per destination branch. Cards waiting for prerequisites join the numbered order when they can merge."
       >
-        {!projectId && (
-          <select aria-label="Project" value={scope} onChange={(e) => select(e.target.value)}>
-            <option value="">All projects</option>
-            {projectOptions(state).map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        )}
+        <select autoFocus={!!destination?.project} aria-label="Project" value={scope} onChange={(e) => select(e.target.value)}>
+          <option value="">All projects</option>
+          {projectOptions(state).map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
         <Doc topic="queues" standalone>
           Guide
         </Doc>

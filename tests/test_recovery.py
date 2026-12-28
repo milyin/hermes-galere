@@ -18,7 +18,7 @@ from galere.scheduler import slots
 from galere.service import Service
 from galere.store import Store
 
-from .copilot_provider import install
+from .copilot_provider import install, share_package
 from .fake import project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
@@ -63,7 +63,10 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
     )
     launcher.chmod(0o700)
     env = dict(
-        PATH=str(folder) + ":" + os.environ["PATH"], HOME=str(tmp_path), CODEX_HOME=str(tmp_path / "codex")
+        PATH=str(folder) + ":" + os.environ["PATH"],
+        HOME=str(tmp_path),
+        CODEX_HOME=str(tmp_path / "codex"),
+        TMPDIR=str(tmp_path),
     )
     if os.environ.get("GALERE_TEST_SYSTEMD") == "1":
         env.update({k: os.environ[k] for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")})
@@ -84,6 +87,7 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
     with endpoint(respond) as (port, calls):
         codex_home(tmp_path / "codex", port)
         if harness == "copilot":
+            share_package(tmp_path)
             install(folder, port)
         subprocess.run([str(launcher), "dispatch"], env=env, cwd=tmp_path, check=True, timeout=15)
         try:

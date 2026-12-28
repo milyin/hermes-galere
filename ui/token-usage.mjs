@@ -1,3 +1,42 @@
+export function tokenReport(run) {
+  if ((run.agent_type ?? run.kind) === 'merge') return null
+  const { tokens, token_status } = run.metrics || {}
+  const pending = run.finish == null && run.metrics?.worker_finished == null && tokens == null
+  return { tokens, token_status: token_status ?? (pending ? 'pending' : 'unknown') }
+}
+
+// A lane can contain adjacent turns, skips and refusals. Sum whole reports
+// once per run, independently of which labels fit inside the blocks.
+export function laneTokens(events) {
+  let total = null
+  for (const event of events) {
+    if (event.kind !== 'run') continue
+    const report = tokenReport(event)
+    if (!report) continue
+    if (!total) total = report
+    else {
+      if (report.tokens != null) total.tokens = (total.tokens ?? 0) + report.tokens
+      if (report.token_status !== total.token_status) total.token_status = 'partial'
+    }
+  }
+  return total
+}
+
+const number = new Intl.NumberFormat()
+export function tokenText(report, unit = '') {
+  if (!report?.token_status) return '—'
+  const { tokens, token_status: status } = report
+  if (tokens == null) {
+    const reason = status === 'partial' ? 'partial · no total' : status
+    return unit ? 'Tokens ' + reason : reason[0].toUpperCase() + reason.slice(1)
+  }
+  return number.format(tokens) + unit + (status === 'complete' ? '' : ' · ' + status)
+}
+
+export function incompleteTokens(usage) {
+  return usage.some((row) => row.token_status && row.token_status !== 'complete')
+}
+
 // Timeline entries have a total, not a series of per-call timestamps. Spread
 // it across the full run before clipping to the selected interval. Fixed-width
 // bins keep short turns visible even in the 30-day view.

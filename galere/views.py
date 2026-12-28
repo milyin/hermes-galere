@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, terminal
+from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, queues, terminal
 from .app_settings import service_apps
 from .config import settings
-from .scheduler import slots
+from .scheduler import WORKER_SLOT, slots
 from .store import Error
+from .usage import merge as merge_usage
 
 EVENT_FIELDS = "e.*, (SELECT name FROM cards WHERE id=e.card) AS card_name"
 
@@ -56,6 +57,7 @@ def card_views(tx, project):
     if not rows:
         return rows
     cfg = tx.project(project)["config"]
+    destinations = {queues.destination(repo["name"], repo["branch"]) for repo in cfg["resources"]}
     # Look up the latest operation in this execution via card_history. A decision
     # or automatic check can move the card after the last Worker has finished.
     outcomes = tx.all(
@@ -108,6 +110,9 @@ def card_views(tx, project):
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = _assignment(step)
+            if step.get("operation") == "merge":
+                # Approvals retain their original targets after a project edit.
+                row["in_project_queue"] = not destinations.isdisjoint(queues.targets(row).values())
             if step.get("wait") == "objective":
                 row["objective_closure"] = _objective_closure(tx, row, cfg["operator"])
     return rows
@@ -282,6 +287,11 @@ def detail(tx, card):
                WHERE card=? AND kind='workspace.saved' ORDER BY seq DESC""",
             card,
         ),
+        "saved_evidence": tx.all(
+            """SELECT seq, at, run, details FROM events
+               WHERE card=? AND kind='workspace.evidence' ORDER BY seq DESC""",
+            card,
+        ),
         "sessions": sessions,
         "terminal": connected,
         "runs": [
@@ -371,7 +381,7 @@ def status_changes(tx, project, start, end):
            WHERE e.card IS NOT NULL AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
              AND e.kind IN ('pipeline.transition','pipeline.preflight','pipeline.loop','pipeline.invalid',
                             'pipeline.stalled','pipeline.reselected','pipeline.review_restored',
-                            'plan.reconsider','plan.cycle','repair.applied',
+                            'plan.reconsider','plan.cycle','repair.applied','host.wait','host.resumed',
                             'card.restart','card.take','card.release','card.park','card.unpark',
                             'card.delete','card.retry','card.route','card.repair','card.tracking')
              AND (e.kind NOT IN ('card.take','card.park') OR e.kind IS NOT (
@@ -385,11 +395,20 @@ def status_changes(tx, project, start, end):
         end,
     )
     previous = {}
+    quiet_requests = set()
     for row in rows:
         event = row.pop("kind")
         details = row.pop("details")
         worker = row.pop("worker")
         card = row["card"]
+        # The initial request also emits host.wait in the same transaction.
+        # A lost reply on a later run returns to waiting without a transition.
+        if event == "pipeline.transition" and details.get("target") == "Wait for quiet host":
+            quiet_requests.add(row["run"])
+        if event == "host.wait":
+            if row["run"] in quiet_requests:
+                continue
+            details = {"target": "Wait for quiet host"}
         if event == "repair.applied":
             target = _repair_target(details)
             if not target:
@@ -421,6 +440,13 @@ def status_changes(tx, project, start, end):
             initiator = details.get("initiator")
         elif event == "pipeline.transition" and row["run"]:
             initiator = worker
+        elif (
+            event == "pipeline.transition"
+            and row["actor"] == "GitHubManager"
+            and details.get("result") in {"approve", "approve_local"}
+        ):
+            # Older receipts identify the recorder alone.
+            initiator = details.get("initiator")
         else:
             initiator = row["actor"]
         yield dict(
@@ -459,28 +485,42 @@ def stats(tx, project="", start=None, end=None):
         start,
     )
     timeline = []
-    usage = defaultdict(
-        lambda: {"runs": 0, "seconds": 0, "tokens": 0, "cost": None, "retries": 0, "changes": 0}
-    )
+    usage = defaultdict(lambda: {"runs": 0, "seconds": 0, "cost": None, "retries": 0, "changes": 0})
     totals = defaultdict(float)
     for r in runs:
         r = run_view(r)
         if r["metrics"].get("worker_finished") is not None:
             r["finish"] = r["metrics"]["worker_finished"]
-            if r["finish"] < start:
+        elif r["heartbeat"] is None:
+            # Claim sets the first heartbeat and replaces the reservation time.
+            # A failed launch can be collected without ever reaching claim.
+            continue
+        # Finished work belongs to [start, end). Keep a just-started live run
+        # inspectable at Now, but never include it in the preceding window.
+        finish = r["finish"] if r["finish"] is not None else tx.at
+        elapsed = min(end, finish) - max(r["start"], start)
+        if elapsed <= 0:
+            instant = finish == r["start"] and start <= finish < end
+            live = r["finish"] is None and r["start"] == end == tx.at
+            if not (instant or live):
                 continue
-        elapsed = max(0, min(end, r["finish"] if r["finish"] is not None else tx.at) - max(r["start"], start))
         if r["card"]:
             totals[r["card"]] += elapsed
-        if r["state"] == "reserved":
-            continue
         timeline.append({**r, "kind": "run", "agent_type": r["kind"], "run": r["id"], "at": r["start"]})
         group = usage[(r["project"], r["worker"])]
         group["runs"] += 1
         group["seconds"] += elapsed
         group["retries"] += int(r["purpose"] == "resend")
         group["changes"] += int(r["result"] in {"changes_requested", "decline"})
-        group["tokens"] += r["metrics"].get("tokens", 0)
+        # A merge check runs no model. Only combine whole-run totals, never
+        # cumulative session counters or components from different reports.
+        if r["kind"] != "merge":
+            metrics = r["metrics"]
+            fallback = "pending" if r["finish"] is None and "tokens" not in metrics else "unknown"
+            report = {"token_status": metrics.get("token_status", fallback)}
+            if metrics.get("tokens") is not None:
+                report["tokens"] = metrics["tokens"]
+            merge_usage(group, report)
         if r["metrics"].get("cost") is not None:
             group["cost"] = (group["cost"] or 0) + r["metrics"]["cost"]
     timeline.extend(status_changes(tx, project, start, end))
@@ -515,7 +555,14 @@ def stats(tx, project="", start=None, end=None):
         start,
     )
     boards = {p: card_views(tx, p) for p in {r["project"] for r in lanes if not r["deleted"]}}
+    # Current occupancy is independent of the displayed interval. A claimed
+    # verification retry is running again but has already released its slot.
+    running = {
+        r["card"]
+        for r in tx.all(f"SELECT card FROM runs WHERE {WORKER_SLOT} AND state='running' AND card IS NOT NULL")
+    }
     for row in lanes:
+        row["running_worker"] = row["id"] in running
         if not row["deleted"]:
             current = boards[row["project"]][row["id"]]
             for key in (
@@ -551,7 +598,10 @@ def stats(tx, project="", start=None, end=None):
         "jobs": tx.all(
             "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
         ),
-        "usage": [dict(project=p, worker=w, **v) for (p, w), v in usage.items()],
+        "usage": [
+            {"project": p, "worker": w, "tokens": None, "token_status": None, **v}
+            for (p, w), v in usage.items()
+        ],
         "samples": [
             dict(at=r["at"], **r["metrics"])
             for r in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
