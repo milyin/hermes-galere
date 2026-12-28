@@ -105,27 +105,27 @@
 <tbody>
 <tr>
 <td>A Worker completes while the gateway is down</td>
-<td><a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/docs/scenarios/gateway-restart.yaml">Restart scenarios</a> and <a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_recovery.py">process recovery</a> check ownership, slot accounting and collection of the saved reply.</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/docs/scenarios/gateway-restart.yaml">Restart scenarios</a> and <a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_recovery.py">process recovery</a> check ownership, slot accounting and collection of the saved reply.</td>
 </tr>
 <tr>
 <td>A configuration change leaves started work intact</td>
-<td><a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_dispatch.py">Dispatch tests</a> check that unstarted cards take the new definition and active cards retain their captured instructions, sessions and assignments.</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_dispatch.py">Dispatch tests</a> check that unstarted cards take the new definition and active cards retain their captured instructions, sessions and assignments.</td>
 </tr>
 <tr>
 <td>A review can go to the operator</td>
-<td><a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_review_workspace.py">Scratch directory tests</a> compare local checkouts with a disposable origin. Unpublished commits or extra files send the card back for correction.</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_review_workspace.py">Scratch directory tests</a> compare local checkouts with a disposable origin. Unpublished commits or extra files send the card back for correction.</td>
 </tr>
 <tr>
 <td>The merge queue can publish</td>
-<td><a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_delivery.py">Delivery tests</a> use disposable Git repositories to exercise changing targets, generated files, partial delivery and restart. <a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_manager.py">Approval checks</a> reject a changed PR head.</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_delivery.py">Delivery tests</a> use disposable Git repositories to exercise changing targets, generated files, partial delivery and restart. <a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_manager.py">Approval checks</a> reject a changed PR head.</td>
 </tr>
 <tr>
 <td>A project can be restored</td>
-<td><a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_documents.py">Project document tests</a> cover typed resources, template edits and Git backups. <a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_operations.py">Storage tests</a> verify that an incompatible database stays untouched.</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_documents.py">Project document tests</a> cover typed resources, template edits and Git backups. <a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_operations.py">Storage tests</a> verify that an incompatible database stays untouched.</td>
 </tr>
 <tr>
 <td>A repair survives interruption</td>
-<td><a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/tests/test_patch_updates.py">Repair tests</a> interrupt a switch at each write boundary and check the active build, Git state and repair notebook.</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/tests/test_patch_updates.py">Repair tests</a> interrupt a switch at each write boundary and check the active build, Git state and repair notebook.</td>
 </tr>
 <tr>
 <td>Installation and updates work through Hermes</td>
@@ -137,13 +137,13 @@
 <h2 id="limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment<a class="permalink" href="#limits-and-checks-for-a-real-deployment" aria-label="Link to Limits and checks for a real deployment">#</a></h2>
 <ul>
 <li><strong>Live accounts.</strong> The delivery tests use temporary repositories and scripted model replies. They verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow <a href="/hermes-galere/pr-preview/pr-161/docs/first-issue/">the first delivery procedure</a>.</li>
-<li><strong>Host behavior.</strong> Use the default in-process plugin mode. A direct browser reload can show chat until the contributed page loads. Open <strong>Settings</strong>, then <strong>Galère</strong> in the Hermes sidebar to return. See <a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/docs/HERMES.md#host-limits-and-reproducers">host reproducers</a>.</li>
+<li><strong>Host behavior.</strong> Use the default in-process plugin mode. A direct browser reload can show chat until the contributed page loads. Open <strong>Settings</strong>, then <strong>Galère</strong> in the Hermes sidebar to return. See <a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/docs/HERMES.md#host-limits-and-reproducers">host reproducers</a>.</li>
 <li><strong>Process lifetime.</strong> The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release.</li>
 <li><strong>Access and costs.</strong> Workers have the Hermes account’s full file and network access. Commands run without approval prompts. An unexpected request for human input still interrupts the turn. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.</li>
-<li><strong>Distribution.</strong> The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the <a href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/docs/CATALOG.md">catalog review process</a> before advertising a public catalog install.</li>
+<li><strong>Distribution.</strong> The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the <a href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/docs/CATALOG.md">catalog review process</a> before advertising a public catalog install.</li>
 </ul>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/d5f3ccda23f4c59bfefd050a05cab4afb5a6c9e3/docs/VERIFICATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/263b7e6b10b665bdc080cb7b0e14078c65d94163/docs/VERIFICATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-161/docs/contracts/"><span>Previous</span>Runtime contracts</a><a href="/hermes-galere/pr-preview/pr-161/docs/testing/"><span>Next</span>Testing Galère</a>
         </nav>
