@@ -359,8 +359,12 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch, consent)
                 closed_by={"login": "operator"},
                 closed_at="2026-01-01T04:05:00Z",
             )
+            # Advance main before the first scan of the completed issue.
+            reviewed = api.head
+            api.head = api.git.integrate(reviewed)
             lab.reconcile_sources()
             lab.tool("confirm", card=card)
+            assert lab.board()[card]["plan"]["targets"] == {"demo/project": reviewed}
         else:
             decision = item(
                 "operator",

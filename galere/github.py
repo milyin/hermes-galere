@@ -622,6 +622,18 @@ class GitHub:
             for r in self.cfg["resources"]
         }
 
+    def advanced(self, repo, base, head):
+        """Check that the reviewed commit is still integrated after the branch moved."""
+        try:
+            comparison = self.api(repo, f"compare/{base}...{head}?per_page=1")
+        except GitHubResponseError as exc:
+            if exc.status == 404:
+                return False
+            raise
+        if comparison.get("status") not in {"ahead", "behind", "diverged", "identical"}:
+            raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
+        return comparison["status"] == "ahead"
+
     def issue_record(self, url):
         repo, _, number = reference(self.cfg, url, "issues")
         record = self.api(repo["name"], f"issues/{number}")

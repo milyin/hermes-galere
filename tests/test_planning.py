@@ -525,6 +525,199 @@ def test_completed_closure_after_review_is_agreement_without_a_github_write(tmp_
     assert lab.board()[parent]["closed"]
 
 
+@pytest.mark.parametrize("action", ["confirm", "close"])
+def test_running_manager_rechecks_live_targets(tmp_path, monkeypatch, action):
+    lab, parent, _, _ = candidate(tmp_path)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    completed_umbrella(lab)
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.reconcile()
+    if action == "close":
+        manager.confirm({"card": parent})
+    prior = lab.board()[parent]
+    # The running Manager still reads the old branch, which has advanced.
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    edit = lab.tool("configuration")
+    edit["config"]["resources"][0]["branch"] = "release"
+    lab.operator("configure", **edit)
+    lab.forge.targets["demo/project"] = "2" * 40
+    lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
+    with pytest.raises(Error, match="changed during verification"):
+        manager.reconcile()
+    with pytest.raises(Error, match="changed during verification"):
+        getattr(manager, action)({"card": parent})
+    row = lab.board()[parent]
+    assert row["phase"] == prior["phase"] and row["acceptance"] == prior["acceptance"]
+    lab.reconcile_sources()
+    assert lab.board()[parent]["node"] == "assess"
+
+
+@pytest.mark.parametrize("scan", [False, True])
+def test_completed_closure_after_comment_confirmation(tmp_path, monkeypatch, scan):
+    lab, parent, _, _ = candidate(tmp_path)
+    approve(lab, parent)
+    accepted = lab.tool("confirm", card=parent, comment=DECISION)
+    issue = completed_umbrella(lab, closed_at="2026-01-01T05:10:00Z")
+    lab.forge.targets["demo/project"] = "2" * 40
+    lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
+    if scan:
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+        assert not lab.pending and lab.board()[parent]["phase"] == "verify"
+        lab.boot()
+    monkeypatch.setattr(lab.forge, "close", lambda url: pytest.fail("Already closed"))
+    lab.tool("close", card=parent)
+    row = lab.board()[parent]
+    assert row["closed"] and row["acceptance"]["comment"] == DECISION
+    proof = row["acceptance"]["report"]
+    assert proof["closure"]["closed_at"] == issue["closed_at"]
+    assert accepted["report"].items() <= proof.items()
+    assert sum(event["operation"] == "worker.request" for event in lab.trace) == 2
+
+
+@pytest.mark.parametrize("change", ["comment", "review", "withdraw", "reopen", "child"])
+def test_later_closure_cannot_override_invalid_evidence(tmp_path, change):
+    lab, parent, _, report = candidate(tmp_path)
+    comment = approve(lab, parent)
+    lab.tool("confirm", card=parent, comment=DECISION)
+    issue = completed_umbrella(lab, closed_at="2026-01-01T05:10:00Z")
+    lab.forge.targets["demo/project"] = "2" * 40
+    lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
+    lab.reconcile_sources()
+    assert lab.board()[parent]["phase"] == "verify"
+    if change == "comment":
+        comment["body"] = "Wait"
+    elif change == "review":
+        report["body"] += "\nMore findings"
+    elif change == "withdraw":
+        issue["comments_log"].append(
+            item("operator", ISSUE + "#issuecomment-4", "Wait", updated_at="2026-01-01T05:15:00Z")
+        )
+    elif change == "reopen":
+        issue["state"] = "open"
+    else:
+        lab.forge.issues[CHILD]["state"] = "open"
+    with pytest.raises(Error):
+        lab.tool("close", card=parent)
+    row = lab.board()[parent]
+    assert not row["closed"] and not row["acceptance"]
+    if change == "reopen":
+        assert issue["state"] == "open"
+
+
+def test_confirmed_closure_cannot_be_replaced_even_with_a_comment(tmp_path):
+    lab, parent, _, _ = candidate(tmp_path)
+    approve(lab, parent)
+    issue = completed_umbrella(lab, closed_at="2026-01-01T05:10:00Z")
+    accepted = lab.tool("confirm", card=parent, comment=DECISION)
+    assert accepted["report"]["closure"]["closed_at"] == issue["closed_at"]
+    issue["closed_at"] = "2026-01-01T05:20:00Z"
+    with pytest.raises(Error, match="accepted report changed"):
+        lab.tool("close", card=parent)
+    assert not lab.board()[parent]["closed"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_completed_goal_keeps_review_across_target_advances(tmp_path, monkeypatch, legacy):
+    lab, parent, _, _ = candidate(tmp_path)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    issue = completed_umbrella(lab)
+    if legacy:
+        # An assessment from before branch names were recorded.
+        with lab.store.transaction() as tx:
+            plan = tx.option("plan-" + parent)
+            plan.pop("branches", None)
+            tx.set_option("plan-" + parent, plan)
+    reviewed = lab.board()[parent]["plan"]
+    lab.forge.advances.update(("demo/project", HEAD, revision * 40) for revision in "234567")
+    for revision in "234":
+        lab.forge.targets["demo/project"] = revision * 40
+        lab.boot()
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+        assert not lab.pending
+        assert lab.board()[parent]["plan"]["targets"] == reviewed["targets"]
+        assert lab.tool("cards")[0]["objective_closure"]["closed_at"] == issue["closed_at"]
+
+    lab.forge.targets["demo/project"] = "5" * 40
+    accepted = lab.tool("confirm", card=parent)
+    assert accepted["report"]["url"] == REVIEW
+    lab.forge.targets["demo/project"] = "6" * 40
+    lab.reconcile_sources()
+    assert lab.board()[parent]["acceptance"] == accepted
+    lab.forge.targets["demo/project"] = "7" * 40
+    monkeypatch.setattr(lab.forge, "close", lambda url: pytest.fail("Already closed"))
+    lab.tool("close", card=parent)
+    assert lab.board()[parent]["closed"]
+    assert sum(event["operation"] == "worker.request" for event in lab.trace) == 2
+
+
+@pytest.mark.parametrize(
+    "change", ["scope", "plan", "child", "review", "early", "withdraw", "outsider", "branch"]
+)
+def test_target_advance_cannot_hide_changed_evidence(tmp_path, change, monkeypatch):
+    lab, parent, note, report = candidate(tmp_path)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    issue = completed_umbrella(lab)
+    lab.reconcile_sources()
+    assert lab.tool("cards")[0]["objective_closure"]["closed_by"] == "operator"
+    lab.forge.targets["demo/project"] = "2" * 40
+    lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
+    if change == "scope":
+        issue["title"] += " and support another adapter"
+    elif change == "plan":
+        note["body"] = note["body"].replace("verify", "tracking")
+    elif change == "child":
+        lab.forge.issues[CHILD]["state"] = "open"
+    elif change == "review":
+        report["body"] += "\nChanged findings"
+    elif change == "early":
+        issue["closed_at"] = "2026-01-01T04:09:00Z"
+    elif change == "withdraw":
+        issue["comments_log"].append(item("operator", DECISION, "Wait", updated_at="2026-01-01T04:15:00Z"))
+    elif change == "outsider":
+        issue["closed_by"] = {"login": "outsider"}
+    elif change == "branch":
+        monkeypatch.setattr(lab.service.projects, "verify", None)
+        edit = lab.tool("configuration")
+        edit["config"]["resources"][0]["branch"] = "release"
+        lab.operator("configure", **edit)
+    with pytest.raises(Error):
+        lab.tool("confirm", card=parent)
+    lab.reconcile_sources()
+    row = lab.board()[parent]
+    assert row["phase"] in {"work", "tracking"} and not row["acceptance"]
+
+
+def test_repeated_target_changes_pause_at_the_visit_limit(tmp_path):
+    lab, parent, _, _ = candidate(tmp_path)
+    for revision in "234":
+        lab.forge.advances.add(("demo/project", lab.forge.targets["demo/project"], revision * 40))
+        lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+        assert lab.board()[parent]["node"] == "decision"
+        lab.forge.targets["demo/project"] = revision * 40
+        lab.boot()
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+        if revision != "4":
+            assessment(lab, lab.active("Architect"), verify=True)
+            lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
+            assert lab.active("Reviewer")["context"]["verification"]["targets"] == lab.forge.targets
+
+    lab.reconcile_sources()
+    lab.engine.tick(timers=False)
+    stopped = lab.board()[parent]
+    assert not lab.pending and stopped["phase"] == "stalled"
+    assert "Loop paused after 3 visits to umbrella/assess" in stopped["reason"]
+    assert "umbrella/review (accept)" in stopped["reason"]
+    assert "integrated revision changed" in stopped["reason"]
+    assert len(stopped["loop"]["path"]) == 6
+    assert sum(event["operation"] == "worker.request" for event in lab.trace) == 6
+    lab.operator("card.retry", card=parent)
+    lab.engine.tick(timers=False)
+    assert lab.active("Architect")["card"] == parent
+
+
 def test_cached_closure_follows_current_operator_before_reconciliation(tmp_path, monkeypatch):
     lab, parent, _, _ = candidate(tmp_path)
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
@@ -582,7 +775,9 @@ def test_ineligible_closure_explains_why_and_allows_new_comment(tmp_path, change
     assert issue["state"] == "closed" and lab.board()[parent]["closed"]
 
 
-@pytest.mark.parametrize("change", ["reopen", "reclose", "closer", "reason", "withdraw", "review", "target"])
+@pytest.mark.parametrize(
+    "change", ["reopen", "reclose", "closer", "reason", "withdraw", "review", "diverged"]
+)
 def test_closure_consent_is_rechecked_before_card_closure(tmp_path, change):
     lab, parent, _, report = candidate(tmp_path)
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
@@ -637,6 +832,7 @@ def test_stale_evidence_invalidates_approval(tmp_path, change):
     lab.tool("confirm", card=parent, comment=DECISION)
     if change == "target":
         lab.forge.targets["demo/project"] = "2" * 40
+        lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
     if change == "plan":
         note["body"] = note["body"].replace("verify", "tracking")
     if change == "child":
