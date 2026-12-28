@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
-from galere import VERSION, activation, cards, diagnostics, documents, host, staff_models, updates
+from galere import VERSION, activation, cards, diagnostics, documents, host, runs, staff_models, updates
 from galere.manager import Manager
 from galere.prompts import signature
 from galere.store import Error, encode
@@ -22,6 +22,81 @@ from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .usability import browser
+
+
+def verification_retry(w, folder):
+    """Refresh the waiting shortcut and run filter while a saved reply is being checked."""
+    home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    title = "Keep filters when switching tabs"
+    card = home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
+    home.engine.dispatch()
+    run = home.pending.pop()
+    home.now += 7
+    reply = encode(
+        dict(
+            request=run["request"],
+            status="report",
+            links={"task": ISSUE, "report": ISSUE + "#issuecomment-1"},
+        )
+    )
+    assert runs.defer_check(home.store, run, reply, {"tokens": 20})
+    home.now += 3600
+
+    def press(name):
+        w.button(name).press("Enter")
+
+    def refresh_filter(total):
+        # A new row distinguishes a completed refresh from the previous board.
+        home.service.operator(
+            "card.create", dict(project=project, title=f"Other task {total}", links={"task": f"work:{total}"})
+        )
+        press("Refresh")
+        press("Filter")
+        expect(w.dialog("Filter")).to_contain_text(f"1 of {total} cards")
+
+    press("Refresh")
+    press("Portside")
+    w.contains("Verifying reply")
+    press("Blocked or waiting 1")
+    board = w.root.get_by_role("table", name="Cards")
+    expect(board).to_contain_text("Developer · Verifying reply")
+    with patch.object(home, "start") as launch:
+        home.engine.reconcile()
+        launch.assert_called_once()
+    refresh_filter(2)
+    expect(w.button("Blocked or waiting")).to_have_attribute("aria-pressed", "true")
+    w.field("Run state").press("End")
+    expect(w.field("Run state")).to_have_value("verifying")
+    w.page.keyboard.press("Escape")
+    expect(board).to_contain_text("Developer · Verifying reply")
+
+    assert runs.claim(home.store, run["id"], 42, home.now)
+    refresh_filter(3)
+    expect(w.field("Run state")).to_have_value("verifying")
+    w.page.keyboard.press("Escape")
+    opener = w.button("Open card " + title)
+    opener.press("Enter")
+    dialog = w.dialog("Card PORT-1")
+    expect(dialog).to_contain_text(card)
+    expect(dialog).to_contain_text("Developer · Verifying reply")
+    expect(dialog).to_contain_text("Galère saved the Worker’s reply")
+    expect(dialog).to_contain_text("The Worker slot is free")
+    expect(dialog.locator(".gl-line").filter(has_text="Developer")).to_contain_text("Verifying reply")
+    w.audit("verifying-reply")
+    dialog.screenshot(path=folder / "verifying-reply.png")
+    w.page.keyboard.press("Escape")
+    expect(opener).to_be_focused()
+    w.root.locator("nav").get_by_role("button", name="Stats", exact=True).press("Enter")
+    lane = w.root.locator(".gl-lane-name").filter(has_text=title)
+    expect(lane).to_contain_text("Developer · Verifying reply")
+    w.field("Project").select_option(project)
+    expect(lane).to_contain_text("Developer · Verifying reply")
+    assert not w.failures
 
 
 def issue_wait(w, folder):
@@ -750,3 +825,5 @@ if __name__ == "__main__":
         umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        verification_retry(browser(stack, pw, target, Path(tmp)), args.output)

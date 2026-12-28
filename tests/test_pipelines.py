@@ -557,6 +557,8 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
             return {"demo/project": "fixture"}
 
     def execute(store, request, *_args):
+        if interrupt == "recover":
+            check_card("running", 1)
         runtime.runs.identify(store, request, "test", thread="same-session")
         attempts.append(request["id"])
         lab.t += 7
@@ -565,10 +567,37 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
             {"request": request["request"], "status": "report", "links": {"task": ISSUE, "report": REPORT}}
         ), usage.copy()
 
+    def check_card(state, used):
+        overview = lab.service.read("overview", {"project": lab.project})
+        combined = lab.service.read("overview", {"project": other, "installation": True})
+        detail = lab.service.read("detail", {"card": card})
+        assert overview["project"]["used"] == combined["global_used"] == used
+        assert next(p for p in combined["projects"] if p["id"] == lab.project)["used"] == used
+        rows = [overview["cards"][0], combined["boards"][lab.project]["cards"][0], detail["card"]]
+        stats = [lab.service.read("stats", scope) for scope in ({}, {"project": lab.project})]
+        rows.extend(view["lanes"][0] for view in stats)
+        for row in rows:
+            assert row["id"] == card and row["run_state"] == state
+            assert row["run"] == (run["id"] if state else None)
+        if state == "verifying":
+            for view in (overview, combined, detail, *stats):
+                public = encode(view)
+                assert "pending_check" not in public and REPORT not in public
+
+    def retry_lookup(*args):
+        with lab.store.transaction(read=True) as tx:
+            assert tx.run(run["id"])["state"] == "running"
+        check_card("verifying", 0)
+        checked.append(run["id"])
+        unavailable(*args)
+
     def unavailable(*_args):
         raise Unavailable("Network failure")
 
     def launch(r):
+        if interrupt == "recover" and "pending_check" in r["context"]:
+            assert r["state"] == "reserved"
+            check_card("verifying", 0)
         runtime.supervise(
             lab.store, r["id"], apps=Apps(), prepare=lambda *_args: prepares.append(r["id"]) or tmp_path
         )
@@ -604,6 +633,10 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
     monkeypatch.setattr(runtime, "GitHub", lambda *_args: lab.forge)
     monkeypatch.setattr(runtime.time, "sleep", lambda _s: None)
     monkeypatch.setattr(lab.forge, "issue", unavailable)
+    if interrupt == "recover":
+        other = lab.service.projects.create(project(name="Another"))
+        checked = []
+        check_card("reserved", 1)
     launch(run)
     lab.boot()
     assert lab.board()[card]["run_state"] == "verifying" and not lab.board()[card]["failures"]
@@ -644,8 +677,12 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
             monkeypatch.setattr(lab, "start", lambda r: (_ for _ in ()).throw(OSError("offline")))
             lab.engine.reconcile()
         else:
+            check_card("verifying", 0)
+            monkeypatch.setattr(lab.forge, "issue", retry_lookup)
             monkeypatch.setattr(lab, "start", launch)
             lab.engine.reconcile()
+            assert checked
+            check_card("verifying", 0)
         assert lab.board()[card]["run_state"] == "verifying"
         lab.t += 122
         monkeypatch.setattr(lab.forge, "issue", original_issue)
@@ -653,6 +690,8 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
         lab.engine.reconcile()
         lab.engine.reconcile()
         assert lab.board()[card]["node"] == "propose"
+        if interrupt == "recover":
+            check_card(None, 0)
         assert not lab.service.read("stats", {})["validation"]
         state, result = "finished", "report"
     check_usage(state, result)
