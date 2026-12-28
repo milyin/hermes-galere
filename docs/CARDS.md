@@ -116,13 +116,13 @@ The **priority** is an integer from −9999 to 9999. Zero is normal. Higher valu
 
 Being part of a plan does not make an issue a blocking prerequisite. Declare a dependency only when one task really requires another.
 
-For example, issue 42 adds a feature that needs the API from issue 37. Make sure both issues are eligible. On issue 42, write a comment like this, using the real URL.
+For example, issue 42 adds a feature that needs the API from issue 37. On issue 42, write a comment like this, using the real URL.
 
 > Blocked by https://github.com/acme/widget/issues/37
 
 The GitHub Manager checks the issue before intake and follows later changes in issue and PR discussions. It can also interpret ordinary language and match a current PR URL to its card. A reference alone does not establish a dependency. Check **Prerequisites** on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.
 
-Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The merge queue waits for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.
+If both issues have cards, work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The merge queue waits for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.
 
 Some tasks need an integrated result. For example, a benchmark might need the version that actually landed on the target branch. Say so on the dependent issue.
 
@@ -133,6 +133,16 @@ The Manager marks that prerequisite **Wait for closure**. In **Cards → Edit �
 The card shows **waiting for closure** and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.
 
 A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.
+
+### Prerequisites from before installation
+
+Suppose issue 37 was completed before Galère started tracking this repository. Leave it closed. The Manager can admit issue 42 with a link to 37 even if 37 has no card or intake label. Open **Prerequisites** on card 42 to see the issue, any delivery PRs and the reason for a wait.
+
+![The card shows issue 12 completed on GitHub and issue 13 waiting for PR 17 to merge into main](images/issue-prerequisites.png)
+
+GitHub must show that 37 was closed as completed. If 42 needs a merge, the Manager identifies the delivery PRs from the discussion. Galère checks that each PR body links to 37 by full URL, that the PR merged into its configured branch and that the branch still contains the merge commit. If the delivery is unclear, link the relevant PRs in the discussion so the Manager can check them.
+
+An open issue, a missing lookup or incomplete evidence keeps 42 waiting without a Worker slot. The Manager rechecks these links on each [scheduled scan](SCHEDULES.md#scheduler-and-schedules). If 37 later gets a card, its priority, review, hold and closure rules apply automatically.
 
 ## Understand a card’s status
 

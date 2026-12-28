@@ -1176,12 +1176,16 @@ export function Cards() {
                   {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
                   {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
                     <div key={p.id}>
-                      <button className="gl-text-btn" onClick={(event) => {
-                        event.stopPropagation()
-                        open('card', { card: p.id })
-                      }}>
-                        {p.title} · {p.name}
-                      </button>
+                      {p.url ? (
+                        <><Link url={p.url}>{p.name}</Link> · {p.title}</>
+                      ) : (
+                        <button className="gl-text-btn" onClick={(event) => {
+                          event.stopPropagation()
+                          open('card', { card: p.id })
+                        }}>
+                          {p.title} · {p.name}
+                        </button>
+                      )}
                     </div>
                   )) : '—')}
                   </>
@@ -1366,6 +1370,8 @@ export function CardEditor({ row }) {
       (c) => c.id !== row?.id && c.source && c.source.toLowerCase() === reference.toLowerCase(),
     )
   const choices = state.cards.filter((c) => c.id !== row?.id)
+  for (const [url, edge] of Object.entries(row?.issue_dependencies || {}))
+    choices.push({ id: url, name: url, title: edge.status, external: true, dependencies: [] })
   const available = choices.filter((c) => (cardLabel(c) + ' ' + c.id).toLowerCase().includes(query.toLowerCase()))
   const blocked = new Set(row ? [row.id] : [])
   // A dependent, including a transitive one, cannot become a prerequisite.
@@ -1587,7 +1593,7 @@ export function CardEditor({ row }) {
                 })
               }
             >
-              {cardLabel(c)} · {blocked.has(c.id) ? 'Would create a cycle' : cardSummary(c, state.catalog)}
+              {cardLabel(c)}{!c.external && (' · ' + (blocked.has(c.id) ? 'Would create a cycle' : cardSummary(c, state.catalog)))}
             </Check>
             {data.dependencies.includes(c.id) && (
               <div className="gl-prerequisite-rule">
@@ -1599,7 +1605,7 @@ export function CardEditor({ row }) {
                     )
                   }
                 >
-                  Wait for closure<span className="gl-sr"> of {c.title}</span>
+                  {c.external ? 'Wait for merge' : 'Wait for closure'}<span className="gl-sr"> of {c.external ? c.name : c.title}</span>
                 </Check>
               </div>
             )}
@@ -1693,6 +1699,8 @@ function NextAction({ row, queued, terminal }) {
         ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
           project.config.operator + '. The GitHub Manager checks for that decision.'
         : 'Review the linked result. A local approval cannot authorize a remote merge.'
+    if (row.waiting.some((id) => row.issue_dependencies?.[id]))
+      return 'Check the GitHub prerequisites below. The Manager rechecks them on each scan. This wait uses no Worker slot.'
     if (operation === 'subtasks')
       return row.unfinished.length
         ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
@@ -2012,7 +2020,21 @@ export function CardSheet({ card, target }) {
       {row.dependencies.length > 0 && (
         <div className="gl-stack">
           <h3>Prerequisites</h3>
-          {row.dependencies.map((d) => (
+          {Object.entries(row.issue_dependencies || {}).map(([url, edge]) => (
+            <div key={url}>
+              <div className="gl-row">
+                <Link url={url} />
+                <Tag tone={edge.verified ? 'good' : 'dim'}>{edge.merge ? 'Wait for merge' : 'Issue'}</Tag>
+              </div>
+              <p>{edge.status}</p>
+              {edge.pulls.map((link) => (
+                <div key={link}>
+                  <Link url={link} />{edge.obstacle === link && ' · needs attention'}
+                </div>
+              ))}
+            </div>
+          ))}
+          {row.dependencies.filter((d) => !row.issue_dependencies?.[d]).map((d) => (
             <div key={d} className="gl-row">
               <CardRef name={state.cards.find((c) => c.id === d)?.name} />
               <button className="gl-text-btn" onClick={() => open('card', { card: d })}>

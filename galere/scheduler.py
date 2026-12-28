@@ -16,6 +16,7 @@ from croniter import croniter
 from . import (
     cards,
     forum,
+    issue_dependencies,
     logs,
     loops,
     merge_help,
@@ -655,6 +656,11 @@ class Scheduler:
                     card["id"],
                 )
             ]
+            for url, edge in tx.option(issue_dependencies.key(card["id"]), {}).items():
+                refs = {"task": url}
+                for index, link in enumerate(edge["pulls"], 1):
+                    refs["delivery" if index == 1 else f"delivery-{index}"] = link
+                context["dependencies"].append(refs)
         session = None if staff else session_for(tx, ident, project, card, name, agent["harness"])
         purpose = "dialogue" if message else card["purpose"] if card else "schedule"
         if message:

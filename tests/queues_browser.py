@@ -132,7 +132,9 @@ def scenarios(w, folder=None):
                     w.button(f"Merging · {name} · {count}").press("Enter")
                 else:
                     table = w.root.get_by_role("table", name="Projects")
-                    row = table.get_by_role("row").filter(has=w.page.get_by_role("button", name=name, exact=True))
+                    row = table.get_by_role("row").filter(
+                        has=w.page.get_by_role("button", name=name, exact=True)
+                    )
                     labels = table.locator("th").all_text_contents()[1:-1]
                     counts = row.locator("button[aria-label]").all_text_contents()
                     assert len(labels) == len(counts) == 5
