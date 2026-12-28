@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import cards, reports, roadmap, scheduler, steps
+from . import cards, issue_dependencies, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -16,13 +16,12 @@ from .github import (
     digest,
     edited,
     labels,
+    linked,
     pull_links,
     reference,
     signed_by,
 )
 from .store import Error
-
-URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
 
 
 def evidence(items, url, operator):
@@ -57,11 +56,7 @@ def approval_links(urls, comment):
     return None, selected
 
 
-def linked(body, url):
-    return url.casefold() in {s.casefold() for s in URLS.findall(body or "")}
-
-
-def dependency_fields(tx, project, data):
+def dependency_fields(tx, project, data, *, external=False):
     """Resolve Staff-selected references against this project's current cards under the write lock."""
     fields = {}
     for key in ("dependencies", "require_closed"):
@@ -71,6 +66,8 @@ def dependency_fields(tx, project, data):
                 raise Error(f"{key} must be an array of card names, IDs or GitHub URLs")
             fields[key] = [tx.card_id(v) for v in values]
     urls = {v for values in fields.values() for v in values if v.startswith("https://")}
+    if external and "merge_evidence" in data:
+        fields["merge_evidence"] = data["merge_evidence"]
     if not urls:
         return fields
 
@@ -88,10 +85,16 @@ def dependency_fields(tx, project, data):
         repo, kind, number = reference(cfg, url)
         key = f"https://github.com/{repo['name']}/{kind}/{number}".casefold()
         matches = owners.get(key, set())
+        if not matches and external and kind == "issues":
+            # The card transaction retains the issue URL until a card exists.
+            continue
         if len(matches) != 1:
             raise Error(f"Expected one tracked card for {url}. Check cards and intake first.")
         resolved[url] = next(iter(matches))
-    return {key: [resolved.get(v, v) for v in values] for key, values in fields.items()}
+    for key in ("dependencies", "require_closed"):
+        if key in fields:
+            fields[key] = [resolved.get(v, v) for v in fields[key]]
+    return fields
 
 
 class Manager:
@@ -110,21 +113,36 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             return tx.card(card, self.project)
 
+    def check_settings(self, tx, row):
+        """A running Manager may still be reading a previous project configuration."""
+        config = tx.project(self.project)["config"]
+        if config["operator"].casefold() != self.operator or (
+            cards.tracking(row) and roadmap.branches(config) != roadmap.branches(self.cfg)
+        ):
+            raise Error("Project settings changed during verification. Retry with the current settings.")
+
     def reconcile(self):
         """Refresh tracked evidence before the scheduled Manager turn."""
         with self.store.transaction(read=True) as tx:
             if tx.project(self.project)["paused"]:
                 raise Error("This project is paused")
+        issue_dependencies.refresh(self)
+        with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
 
+    def dependencies(self, data):
+        with self.store.transaction("GitHubManager") as tx:
+            fields = dependency_fields(tx, self.project, data, external=True)
+            card = cards.command(tx, self.project, data["card"], "dependencies", fields)
+        issue_dependencies.refresh(self, card)
+        return card
+
     def intake(self, data):
         url = canonical(self.cfg, data["issue"], "issues")
         with self.store.transaction(read=True) as tx:
-            prev = tx.one(
-                "SELECT id,phase,generation FROM cards WHERE project=? AND source=?", self.project, url
-            )
+            prev = cards.source_card(tx, self.project, url)
             if prev and prev["phase"] != "closed":
                 return prev["id"]
         issue = self.gh.issue(url)
@@ -148,7 +166,7 @@ class Manager:
                 self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")
             ):
                 raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
-            prerequisites = dependency_fields(tx, self.project, data)
+            prerequisites = dependency_fields(tx, self.project, data, external=True)
             kind = "objective" if UMBRELLA in tags else "task"
             if prev:
                 # The issue was reopened and selected for intake again. Keep one
@@ -169,22 +187,25 @@ class Manager:
                         **prerequisites,
                     },
                 )
-                return cards.command(tx, self.project, card, "restart", reopened=True)
-            created = cards.create(
-                tx,
-                self.store.ident,
-                self.project,
-                {
-                    "title": issue["title"][:250],
-                    "links": {"task": url},
-                    **({"name": data["name"]} if "name" in data else {}),
-                    "priority": data.get("priority", 0),
-                    **prerequisites,
-                },
-                source=url,
-                kind=kind,
-            )
-        if UMBRELLA in tags:
+                issue_dependencies.reopen(tx, card)
+                created = cards.command(tx, self.project, card, "restart", reopened=True)
+            else:
+                created = cards.create(
+                    tx,
+                    self.store.ident,
+                    self.project,
+                    {
+                        "title": issue["title"][:250],
+                        "links": {"task": url},
+                        **({"name": data["name"]} if "name" in data else {}),
+                        "priority": data.get("priority", 0),
+                        **prerequisites,
+                    },
+                    source=url,
+                    kind=kind,
+                )
+        issue_dependencies.refresh(self, created)
+        if not prev and UMBRELLA in tags:
             roadmap._sync(self, self.card(created), issue, {})
         return created
 
@@ -543,32 +564,48 @@ class Manager:
         if not report:
             raise InvalidAgreement("Supply the permalink to the report published on this issue")
         proof = {"url": url, "digest": digest(report)}
-        if edited(decision) and edited(report) > edited(decision):
+        if decision and edited(decision) and edited(report) > edited(decision):
             raise InvalidAgreement("The report changed after the operator's agreement")
         if cards.tracking(row):
             with self.store.transaction(read=True) as tx:
                 expected = cards.plan(tx, row)
-            plan = roadmap.check(self, row, issue, expected)
+                actual = tx.option("review-" + row["id"], {})
             self._signed(row, "Reviewer", repo, [report])
-            if (
-                edited(report) < plan["assessed_at"]
-                or not decision
-                or edited(decision) < edited(report)
-                or (comments.index(decision) <= comments.index(report))
-            ):
-                raise InvalidAgreement("Obtain a fresh independent review and explicit operator agreement.")
-            with self.store.transaction(read=True) as tx:
-                actual = tx.option("review-" + row["id"])
-            if actual != {**proof, "candidate": plan["candidate"]}:
+            if not roadmap.matches_review(actual, report, expected):
                 raise InvalidAgreement("The independent review changed. Request another review.")
-            if any(
-                actor(c) == self.operator and edited(c) >= edited(decision)
-                for c in comments[comments.index(decision) + 1 :]
-            ):
-                raise InvalidAgreement("Read the latest operator comment before closing.")
+            if decision:
+                if edited(decision) < edited(report) or comments.index(decision) <= comments.index(report):
+                    raise InvalidAgreement(
+                        "Obtain a fresh independent review and explicit operator agreement."
+                    )
+                if any(
+                    actor(c) == self.operator and edited(c) >= edited(decision)
+                    for c in comments[comments.index(decision) + 1 :]
+                ):
+                    raise InvalidAgreement("Read the latest operator comment before closing.")
+            closure = roadmap.closure(issue, report, self.operator)
+            if not decision:
+                if not closure:
+                    raise InvalidAgreement(
+                        "The operator must close the umbrella as completed or approve it in a comment."
+                    )
+                if closure.get("reason"):
+                    raise InvalidAgreement(
+                        closure["reason"] + " Obtain a fresh operator approval comment without reopening."
+                    )
+            completed = bool(closure and "reason" not in closure)
+            plan = roadmap.check(self, row, issue, expected, completed=completed)
             proof["plan"] = plan["candidate"]
-        if row["acceptance"] and row["acceptance"].get("report") != proof:
-            raise InvalidAgreement("The accepted report changed")
+            if completed:
+                proof["closure"] = closure
+        if row["acceptance"]:
+            previous = row["acceptance"].get("report")
+            # A later closure can supplement a verified comment. All previously
+            # accepted fields, including any earlier closure, must still match.
+            if decision and "closure" in proof and previous and "closure" not in previous:
+                previous = {**previous, "closure": proof["closure"]}
+            if previous != proof:
+                raise InvalidAgreement("The accepted report changed")
         if cards.tracking(row):
             return proof
         if self._assigned(row, "develop") or self._authors(row, "Developer"):
@@ -629,7 +666,7 @@ class Manager:
         elif not urls:
             if not cards.tracking(row) and self._authors(row, "Developer"):
                 raise Error("Wait for the Architect to propose a plan for this report.")
-            if not decision:
+            if not decision and not cards.tracking(row):
                 raise Error("A report needs the operator's agreement on the issue")
             accepted["report"] = self._report(row, issue, decision)
         for url in urls:
@@ -646,6 +683,7 @@ class Manager:
             }
         with self.store.transaction("GitHubManager") as tx:
             current = tx.card(row["id"], self.project)
+            self.check_settings(tx, row)
             if (
                 current["generation"] != row["generation"]
                 or current["links"] != row["links"]
@@ -723,6 +761,8 @@ class Manager:
     def close(self, data):
         with self.store.transaction(read=True) as tx:
             card = tx.card_id(data["card"])
+        issue_dependencies.refresh(self, card)
+        with self.store.transaction(read=True) as tx:
             row = cards.board(tx, self.project).get(card)
             if (
                 not row
@@ -744,7 +784,7 @@ class Manager:
             )
             raise Error("Wait for outstanding work before closing this objective.")
         try:
-            issue = self._verify_landing(row)
+            issue, report = self._verify_landing(row)
         except (InvalidAgreement, roadmap.Reassess) as exc:
             self._outcome(row, "stale", str(exc))
             raise
@@ -755,9 +795,13 @@ class Manager:
         # on both sides of the idempotent close.
         with self.store.transaction(read=True) as tx:
             self._check_closing(tx, row)
-        self.gh.close(row["source"])
+        # A closure used as consent must never cause us to re-close a reopened issue.
+        if not cards.tracking(row) or issue["state"] != "closed":
+            self.gh.close(row["source"])
         with self.store.transaction("GitHubManager") as tx:
-            self._check_closing(tx, row)
+            latest = self._check_closing(tx, row)
+            if report and report != row["acceptance"]["report"]:
+                cards.change(tx, latest, acceptance={**row["acceptance"], "report": report})
             return cards.command(tx, self.project, card, "close")
 
     def _verify_landing(self, row):
@@ -765,8 +809,7 @@ class Manager:
         approval = row["acceptance"]
         self._scope(row, issue, approval["pulls"])
         decision = self._agreement(row, issue)
-        if "report" in approval:
-            self._report(row, issue, decision)
+        report = self._report(row, issue, decision) if "report" in approval else None
         for url, record in approval["pulls"].items():
             pull = self.gh.pull(url)
             if (
@@ -774,7 +817,7 @@ class Manager:
                 or pull["base"]["ref"] != record["target"]
                 or not linked(pull["body"], row["source"])
             ):
-                return None
+                return None, None
             if pull["head"]["sha"] != record["head"]:
                 raise InvalidAgreement("The merged revision differs from the approved delivery.")
             if "comment_digest" in record:
@@ -787,7 +830,7 @@ class Manager:
                     raise InvalidAgreement("Approval was withdrawn")
                 if review["commit_id"] != record["head"]:
                     raise InvalidAgreement("The recorded approval refers to an unrelated revision")
-        return issue
+        return issue, report
 
     def _outcome(self, row, result, reason=""):
         def apply(checked):
@@ -803,6 +846,7 @@ class Manager:
         return scheduler.checked_transition(self.store, self.apps, apply)
 
     def _check_closing(self, tx, row):
+        self.check_settings(tx, row)
         latest = cards.board(tx, self.project).get(row["id"])
         if (
             not latest

@@ -41,7 +41,9 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 ## What needs my attention?
 
-**Your Forum topics** shows open or unread discussions involving you. Select a topic title to read the conversation and reply. A card link takes you directly to the affected task. To involve someone else, [mention them in your reply](FORUM.md#invite-someone).
+**Your Forum topics** shows the five most recently active discussions in this project that involve you and are open or unread. **View in Forum** counts all matching topics and opens **My topics** for this project. The panel disappears when no topics match.
+
+Select a topic title to read the conversation and reply. A card link takes you directly to the affected task. To involve someone else, [mention them in your reply](FORUM.md#invite-someone).
 
 **Needs your decision** on Projects and Overview collects requests from **all projects**. Check the project name above the request. **View card** can switch the selected project.
 
@@ -56,7 +58,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 For approved PRs, open [Merge Queues](CARDS.md#merge-queues) to check the destination, order and current run. Use the project tab to narrow the list to its repositories.
 
 1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
-2. Open **Cards → Filter** and search for a card name, title, ID or issue URL. Choose **Select all** to include closed and parked work in the search. **Restore defaults** clears the search and returns to open cards.
+2. In **Cards**, use [**Search all cards**](CARDS.md#find-a-card-by-name-or-issue-number) to find a name, issue number, title, ID or link. It ignores filters and includes closed and parked work. Clear the field to restore your view. Use **Filter** to search within that view.
 3. Open a card. Check its [workflow details](CARDS.md#understand-a-cards-status), links and prerequisites. While a card waits to start, **Preview** shows what it would run now. Once work begins, expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. Expand **Instructions** to check the saved Worker, model and prompts. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
 4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Stats → Runs and skips → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.
 

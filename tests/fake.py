@@ -105,10 +105,17 @@ class Forge:
         self.issues = {}
         self.pulls = {}
         self.targets = {"demo/project": HEAD}
+        self.advances = set()
         self.lose_close = False
+
+    def target(self, repo):
+        return self.targets[repo["name"]]
 
     def heads(self):
         return dict(self.targets)
+
+    def advanced(self, repo, base, head):
+        return (repo, base, head) in self.advances
 
     def open(self, url=ISSUE, author="operator", label="build"):
         assert url not in self.issues
@@ -132,6 +139,9 @@ class Forge:
 
             raise GitHubResponseError(404, "GET", "/pulls/unknown")
         return copy.deepcopy(self.pulls[url])
+
+    def pull_record(self, url):
+        return self.pull(url)
 
     def head_pushed_at(self, pull):
         return pull["head"].get("pushed_at")

@@ -141,12 +141,12 @@ COMMON = {
 }
 COMMANDS = {
     "GitHubManager": {
-        "intake": "issue URL, optional name before project prefix (defaults to the project’s GitHub rule), priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
-        "dependencies": "card, dependencies (all prerequisite card names, IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
+        "intake": "issue URL, optional name before project prefix (defaults to the project’s GitHub rule), priority integer, authorization (operator comment permalink for external issues), dependencies, require_closed and merge_evidence as below for new or reopened cards.",
+        "dependencies": "card, dependencies (all prerequisite card names, IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Keep untracked issue URLs. For their merge waits supply merge_evidence mapping each issue URL to all its delivery PR URLs. Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. When destination.wait is proposal, send corrections, rejection or questions to the Architect.",
-        "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.",
+        "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For an umbrella, omit comment if the operator closed it as completed after the latest successful review. Otherwise supply a fresh approval comment, even on a closed issue. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.",
         "close": "card. Verify landing first.",
     },
     "ProjectManager": {
@@ -162,6 +162,8 @@ COMMANDS = {
     },
     "RepairService": {
         "health": "Inspect incidents, failed cards, current runs and samples.",
+        "documents": "Project YAML. Supply project and op: open, validate, compare, format, status, updates or merge. Preview only.",
+        "configure": "Save a tested project repair. Supply project, current revision from configuration and exactly one of changes (complete top-level settings to replace), config (full object) or files (both YAML documents). Includes merge generators and checks. Returns the saved revision.",
         "repairs": "Read the local repair notebook. Supply id for one repair or status (e.g. postponed) to see all matches.",
         "state.inspect": "No data for object types and fields. Supply kind and key object to read state and revision.",
         "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
@@ -243,6 +245,8 @@ def execute(service, staff, action, data):
                 }
             ),
         }
+    if action == "documents":
+        return service.read("documents", data)
     if action.startswith("forum."):
         # Keep the registration check and participation check in the same transaction.
         with service.store.transaction(role, read=action in {"forum.list", "forum.members"}) as tx:
@@ -271,6 +275,16 @@ def execute(service, staff, action, data):
         if action == "configuration":
             p = tx.project(project)
             return {"config": p["config"], "revision": p["revision"]}
+        if action == "configure" and role == "RepairService":
+            edits = {"changes", "config", "files"} & data.keys()
+            if not project or not data.get("revision") or len(edits) != 1:
+                raise Error("Supply project, revision and exactly one of changes, config or files.")
+            if "changes" in data:
+                changes = data["changes"]
+                if not isinstance(changes, dict) or not changes:
+                    raise Error("Supply changes as a nonempty object of project settings.")
+                # The normal save rechecks the revision under the project lock.
+                data = dict(data, config={**tx.project(project)["config"], **changes})
         if action == "history":
             events = views.activity(tx, project, data.get("card"), 50)
             return [r for r in events if not project or r["project"] == project]
@@ -282,7 +296,10 @@ def execute(service, staff, action, data):
             return tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50")
         if role == "GitHubManager" and tx.project(project)["paused"]:
             raise Error("This project is paused")
-    if role == "GitHubManager" and action in channel.ALLOWED:
+        # Direct chats have no App channel. They can still edit the graph,
+        # with new issue prerequisites pending until the next scan.
+        local_edit = action == "dependencies" and not service.github and not tx.option("manager-" + project)
+    if role == "GitHubManager" and action in channel.ALLOWED and not local_edit:
         return service.manager(project, action, data)
     if action == "configure":
         return service.configure(project, data, role)
@@ -312,7 +329,7 @@ def execute(service, staff, action, data):
             tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
         else:
             if action == "dependencies":
-                fields = dependency_fields(tx, project, data)
+                fields = dependency_fields(tx, project, data, external=role == "GitHubManager")
                 if role == "Technician":
                     return _wait_for_dependencies(tx, project, data["card"], fields)
                 data = {"card": data["card"], **fields}

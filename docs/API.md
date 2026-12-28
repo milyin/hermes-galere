@@ -227,7 +227,7 @@ Supply `project` and, except when creating, `card`. Use the card name or ID from
 
 | Action | Additional fields and effect |
 |---|---|
-| `card.create` | `title` and `links` mapping names to context strings. Optional `name`, `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (names or IDs) and `require_closed` (a subset of those cards). Omit `pipeline` for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under `task` can return its existing card. |
+| `card.create` | `title` and `links` mapping names to context strings. Optional `name`, `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (names, IDs or project issue URLs) and `require_closed` (a subset of those prerequisites). Omit `pipeline` for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under `task` can return its existing card. |
 | `card.track` | `project`, `card`. Convert an idle, open GitHub card with the `umbrella` label and no operator agreement into an umbrella card. Preserves its ID and history. Releases checkouts and withdraws the previous approval request. |
 | `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Optional `require_closed` replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. On edit, supply a pipeline name to select it or `""` to resume automatic routing. Omit `pipeline` to keep the selection unchanged. An active snapshot stays fixed. |
 | `card.take`, `card.release` | Hold for operator conversation, then explicitly return to automation after work and queued messages finish. |
@@ -270,6 +270,8 @@ The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unenc
 
 See [Talk to Staff in Forum](FORUM.md) for the operator workflow. Both the WebApp and `galere_staff` use the following actions. The server identifies the author. A project profile always uses its own project. Shared Staff can supply a project ID. Staff can list and read only topics they participate in, even with a known topic ID. The operator can browse all topics and join an open discussion before contributing.
 
+The WebApp’s `overview` returns the operator’s installation-wide `forum` summary and a `project_forum` summary for the selected project (null without a project). Each counts `open`, `unread` and `closed_unread` topics involving the operator. Its `rows` include up to five open or unread topics in order of latest activity.
+
 | Read action | Input and result |
 |---|---|
 | `forum.members` | Optional `project`. Returns `you`, available `projects` and `members` with `name` and `ready`. Include a project to address its managers. |
@@ -304,16 +306,38 @@ Before a regular GitHub Manager turn, Galère checks pending report decisions an
 
 Compare the results with `cards`, including active cards whose label has changed. Each card includes its `source`, `links`, `destination`, `reason`, `acceptance`, `dependencies`, `require_closed` and `waiting`. Use `forum.list` with the card name or ID to find related discussions. A Forum mention only requests work on its topic. Both regular and Forum turns get App-specific `gh` commands for reads. Direct chats receive no App configuration.
 
-Both the GitHub Manager and the Technician can supply card names, IDs, full GitHub issue URLs or current delivery PR URLs in `dependencies` and its optional subset `require_closed`. Each URL must identify exactly one card in the project. Galère resolves references and validates the graph in the same transaction. The stored values are card IDs. The two roles use the action differently.
+Both the GitHub Manager and the Technician can supply card names, IDs, full GitHub issue URLs or current delivery PR URLs in `dependencies` and its optional subset `require_closed`. PR URLs and new Technician selections must identify exactly one card in the project. Galère resolves references and validates the graph in the same transaction. A tracked prerequisite uses its card ID. The Manager can also record a configured repository’s issue URL before it has a card.
 
 - **GitHub Manager** can include these fields in `intake` for a new or reopened issue. Repeating intake for an open card leaves it unchanged. To reconcile a tracked card, call `dependencies` with `card` and the complete prerequisite list. Omitting `require_closed` preserves this requirement for retained edges. Use `require_closed: []` to allow stacking on all dependencies. Check `waiting` before calling `retry` once for a Worker blocked solely on those prerequisites.
 - **Technician** reads the Worker’s `reason`, `active_pipeline` and `node` in `health.problems` and checks `cards` for the project. Use `dependencies` with `project`, `card` and the reported prerequisites. It adds requirements and retries the blocked step into a [dependency wait](CARDS.md#priority-and-dependencies) in one transaction. It preserves existing edges and closure requirements. The card must have no hold or linked operator question. At least one supplied prerequisite must still prevent dispatch. Verify `waiting` with `cards`. No separate retry is needed.
+
+For example, the Manager can submit this intake request when issue 37 was delivered before installation.
+
+```json
+{
+  "action": "intake",
+  "data": {
+    "issue": "https://github.com/acme/widget/issues/42",
+    "dependencies": ["https://github.com/acme/widget/issues/37"],
+    "require_closed": ["https://github.com/acme/widget/issues/37"],
+    "merge_evidence": {
+      "https://github.com/acme/widget/issues/37": ["https://github.com/acme/widget/pull/40"]
+    }
+  }
+}
+```
+
+For an issue without a card, `require_closed` requests verification of the integrated result. Use `merge_evidence` on `intake` or `dependencies` to identify every delivery PR. New intake rejects evidence for an issue outside the selected merge requirements. On reopening, you can update the PR list without repeating the prerequisites. Omission retains the selected PRs for an unchanged merge requirement. An empty PR list clears the previous evidence and leaves the merge unverified. Changing only the capitalization of a repository name preserves the wait and its PRs. The Manager checks [completion and integration](CARDS.md#prerequisites-from-before-installation) using GitHub. Direct chat edits can leave checks pending until the next scan.
+
+The canonical issue URL appears in `dependencies`, in `require_closed` for a merge wait and in `waiting` while unresolved. The card’s `issue_dependencies` maps each URL to its status, merge requirement and PR links. Successful checks include `verified: true`, the target branches and any verified merge commits. When a local card takes over, its ID replaces the URL in the lists.
 
 A [Developer report without a PR](CONTRACTS.md#report-discussions) transfers the card to the report discussion pipeline. Use `active_pipeline` and `node` to locate the configured step. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. When `destination.wait` is `proposal`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 
 For objective operations, `catalog.publications` includes [two choices for further work](CONTRACTS.md#worker-publications). Use `publish: worklist` for a signed checklist with outstanding tasks and `publish: gaps` for a review requesting changes. The preview validates the required `links.plan` or `links.report` field. Source lookups and signature checks happen during execution. Neither publication supplies evidence for the next approval.
 
 Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. Galère refreshes plans before each scheduled Manager turn. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
+
+When `destination.wait` is `objective`, use `links.report` for the latest independent review and `source` for the umbrella. The optional `objective_closure` shows the last observed closure or a `reason` it cannot establish consent. Call `confirm` with just `card` for a qualifying completed closure. Otherwise supply the permalink of a fresh operator approval as `comment`. Use `close` at the closure step even if GitHub already shows the issue as closed.
 
 ### Local state repair
 
@@ -324,6 +348,16 @@ Only the managed Repair Service can call the following `galere_staff` actions. T
 3. After the [operator authorizes the proposal](SETUP.md#review-a-local-repair), call `state.apply` with only `topic`. The latest post must be the operator’s exact authorization in that open topic. The service rechecks the object and build, updates local state, records the authorization post and change in `repair.applied` and closes the topic in one transaction. Repeating an applied request returns `{"changed":false}`.
 
 The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to `closed` uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.
+
+### Project configuration repair
+
+The managed Repair Service can edit an existing project through `galere_staff` with the operator’s project editing permissions, including merge checks and generators. Template proposal and automatic patch reassessment turns have narrower permissions and cannot save project settings.
+
+1. Supply `project` to `configuration` for the current config and revision. Use `documents` with the same read and preview operations as the WebApp for YAML.
+2. After testing, call `configure` with `project`, the current `revision` and one of `config` (complete object), `files` (both YAML documents) or `changes` (complete replacements for selected top-level fields). For instance, `changes.resources` replaces the entire repository list. Keep the other repositories, commands and identity mappings.
+3. The normal project save validates settings, checks changed access and rejects stale revisions. It returns the saved Git revision and records `config.updated` with actor `RepairService`. Verify and report the change in Forum.
+
+A missing generator stops the [merge queue](CARDS.md#merge-queues) with `missing_generators` in the run metrics. The scheduler retries that step only when the approved PR head and destination still match the run and the destination has all those names. Other blocks need a separate retry after verification.
 
 ### Galère code repairs
 

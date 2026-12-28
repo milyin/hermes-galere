@@ -106,13 +106,13 @@ class Service:
         return self.apps.verify(cfg)
 
     def verify_changes(self, project, old, cfg, actor):
-        if actor != "operator":
+        if actor not in {"operator", "RepairService"}:
 
             def commands(config):
                 return [(r["name"], r["branch"], r["merge"]) for r in config["resources"] if r.get("merge")]
 
             if commands(cfg) != commands(old):
-                raise Error("Only the operator can change merge checks and generators.")
+                raise Error("Only the operator and Repair Service can change merge checks and generators.")
         staff_models.validate_efforts(self.store, project, cfg["staff"])
         check_scratch(cfg.get("project_scratch_directory", ""))
 
@@ -130,7 +130,7 @@ class Service:
                 prerequisites.require_tools(self.store, {"workers": changed})
         if access_scope(old) == access_scope(cfg):
             return
-        if actor == "ProjectManager":
+        if actor in {"ProjectManager", "RepairService"}:
             from . import owner
 
             report = owner.request(self.store, "verify", {"project": project, "config": cfg})
@@ -528,7 +528,7 @@ class Service:
                 if action == "card.edit":
                     row = tx.card(data["card"], p)
                     if source and not row["source"]:
-                        if tx.one("SELECT 1 FROM cards WHERE project=? AND source=?", p, source):
+                        if cards.source_card(tx, p, source):
                             raise Error("Another card already tracks this issue")
                         cards.change(tx, row, source=source)
                     return cards.command(tx, p, row["id"], "edit", data)

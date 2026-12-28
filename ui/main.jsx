@@ -37,8 +37,8 @@ const projectPages = {
 }
 const projectTabs = Object.fromEntries(Object.entries(projectPages).map(([id, page]) => [page.label, id]))
 
-function ProjectView({ page, visit }) {
-  const { state, project, go } = useApp()
+function ProjectView({ page, visit, projectId }) {
+  const { state, go } = useApp()
   const { label, component: Page } = projectPages[page]
   return (
     <Tabs
@@ -46,7 +46,7 @@ function ProjectView({ page, visit }) {
       context={
         <div className="gl-row gl-breadcrumb">
           <Button tone="ghost" icon="left" onClick={() => go('Projects')}>All projects</Button>
-          <strong>{projectName(state, project.id)}</strong>
+          <strong>{projectName(state, projectId)}</strong>
         </div>
       }
       focusOnMount
@@ -54,7 +54,7 @@ function ProjectView({ page, visit }) {
       selected={label}
       choose={(next) => go(projectTabs[next])}
     >
-      <Page key={visit} scoped />
+      <Page key={visit} scoped projectId={projectId} />
     </Tabs>
   )
 }
@@ -126,9 +126,14 @@ function App({ ctx, selection }) {
   const [state, setState] = useState()
   const [project, setProject] = useState('')
   const [page, setPage] = useState('Projects')
-  const installation = ['Projects', 'Cards', 'Merge Queues', 'ProjectQueues', 'Stats'].includes(page)
+  const globalList = ['Projects', 'Cards', 'Merge Queues', 'Stats'].includes(page)
+  const installation = globalList || page === 'ProjectQueues'
   const [{ destination, visit }, jump] = useState({ destination: '', visit: 0 })
   const [stack, setStack] = useState([])
+  // A shared queue stays on the project the operator visited. Only the open
+  // sheets need the owning project's full workflow and card data.
+  const sheetOwner = page === 'ProjectQueues' ? stack[0]?.project : undefined
+  const overviewProject = sheetOwner || project
   const [pending, busy] = useState(false)
   const [revision, reload] = useState(0)
   const [notice, announce] = useState()
@@ -247,11 +252,8 @@ function App({ ctx, selection }) {
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry, log: e.log })
   const retryRead = () => {
     announce()
-    if (
-      !blocked.current &&
-      root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]') &&
-      !setup.checking
-    )
+    // Explicit Refresh supersedes an in-flight check. Only the newest reply is applied.
+    if (!blocked.current && root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]'))
       setup.retry()
     reload((n) => n + 1)
   }
@@ -266,7 +268,7 @@ function App({ ctx, selection }) {
         warn('Waiting for updated data from Hermes. Check your connection if this continues.')
     }, 5000)
     try {
-      const data = await read('overview', { project, compact: true, installation })
+      const data = await read('overview', { project: overviewProject, compact: true, installation })
       if (seq.current === n) {
         warn('')
         const reason = recoveryFor(data)
@@ -316,7 +318,7 @@ function App({ ctx, selection }) {
       ++seq.current
       clearTimeout(timer)
     }
-  }, [project, revision, installation])
+  }, [overviewProject, revision, installation])
   useEffect(() => {
     if (!notice || notice.error) return
     const t = setTimeout(() => announce(), 5000)
@@ -329,7 +331,7 @@ function App({ ctx, selection }) {
       ask('Discard changes', 'You’ll lose your unsaved changes. Cancel to continue editing.', work)
     else work()
   }
-  const go = (next, target = '', projectId) => {
+  const go = (next, target = '', projectId = sheetOwner) => {
     if (page === next && !target && !projectId) return
     guard(() => {
       announce()
@@ -364,7 +366,7 @@ function App({ ctx, selection }) {
       // Nested editors then use the same local config and dependency choices as Overview.
       const owner = data.project || data.row?.project ||
         (data.card && state.allCards?.find((row) => row.id === data.card)?.project)
-      if (installation && owner && state.boards?.[owner]) setProject(owner)
+      if (globalList && owner && state.boards?.[owner]) setProject(owner)
       setStack((s) => [...s, { kind, ...data }])
     }
     if (kind === 'wizard') guard(show)
@@ -433,6 +435,7 @@ function App({ ctx, selection }) {
   const Page = pages[page]
   const activePage = projectPages[page] ? 'Projects' : page
   const current = state?.project
+  const pageProject = project || current?.id
   useEffect(() => {
     frame.current?.scrollTo(0, 0)
   }, [page, visit])
@@ -599,7 +602,7 @@ function App({ ctx, selection }) {
               ) : !current && (projectPages[page] || page === 'Projects' || page === 'Cards') ? (
                 <Welcome />
               ) : projectPages[page] ? (
-                <ProjectView key={current.id} page={page} visit={visit} />
+                <ProjectView key={pageProject} projectId={pageProject} page={page} visit={visit} />
               ) : (
                 <Page key={visit} />
               )}
@@ -613,8 +616,8 @@ function App({ ctx, selection }) {
             </div>
           )
         )}
-        {stack.length > 0 && project && current?.id !== project ? (
-          <Sheet name="Opening project" close={() => select('')}>
+        {stack.length > 0 && overviewProject && current?.id !== overviewProject ? (
+          <Sheet name="Opening project" close={sheetOwner ? close : () => select('')}>
             {unreachable ? <Problem>{unreachable}</Problem> : <p role="status">Loading…</p>}
           </Sheet>
         ) : stack.map(({ kind, ...props }, index) => {

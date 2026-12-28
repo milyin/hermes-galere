@@ -81,7 +81,15 @@ def card_views(tx, project):
         # Keep the scheduler's internal phase out of card read models.
         del row["phase"]
         row["unmet"] = [
-            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]} for key in row["waiting"]
+            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]}
+            if key in rows
+            else {
+                "id": key,
+                "name": key.split("github.com/")[1].replace("/issues/", "#"),
+                "title": row["issue_dependencies"][key]["status"],
+                "url": key,
+            }
+            for key in row["waiting"]
         ]
         details = item["details"] or {}
         row["last_outcome"] = details.get("result")
@@ -100,7 +108,22 @@ def card_views(tx, project):
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = _assignment(step)
+            if step.get("wait") == "objective":
+                row["objective_closure"] = _objective_closure(tx, row, cfg["operator"])
     return rows
+
+
+def _objective_closure(tx, row, operator):
+    """The configured operator can change between Manager scans."""
+    review = tx.option("review-" + row["id"], {})
+    if review.get("url") != row["links"].get("report"):
+        return None
+    closure = review.get("closure")
+    if not closure or closure.get("reason"):
+        return closure
+    if (closure.get("closed_by") or "").casefold() != operator.casefold():
+        return {"reason": "Another account closed this umbrella."}
+    return closure
 
 
 def _assignment(node):
@@ -200,6 +223,7 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
         "cards": rows,
         **({"workflows": shared} if compact else {}),
         "forum": forum.summary(tx),
+        "project_forum": forum.summary(tx, selected) if current else None,
         "notices": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=notices.card) AS card_name
                             FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))

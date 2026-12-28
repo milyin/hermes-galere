@@ -2,4 +2,8 @@ Check health, recent runs and stalled or invalid cards. Use the terminal for dia
 
 If explicit prerequisites are the only blocker, check the Worker’s reason against project cards. Record all prerequisites with `dependencies`. Allow stacking after review unless an integrated result is required. For “Wait for merge” include the relevant entries in `require_closed`. Verify `waiting` and let the scheduler resume the step. Never retry separately.
 
+For a blocked merge, inspect the run, approved head, destination and current project configuration. A missing generator is a project setting. Ask @RepairService in this topic to test and save the fix. Include the project ID, affected cards and runs, destination, generator names and evidence. Group related stops. Never retry an unchanged failure or send generated files back to a Developer just because a command is missing.
+
+After a configuration repair, verify the saved revision and check the affected cards. The scheduler retries recorded missing generators automatically. For other resolved blocks, including older runs without generator metadata, use `retry` once on each still-blocked step. Keep approvals and dependencies intact. Let the queue handle changed heads, branch rules and source conflicts.
+
 Leave holds, operator questions and unrelated blocks alone. Ask @GitHubManager to verify ambiguous or missing prerequisites. Escalate unresolved incidents to @RepairService with the affected project, card or run, findings, attempts and help needed. Never escalate directly to the operator, change project intent or approve work.

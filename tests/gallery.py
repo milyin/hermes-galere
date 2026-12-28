@@ -14,12 +14,110 @@ from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
 
 from galere import VERSION, activation, cards, diagnostics, documents, host, staff_models, updates
+from galere.manager import Manager
+from galere.prompts import signature
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
-from .fake import Forge, resolve_reasoning
+from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .usability import browser
+
+
+def issue_wait(w, folder):
+    home = w.home
+    home.service.github = forge = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside")
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    manager = Manager(home.store, project, forge)
+    task, earlier, pending, pull = (ISSUE, ISSUE + "2", ISSUE + "3", ISSUE.replace("issues/1", "pull/17"))
+    for url in (task, earlier, pending):
+        forge.open(url)
+    forge.issues[task]["title"] = "Measure key rotation on the target branch"
+    forge.issues[earlier].update(state="closed", state_reason="completed")
+    forge.issues[pending].update(state="closed", state_reason="completed")
+    forge.pulls[pull] = item("author", pull, pending, merged=False)
+    manager.intake(
+        dict(
+            issue=task,
+            dependencies=[earlier, pending],
+            require_closed=[pending],
+            merge_evidence={pending: [pull]},
+        )
+    )
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card Measure key rotation on the target branch")
+    w.contains("Waiting for merge into demo/project")
+    w.has("Completed on GitHub")
+    assert w.link(pull).geturl() == pull
+    w.audit("issue-prerequisites")
+    w.root.get_by_role("heading", name="Prerequisites", exact=True).locator("..").screenshot(
+        path=folder / "issue-prerequisites.png"
+    )
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("issue-prerequisites-phone")
+    assert not w.failures
+
+
+def umbrella_decision(w, folder):
+    home = w.home
+    home.service.github = forge = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside")
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    manager = Manager(home.store, project, forge)
+    forge.open()
+    forge.label(ISSUE, "umbrella")
+    issue = forge.issues[ISSUE]
+    issue["title"] = "Ship the next release"
+    manager.intake({"issue": ISSUE})
+    links = {"task": ISSUE}
+    for key, result, at in (("plan", "ready", "10:00"), ("report", "accept", "11:40")):
+        home.engine.tick(timers=False)
+        links[key] = ISSUE + "#issuecomment-" + str(len(links))
+        issue["comments_log"].append(
+            item("example[bot]", links[key], signature(home.pending[0]), updated_at=f"2026-01-01T{at}:00Z")
+        )
+        home.finish(result, links=links)
+    for name, message, closed_at in (
+        ("umbrella-decision", "close the umbrella as completed", None),
+        ("umbrella-closed", "closed before the latest review", "11:15"),
+        ("umbrella-completed", "No comment is needed", "11:45"),
+    ):
+        if closed_at:
+            issue.update(
+                state="closed",
+                state_reason="completed",
+                closed_by={"login": "operator"},
+                closed_at=f"2026-01-01T{closed_at}:00Z",
+            )
+            manager.reconcile()
+        w.click("Refresh")
+        w.nav("Cards")
+        w.click("Open card Ship the next release")
+        w.contains(message)
+        assert w.link("Open umbrella issue").geturl() == ISSUE
+        assert w.link("Read latest review").geturl() == links["report"]
+        assert w.link("Read plan").geturl() == links["plan"]
+        w.audit(name)
+        if name != "umbrella-completed":
+            w.root.locator(".gl-advice").screenshot(path=folder / f"{name}.png")
+        w.close()
+    # Switch accounts after the completed closure, before the next Manager scan.
+    saved = home.overview()["project"]
+    with patch.object(home.service.projects, "verify", None):
+        home.service.projects.save(project, {**saved["config"], "operator": "successor"}, saved["revision"])
+    w.click("Refresh")
+    w.click("Open card Ship the next release")
+    w.contains("Another account closed this umbrella.")
+    w.contains("post a fresh approval comment as @successor")
+    w.contains("You can leave the issue closed.")
+    expect(w.root.get_by_text("No comment is needed", exact=False)).to_have_count(0)
+    w.audit("umbrella-operator-change")
+    w.root.locator(".gl-advice").screenshot(path=folder / "umbrella-operator-change.png")
+    assert not w.failures
 
 
 def example(home, *, extra_resources=(), label="ready"):
@@ -303,7 +401,7 @@ def staff_gallery(w, capture):
 
 
 def gallery(w, folder):
-    def capture(name, height=900, *, width=1280):
+    def capture(name, height=900, *, width=1280, keep_focus=False):
         w.page.mouse.move(1, 1)
         w.page.set_viewport_size(dict(width=width, height=height))
         if width == 1280 and name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
@@ -311,7 +409,8 @@ def gallery(w, folder):
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))
         w.root.locator(".gl-frame").evaluate("(e)=>e.scrollTo({top:0,behavior:'instant'})")
-        w.page.evaluate("document.activeElement?.blur()")
+        if not keep_focus:
+            w.page.evaluate("document.activeElement?.blur()")
         w.audit(name)
         w.root.screenshot(path=folder / (name + ".png"))
 
@@ -379,10 +478,8 @@ def gallery(w, folder):
     w.click("Discard changes")
     w.nav("Cards")
     w.page.emulate_media(color_scheme="dark")
+    expect(w.button("Open card Support overlapping key rotation")).to_be_visible()
     capture("cards")
-    w.click("Filter")
-    capture("card-filter")
-    w.close()
     w.click("Columns")
     capture("card-columns")
     w.close()
@@ -409,8 +506,13 @@ def gallery(w, folder):
     w.nav("Stats")
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
-    capture("stats-navigation", 388, width=668)
+    w.click("Tasks · Portside")
+    capture("stats-navigation", 640, width=668)
+    w.click("Tasks · Portside")
     capture("stats")
+    w.tab("Usage")
+    w.root.get_by_role("figure", name="Tokens").wait_for()
+    capture("agent-usage", 842, width=1000)
     w.tab("Events")
     w.click("Filter")
     w.field("Find a timeline event").fill("zzzz-missing")
@@ -475,6 +577,15 @@ def gallery(w, folder):
     w.has("Filtered open PORT-52")
     w.has("Filtered open PORT-53, closed PORT-51")
     capture("card-tree")
+    w.field("Search all cards").fill("PORT-51")
+    expect(w.button("Open card #51 Remove expired keys")).to_be_visible()
+    capture("card-search", 520)
+    w.button("Filter").press("Enter")
+    w.button("Clear toolbar search").press("Enter")
+    expect(w.field("Search cards")).to_be_focused()
+    capture("card-filter", 980, keep_focus=True)
+    w.page.keyboard.press("Escape")
+    expect(w.button("Filter")).to_be_focused()
 
     w.home.now += 1
     handbook = w.home.create(
@@ -625,3 +736,7 @@ if __name__ == "__main__":
         gallery(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         merge_queues(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        issue_wait(browser(stack, pw, target, Path(tmp)), args.output)

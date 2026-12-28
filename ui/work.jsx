@@ -11,6 +11,7 @@ import {
   IssueList,
   Problem,
   useDismiss,
+  useListFocus,
   Input,
   IntakeOff,
   hasIntake,
@@ -596,6 +597,12 @@ function Objectives() {
 export function Overview() {
   const { state, project, open, go } = useApp()
   const cards = state.cards
+  const forum = state.project_forum
+  const showForum = (topic) =>
+    go('Forum', {
+      topic,
+      filters: { mine: true, project: project.id, status: forum.closed_unread ? 'all' : 'open' },
+    })
   const p = project.config
   const active = state.active.filter((r) => !r.project || r.project === project.id)
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id)
@@ -613,17 +620,17 @@ export function Overview() {
           <Metric key={metric.label} metric={metric} project={project} cards={cards} />
         ))}
       </div>
-      {state.forum.rows.length > 0 && (
+      {forum.rows.length > 0 && (
         <Panel
           name="Your Forum topics"
-          sub="Open or unread across all projects"
+          sub="Open or unread in this project"
           action={
-            <Button tone="small" onClick={() => go('Forum', { mine: true })}>
-              View in Forum · {state.forum.open + state.forum.closed_unread}
+            <Button tone="small" onClick={() => showForum()}>
+              View in Forum · {forum.open + forum.closed_unread}
             </Button>
           }
         >
-          <Topics rows={state.forum.rows} compact />
+          <Topics rows={forum.rows} compact choose={showForum} />
         </Panel>
       )}
       <Objectives />
@@ -987,6 +994,10 @@ export function Cards({ scoped = false }) {
   const cards = scoped ? state.cards : state.allCards
   const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
   const [query, search] = useState('')
+  const [boardQuery, setBoardQuery] = useState('')
+  const toolbarSearch = useRef()
+  const filterButton = useRef()
+  const filterSearch = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
@@ -996,8 +1007,14 @@ export function Cards({ scoped = false }) {
     return saved
   })
   const [shortcut, choose] = useState(destination)
-  const { rows, filters, active } = cardBoard(cards, view.filters, shortcut, query)
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
+  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
+  function applyToolbarSearch(value, target = toolbarSearch) {
+    // The action button disappears when the results change.
+    target.current.focus()
+    setBoardQuery(value)
+  }
   function update(patch) {
     const next = { ...view, ...patch }
     setView(next)
@@ -1033,9 +1050,25 @@ export function Cards({ scoped = false }) {
           <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
           <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
         </div>
+        <input
+          type="search"
+          ref={toolbarSearch}
+          size={17}
+          aria-label="Search all cards"
+          placeholder="Search all cards"
+          title="Search this board by name, issue number, title, ID or link, ignoring filters"
+          value={boardQuery}
+          onChange={(event) => setBoardQuery(event.target.value)}
+        />
         <ListDialog
+          buttonRef={filterButton}
           active={active}
-          summary={rows.length + ' of ' + cards.length + ' cards'}
+          summary={
+            <>
+              {rows.length} of {cards.length} cards
+              {searching && <><br />Filters paused</>}
+            </>
+          }
           clear={() => {
             search('')
             selectFacts({ scope: [] })
@@ -1046,8 +1079,15 @@ export function Cards({ scoped = false }) {
             selectFacts(defaultFilters)
           }}
         >
+          {searching && (
+            <div className="gl-row">
+              <p>Clear the toolbar search to apply these filters.</p>
+              <Button onClick={() => applyToolbarSearch('', filterSearch)}>Clear toolbar search</Button>
+            </div>
+          )}
           <Input
             type="search"
+            ref={filterSearch}
             label="Search cards"
             placeholder="Name, title, ID or link"
             value={query}
@@ -1089,6 +1129,7 @@ export function Cards({ scoped = false }) {
         {rows.length ? (
           <ListTable
             name="Cards"
+            onFocus={onListFocus}
             region={tree ? 'Cards by dependency' : 'Cards by priority'}
             className={tree ? 'gl-card-table gl-card-tree' : 'gl-card-table'}
             style={tree ? { '--columns': span - 1, '--levels': levels } : undefined}
@@ -1139,12 +1180,16 @@ export function Cards({ scoped = false }) {
                   {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
                   {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
                     <div key={p.id}>
-                      <button className="gl-text-btn" onClick={(event) => {
-                        event.stopPropagation()
-                        open('card', { card: p.id })
-                      }}>
-                        {p.title} · {p.name}
-                      </button>
+                      {p.url ? (
+                        <><Link url={p.url}>{p.name}</Link> · {p.title}</>
+                      ) : (
+                        <button className="gl-text-btn" onClick={(event) => {
+                          event.stopPropagation()
+                          open('card', { card: p.id })
+                        }}>
+                          {p.title} · {p.name}
+                        </button>
+                      )}
                     </div>
                   )) : '—')}
                   </>
@@ -1179,10 +1224,20 @@ export function Cards({ scoped = false }) {
             {(scoped || state.projects.length === 1) && <Intake />}
             <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
           </div>
+        ) : searching ? (
+          <Empty>
+            <div className="gl-stack">
+              <b>No cards match this search.</b>
+              <Button onClick={() => applyToolbarSearch('')}>Clear search</Button>
+            </div>
+          </Empty>
         ) : (
           <Empty>
             <div className="gl-stack">
               <b>No cards match this view.</b>
+              {query.trim() && (
+                <Button onClick={() => applyToolbarSearch(query)}>Search without filters</Button>
+              )}
               <Button
                 onClick={() => {
                   search('')
@@ -1319,6 +1374,8 @@ export function CardEditor({ row }) {
       (c) => c.id !== row?.id && c.source && c.source.toLowerCase() === reference.toLowerCase(),
     )
   const choices = state.cards.filter((c) => c.id !== row?.id)
+  for (const [url, edge] of Object.entries(row?.issue_dependencies || {}))
+    choices.push({ id: url, name: url, title: edge.status, external: true, dependencies: [] })
   const available = choices.filter((c) => (cardLabel(c) + ' ' + c.id).toLowerCase().includes(query.toLowerCase()))
   const blocked = new Set(row ? [row.id] : [])
   // A dependent, including a transitive one, cannot become a prerequisite.
@@ -1540,7 +1597,7 @@ export function CardEditor({ row }) {
                 })
               }
             >
-              {cardLabel(c)} · {blocked.has(c.id) ? 'Would create a cycle' : cardSummary(c, state.catalog)}
+              {cardLabel(c)}{!c.external && (' · ' + (blocked.has(c.id) ? 'Would create a cycle' : cardSummary(c, state.catalog)))}
             </Check>
             {data.dependencies.includes(c.id) && (
               <div className="gl-prerequisite-rule">
@@ -1552,7 +1609,7 @@ export function CardEditor({ row }) {
                     )
                   }
                 >
-                  Wait for closure<span className="gl-sr"> of {c.title}</span>
+                  {c.external ? 'Wait for merge' : 'Wait for closure'}<span className="gl-sr"> of {c.external ? c.name : c.title}</span>
                 </Check>
               </div>
             )}
@@ -1589,7 +1646,6 @@ function NextAction({ row, queued, terminal }) {
   const proposer = assigned(row, project.config, 'proposal', 'revise')
   const applying = assigned(row, project.config, 'plan', 'approve')
   const assessor = assigned(row, project.config, 'assessment', 'done')
-  const reviewer = assigned(row, project.config, 'findings')
   const { wait, operation } = row.destination || {}
   const proposing = publishes(node, 'proposal')
   const integrating = operation === 'merge'
@@ -1631,14 +1687,24 @@ function NextAction({ row, queued, terminal }) {
       return 'Reply on the original issue as @' + project.config.operator +
         '. Approve the proposed plan, reject it or explain what to change. Send questions and corrections to ' +
         proposer + ' there. Final approval authorizes the plan updates and closes this investigation once they are recorded.'
-    if (wait === 'objective')
-      return 'Read the plan and the independent review by ' + reviewer +
-        '. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
+    if (wait === 'objective') {
+      const closure = row.objective_closure
+      const operator = '@' + project.config.operator
+      if (closure?.reason)
+        return closure.reason + ' To approve the whole goal, read the latest review and post a fresh approval comment as ' +
+          operator + '. You can leave the issue closed.'
+      if (closure)
+        return '@' + closure.closed_by + ' closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.'
+      return 'Read the latest independent review. To approve the whole goal as ' + operator +
+        ', close the umbrella as completed on GitHub or post an approval comment on the issue.'
+    }
     if (wait === 'delivery')
       return row.source
         ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
           project.config.operator + '. The GitHub Manager checks for that decision.'
         : 'Review the linked result. A local approval cannot authorize a remote merge.'
+    if (row.waiting.some((id) => row.issue_dependencies?.[id]))
+      return 'Check the GitHub prerequisites below. The Manager rechecks them on each scan. This wait uses no Worker slot.'
     if (operation === 'subtasks')
       return row.unfinished.length
         ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
@@ -1687,6 +1753,13 @@ function NextAction({ row, queued, terminal }) {
         {operation === 'subtasks' && <Doc topic="planning">Planning and independent review</Doc>}
         {report && <Doc topic="reports">How report decisions work</Doc>}
       </div>
+      {wait === 'objective' && (
+        <div className="gl-row">
+          <Link url={row.source}>Open umbrella issue</Link>
+          <Link url={row.links.report}>Read latest review</Link>
+          <Link url={row.links.plan}>Read plan</Link>
+        </div>
+      )}
       {report && (
         <div className="gl-row">
           <Link url={row.links.report}>Read report</Link>
@@ -1951,7 +2024,21 @@ export function CardSheet({ card, target }) {
       {row.dependencies.length > 0 && (
         <div className="gl-stack">
           <h3>Prerequisites</h3>
-          {row.dependencies.map((d) => (
+          {Object.entries(row.issue_dependencies || {}).map(([url, edge]) => (
+            <div key={url}>
+              <div className="gl-row">
+                <Link url={url} />
+                <Tag tone={edge.verified ? 'good' : 'dim'}>{edge.merge ? 'Wait for merge' : 'Issue'}</Tag>
+              </div>
+              <p>{edge.status}</p>
+              {edge.pulls.map((link) => (
+                <div key={link}>
+                  <Link url={link} />{edge.obstacle === link && ' · needs attention'}
+                </div>
+              ))}
+            </div>
+          ))}
+          {row.dependencies.filter((d) => !row.issue_dependencies?.[d]).map((d) => (
             <div key={d} className="gl-row">
               <CardRef name={state.cards.find((c) => c.id === d)?.name} />
               <button className="gl-text-btn" onClick={() => open('card', { card: d })}>
