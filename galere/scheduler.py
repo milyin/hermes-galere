@@ -1300,6 +1300,10 @@ class Scheduler:
                     _retry(tx, row, correction or run, reason)
             if reason and state != "cancelled":
                 state = "failed"
+            # A cancelled check or lost retry can complete without a supervisor.
+            # Keep the Worker metrics saved at deferral when that completion is empty.
+            if "pending_check" in run["context"] and not reply["metrics"]:
+                reply["metrics"] = run["metrics"]
             # The private dialogue is in the expiring log. Retain the identity,
             # configuration revision and structured outcome in long-term history.
             summary = {k: v for k, v in run["config"].items() if k not in ("prompt", "cron_prompt")}
