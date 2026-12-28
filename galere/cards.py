@@ -12,6 +12,7 @@ from .store import Error, encode
 
 DEPENDENCY_FIELDS = {"dependencies", "require_closed", "merge_evidence"}
 RUNNABLE = {"work", "delivery", "report_review", "report_apply"}
+STOPS = {"blocked", "stalled", "invalid", "quiet_host"}
 
 
 def tracking(row):
@@ -363,11 +364,7 @@ def board(tx, project):
         )
         if parent["hold"] or (
             parent["phase"] != "closed"
-            and not (
-                can_stack
-                and current(parent).get("stackable")
-                and parent["phase"] not in {"blocked", "invalid", "stalled"}
-            )
+            and not (can_stack and current(parent).get("stackable") and parent["phase"] not in STOPS)
         ):
             child["waiting"].append(parent["id"])
     for edges in children.values():
@@ -403,7 +400,9 @@ def board(tx, project):
                 run=run["id"], run_state=run["state"], run_worker=run["worker"], run_purpose=run["purpose"]
             )
     for row in rows.values():
-        row["stop"] = row["phase"] if row["phase"] in {"blocked", "stalled", "invalid"} else None
+        row["stop"] = row["phase"] if row["phase"] in STOPS else None
+        if row["phase"] == "quiet_host":
+            row["quiet_host"] = tx.option("quiet-host-" + row["id"])
         snap = row.get("snapshot") or {}
         cursor = snap or row.get("selection") or {}
         row["active_pipeline"] = cursor.get("active", row["pipeline"])
@@ -417,12 +416,15 @@ def board(tx, project):
                     "limit": snap["loop_limit"],
                     "path": visits["path"],
                 }
-        row["eligible"] = bool(
-            row["phase"] in RUNNABLE
-            and (not snap or current(row).get("worker"))
-            and not (row["run"] or row["hold"] or row["waiting"])
-        )
+        row["eligible"] = row["phase"] in RUNNABLE and available(row)
     return rows
+
+
+def available(row):
+    return bool(
+        (not row["snapshot"] or current(row).get("worker"))
+        and not (row["run"] or row["hold"] or row["waiting"])
+    )
 
 
 def _closure_requirements(tx, card, required):
@@ -604,6 +606,8 @@ def change(tx, row, **fields):
     tx.execute("UPDATE cards SET " + clause + " WHERE id=?", *values, row["id"])
     if "snapshot" in fields:
         tx.release(row["snapshot"], fields["snapshot"])
+    if row["phase"] == "quiet_host" and "phase" in fields and fields["phase"] != "quiet_host":
+        tx.execute("DELETE FROM options WHERE name=?", "quiet-host-" + row["id"])
     row.update(fields)
     if fields.get("source"):
         _bind_dependencies(tx, row)
@@ -824,7 +828,7 @@ def return_delivery(tx, row, reason):
     tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
 
 
-def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False):
+def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False, quiet_host=None):
     """The single routing rule for Workers, operations and verified events."""
     snap = live_position(row, tx.project(row["project"])["config"])
     new = flow.destination(snap, result)
@@ -849,6 +853,11 @@ def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False
                 reason=reason,
             )
         return
+    target = None
+    if route.get("complete"):
+        target = "Complete"
+    elif route.get("wait"):
+        target = "Wait for quiet host" if quiet_host else "Wait for resolution"
     tx.event(
         "pipeline.transition",
         row["project"],
@@ -860,15 +869,21 @@ def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False
         result=result,
         destination=new["active"],
         state=new["state"],
-        target="Complete" if route.get("complete") else "Wait for resolution" if route.get("wait") else None,
+        target=target,
         generation=row["generation"],
     )
     if route.get("complete"):
         finish(tx, row)
     elif route.get("wait") == "resolution":
         refs = links or row["links"]
-        change(tx, row, phase="blocked", links=refs, reason=reason, failures=0, purpose="task")
-        if refs.get("question"):
+        phase = "quiet_host" if quiet_host else "blocked"
+        change(tx, row, phase=phase, links=refs, reason=reason, failures=0, purpose="task")
+        if quiet_host:
+            # Give the outgoing turn time to release the host before measuring.
+            wait = dict(limits=quiet_host, after=tx.at + 60)
+            tx.set_option("quiet-host-" + row["id"], wait)
+            tx.event("host.wait", row["project"], card=row["id"], run=run, **wait)
+        elif refs.get("question"):
             forum.automatic(
                 tx,
                 "worker-question-" + row["id"],
@@ -1215,7 +1230,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             raise Error("This card has no active Worker")
         runs.cancel(tx, active, action)
     elif action == "retry":
-        if row["phase"] not in {"blocked", "stalled", "invalid"}:
+        if row["phase"] not in STOPS:
             raise Error("This step is not waiting for a retry")
         change(tx, row, phase=flow.phase(live_position(row, cfg)), failures=0, reason="")
     elif action in {"route", "repair"}:
@@ -1355,7 +1370,15 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
         refs.pop("question", None)
     if node["on"][status].get("wait") == "resolution" and reporting(row):
         refs = {**row["links"], **({"question": refs["question"]} if refs.get("question") else {})}
-    advance(tx, row, status, links=refs, reason=result.get("reason", ""), run=run["id"])
+    advance(
+        tx,
+        row,
+        status,
+        links=refs,
+        reason=result.get("reason", ""),
+        run=run["id"],
+        quiet_host=result.get("quiet_host"),
+    )
     # Follow the configured outcome even when the publication adds more
     # tasks. Only an independent goal review needs all tasks to be finished.
     if assessment and checked == "incomplete" and steps.has(current(row), "findings"):

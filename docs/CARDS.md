@@ -209,10 +209,23 @@ When the last wait ends, the results stay empty and **Waiting for** shows **No l
 - With **No active run**, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and [machine limits](SCHEDULES.md#machine-limits).
 - At **Delivery decision**, check the latest revision and [approve or request changes](#approval-and-delivery). At **Proposal decision**, [reply to the Architect](#decide-what-to-do-with-a-report). For **Wait for subtasks** or **Whole goal decision**, open the [umbrella plan](#umbrella-issues).
 - For [**Verifying reply**](images/verifying-reply.png), open the card and check the run log. Galère saved the reply and freed the Worker slot. During each GitHub retry the card stays in **Overview → Blocked or waiting** and **Cards → Filter → Run state → Verifying reply**. The **Stats → Timeline → Tasks** row shows the same status. Once verification succeeds, the card moves on without another Worker turn.
+- For [**Waiting for quiet host**](#wait-for-a-quiet-host), check the last CPU sample. Galère resumes automatically.
 - For **Blocked**, read the reason and answer any linked question at its source before retrying. For **Stalled**, compare recent choices and replies. Resolve the cause and use **Retry step** to reset the [visit count](PIPELINES.md#stop-repeated-work). For **Invalid pipeline**, inspect the captured step and have the [Technician](TEAM.md#technician) check the configuration.
 - Finish an operator conversation with **Return to workflow**. Choose **Unpark** to allow parked work to resume.
 
 Use **Forum → New topic** on a card to ask Staff for help. Existing conversations are listed on the card. [Reply in Forum](FORUM.md#answer-a-question) to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.
+
+### Wait for a quiet host
+
+A benchmark can run out of quiet time partway through a comparison. For example, the Developer saves eight qualifying pairs in a draft PR and [requests a quiet host](PIPELINES.md#request-a-quiet-host). You can leave the card alone. Find it under **Overview → Blocked or waiting** or **Cards → Filter → Step interruption → Waiting for quiet host**. Open it to see the limits, the last sample and where work stopped.
+
+![A benchmark waiting for CPU use to fall, with eight pairs saved and no active Worker](images/quiet-host.png)
+
+After at least a minute, the scheduler checks CPU load when the card could otherwise start. Each pass takes at most one two-second sample for all such cards. A busy host, unavailable readings or a missing selected CPU keeps the card waiting without a Worker turn. Other work can use the free slot. Pauses, holds, prerequisites and [machine limits](SCHEDULES.md#machine-limits) still apply.
+
+When the sample meets the limits, the same step resumes with its saved session and links. Only one automatically resumed benchmark runs at a time across projects. If a launch fails or a reply goes missing, an automatic retry needs a fresh qualifying sample. The Worker receives both the saved instructions for continuing and the latest error. The host remains shared. The Worker must still check load during the benchmark and discard or repeat any measurements the test rejects.
+
+**Retry step** clears the CPU wait if you need to correct a limit or resume manually. Each Worker turn counts toward the [visit limit](PIPELINES.md#stop-repeated-work). CPU checks cost no visits. An ordinary **Blocked** result stays blocked even if its explanation mentions CPU load.
 
 ## Decide what to do with a report
 

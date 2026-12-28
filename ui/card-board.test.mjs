@@ -48,6 +48,15 @@ test('dashboard shortcuts reproduce each count and leave saved filters untouched
   assert.deepEqual(cardBoard(cards, saved, '', '').rows, [])
 })
 
+test('quiet host waits are visible separately from permanent blocks and active runs', () => {
+  const wait = card('bench', 'one', { stop: 'quiet_host' })
+  const held = { ...wait, hold: 'controlled' }
+  const rows = [wait, held, cards[2]]
+  assert.deepEqual(cardBoard(rows, defaultFilters, 'Blocked or waiting', '').rows, [cards[2], wait])
+  const filters = { ...defaultFilters, stop: 'quiet_host', run: '-', hold: '-' }
+  assert.deepEqual(cardBoard(rows, filters, '', '').rows, [wait])
+})
+
 test('saved replies stay in Blocked or waiting and only the verifying run filter', () => {
   const rows = ['reserved', 'running', 'verifying'].map((run_state) =>
     card(run_state, 'one', { run: 'run-' + run_state, run_state, run_worker: 'Developer' }))
