@@ -106,6 +106,10 @@ def _envelope(run):
             props["links"] = c.typed_dict_field(
                 _links(run, status, fields), required=any(k.startswith("links.") for k in fields)
             )
+            if "recovery" in run["context"] and steps.publication(run["config"], status) == "delivery":
+                props["delivery_heads"] = c.typed_dict_field(
+                    c.dict_schema(URL, c.str_schema(pattern=r"^[0-9a-f]{40}$"), min_length=1, max_length=64)
+                )
         elif "planning" in run["context"]:
             update = c.typed_dict_schema(
                 {k: c.typed_dict_field(URL) for k in ("source", "plan")}, extra_behavior="forbid"
@@ -148,6 +152,10 @@ def _violation(err, run, result):
     # Locations start with the matched branch name. Never copy unknown field
     # names, arbitrary model text or link values into the retained event.
     parts = err["loc"][1:]
+    if parts and parts[0] == "delivery_heads":
+        return InvalidReply(
+            "/delivery_heads", "Map each recovered PR URL to its full tested 40-character commit SHA."
+        )
     path = "/" + "/".join(map(str, parts))
     if kind in {"union_tag_invalid", "union_tag_not_found"}:
         path = "/status"

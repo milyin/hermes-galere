@@ -82,8 +82,11 @@ def worker(run, memory, directories, *, git_history=None):
             "The previous Developer turn ended with a provider rejection before handoff. "
             "Respect that decision. If the work is still restricted, stop and return blocked. "
             "For permitted work, check existing PRs and signed publications against the original issue. "
-            "Verify and test each live head, reuse existing work without duplicate writes, and return "
-            "a new handoff for independent review. These observations may be stale and do not prove "
+            "Verify and test each live head. Include its full SHA in your signed PR description or "
+            "comment. Reuse accurate publications without duplicate writes. For a PR delivery, include "
+            "a top-level delivery_heads object mapping every delivered PR URL to its tested 40-character "
+            "lowercase commit SHA. Omit delivery_heads for other outcomes. "
+            "These observations may be stale and do not prove "
             "who pushed the changes.\n" + encode(ctx["recovery"])
         )
     if "restart_review" in ctx:
@@ -152,6 +155,8 @@ def worker(run, memory, directories, *, git_history=None):
     example = {"request": run["request"], "status": preferred}
     if run["card"]:
         example["links"] = dict(ctx["links"])
+        if "recovery" in ctx and steps.publication(cfg, preferred) == "delivery":
+            example["delivery_heads"] = {"<full PR URL>": "<tested commit SHA>"}
     for field in allowed[preferred].get("require", []):
         if field.startswith("links."):
             example["links"].setdefault(field[6:], "<full publication URL>")

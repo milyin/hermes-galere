@@ -330,17 +330,31 @@ class Manager:
                 changed[url] = {"recorded": recorded[url], "observed": head}
         return changed
 
-    def check_delivery(self, run, links):
-        """A GitHub mergeability hint cannot distinguish generated and source conflicts."""
+    def check_delivery(self, run, links, attested=None):
+        """A saved recovery reply must never acquire a later push during verification."""
+        urls = deliveries(self.cfg, links)
+        if "recovery" in run["context"] and (not attested or attested.keys() != set(urls)):
+            raise Error("Include the tested SHA of every delivered PR and only those PRs in delivery_heads.")
         heads = {}
-        for url in deliveries(self.cfg, links):
+        for url in urls:
             pull = self.gh.pull(url)
-            heads[url] = pull["head"]["sha"]
+            head = (pull.get("head") or {}).get("sha")
+            if not head or (attested and attested[url] != head):
+                raise Error(
+                    "Recheck the current PR head and test it before returning a new Developer handoff."
+                )
+            heads[url] = head
             repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
             try:
-                self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
+                self._find_signed(
+                    [run["config"]],
+                    "Developer",
+                    repo,
+                    [pull, *pull["comments_log"]],
+                    head=head if attested else None,
+                )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
 

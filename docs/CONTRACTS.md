@@ -154,6 +154,24 @@ Return one JSON object. Here is a normal development result.
 
 ## GitHub evidence
 
+**Recovery after a rejected Developer turn.** An ordinary delivery reply can use `{"request":"abc","status":"ready","links":{"task":"https://github.com/acme/widget/issues/4","delivery":"https://github.com/acme/widget/pull/5"}}`. During recovery, the Developer also includes each tested commit in a signed PR description or comment and returns the full SHA for every delivered PR in the reply.
+
+```json
+{
+  "request": "abc",
+  "status": "ready",
+  "links": {
+    "task": "https://github.com/acme/widget/issues/4",
+    "delivery": "https://github.com/acme/widget/pull/5"
+  },
+  "delivery_heads": {
+    "https://github.com/acme/widget/pull/5": "0123456789abcdef0123456789abcdef01234567"
+  }
+}
+```
+
+Galère checks this map against GitHub each time it verifies the same reply, including after an outage. A missing or changed head requires another Developer handoff. Other results omit `delivery_heads`.
+
 Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.9.0+01933b6a, codex, example-model, high`. The version identifies the Galère release at dispatch. The revision identifies the project settings and prompts captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
 
 For a PR opened by the configured operator, the Manager interprets the operator’s latest PR conversation comment. For clear approval in any wording, pass its permalink to `confirm` as `comment`. Pass an array of permalinks for several operator-authored PRs. Each remaining PR needs its own approval review. A single issue-level agreement remains a separate option.

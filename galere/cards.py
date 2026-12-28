@@ -1306,7 +1306,7 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, delivery_he
         baseline = tx.option(key, {})
         if "recovery" in baseline or "recovered_heads" in baseline:
             if publication == "delivery":
-                if not delivery_heads:
+                if not delivery_heads or delivery_heads != result.get("delivery_heads"):
                     raise Error("A new Developer handoff must verify the current PR heads.")
                 tx.set_option(
                     key,

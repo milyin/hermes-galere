@@ -343,6 +343,8 @@ For example, the Developer may have pushed a fix after review but lost the chanc
 
 Once work is permitted, choose **Retry step** to keep the Developer’s session or **Restart card → develop** to start fresh. The Developer checks existing work, tests the live revisions and returns a new handoff. A restart at **review** cannot replace this step. Wait for fresh independent review of every current commit before approving.
 
+![A stalled Developer card showing operator-only recovery and the changed PR head](images/rejected-turn.png)
+
 **Choose where to restart.** Open **Restart card** and check the pipeline name. If you need a different pipeline, cancel and change it under **Edit** first. Leave **Starting step** at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm **Restart card**. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.
 
 ![Restart card with review selected as the starting step in the develop pipeline](images/restart-card.png)

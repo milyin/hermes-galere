@@ -652,8 +652,8 @@ class Scheduler:
             context["reason"] = card["reason"]
             if card["source"] and library.has(state, "delivery"):
                 baseline = tx.option("restart-publications-" + card["id"], {})
-                if "recovery" in baseline:
-                    context["recovery"] = baseline["recovery"]
+                if "recovery" in baseline or "recovered_heads" in baseline:
+                    context["recovery"] = baseline.get("recovery", {})
             if (
                 library.has(state, "review")
                 and card["source"]

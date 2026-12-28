@@ -1683,6 +1683,8 @@ function NextAction({ row, queued, terminal }) {
     if (row.run) return 'A turn is in progress. View the session to follow the work without interrupting it.'
     if (row.stop === 'invalid')
       return 'This step cannot run. Check its evidence and Worker instructions. The Technician can repair the route, or you can select a valid pipeline and restart.'
+    if (row.stop === 'stalled' && row.provider_rejection)
+      return 'Only the operator can resume this card. Leave it stalled while the provider restriction applies.'
     if (row.stop === 'stalled')
       return row.loop ? (
         <>
