@@ -243,6 +243,8 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 
+**What if the destination changes while I’m deciding?** Galère checks the PRs when the Reviewer accepts them, on scheduled GitHub Manager scans and when the Manager confirms approval. If another PR lands and causes a conflict in both source and generated files, the standard pipeline withdraws the approval request and sends the Developer the affected source paths and revisions. Review and approve the updated delivery. If only regular generated outputs conflict, leave them to the [merge queue](#merge-queues).
+
 The Manager checks agreement and records the exact PR revisions and destination branches. Follow [Merge Queues](#merge-queues) until the Manager verifies delivery and closes the issue.
 
 For a **manual card without a GitHub issue**, verify the result, choose **Approve without delivery** and use **Close card** after the prerequisites close. Remote integration requires a GitHub issue and verified PR approvals.

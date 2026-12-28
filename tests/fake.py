@@ -104,6 +104,7 @@ class Forge:
         self.trace = trace
         self.issues = {}
         self.pulls = {}
+        self.grants = {}
         self.targets = {"demo/project": HEAD}
         self.advances = set()
         self.lose_close = False

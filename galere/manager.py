@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import cards, issue_dependencies, reports, roadmap, scheduler, steps
+from . import cards, conflicts, issue_dependencies, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -117,7 +117,8 @@ class Manager:
         """A running Manager may still be reading a previous project configuration."""
         config = tx.project(self.project)["config"]
         if config["operator"].casefold() != self.operator or (
-            cards.tracking(row) and roadmap.branches(config) != roadmap.branches(self.cfg)
+            (cards.tracking(row) or cards.current(row).get("wait") == "delivery")
+            and roadmap.branches(config) != roadmap.branches(self.cfg)
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
@@ -129,6 +130,7 @@ class Manager:
         issue_dependencies.refresh(self)
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
+        conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
 
@@ -460,6 +462,7 @@ class Manager:
                 raise Error(str(exc)) from exc
         existing = self._excluded_publications(run["card"], run["generation"])
         restarted = self.card(run["card"]) if "restart_review" in run["context"] else None
+        pulls = {}
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
             pull = self.gh.pull(url)
@@ -478,7 +481,8 @@ class Manager:
                 )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
-        return urls
+            pulls[url] = pull
+        return pulls
 
     def _delivery_evidence(self, row, url, pull, decision, comment):
         repo = reference(self.cfg, url)[0]["name"]
@@ -675,6 +679,9 @@ class Manager:
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
             proof = self._delivery_evidence(row, url, pull, decision, selected.get(url))
+            if reason := conflicts.check(self, row["id"], url, pull):
+                conflicts.revise(self, row, reason)
+                raise InvalidAgreement(reason)
             accepted["pulls"][url] = {
                 "head": pull["head"]["sha"],
                 **proof,

@@ -67,7 +67,7 @@ def repository(name):
     return "https://github.com/" + name + ".git"
 
 
-def _environment(store, folder):
+def git_environment(store, folder):
     env = host.environment(host.home(store), worker=True)
     env.update(
         GIT_CONFIG_GLOBAL="/dev/null",
@@ -80,7 +80,7 @@ def _environment(store, folder):
 def prepare(store, run, access, *, remote=repository, refresh=True):
     folder = directory(store, run)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    env = _environment(store, folder)
+    env = git_environment(store, folder)
     if run["card"]:
         scratch = folder.absolute() / ".tmp"
         if scratch.is_symlink():
@@ -219,7 +219,7 @@ def verify_review(store, run, cfg, apps):
     """Check the current card at handoff, outside the scheduler's write transaction."""
     root = directory(store, run).parent
     repos = {r["name"].replace("/", "--"): r["name"] for r in cfg["resources"]}
-    env = _environment(store, root)
+    env = git_environment(store, root)
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
     try:
         if root.parent.parent.is_symlink():

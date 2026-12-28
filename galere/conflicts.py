@@ -1,0 +1,130 @@
+"""Read-only delivery checks before the merge queue owns an approval."""
+
+from __future__ import annotations
+
+import re
+import tempfile
+from pathlib import Path
+
+from . import cards, workspace
+from .config import selected_app
+from .github import Unavailable, deliveries, git_auth, linked, reference
+from .merge_git import Candidate, Rework
+from .store import Error
+
+
+def _inspect(manager, repo, base, head, worker):
+    """Fetch only the two histories. No Worker checkout, generators, checks or remote writes."""
+    name = repo["name"]
+    actor = selected_app(manager.cfg, repo, worker)["slug"] + "[bot]"
+    try:
+        with tempfile.TemporaryDirectory(prefix="galere-merge-") as root:
+            env = workspace.git_environment(manager.store, Path(root))
+            env.update(GIT_COMMITTER_NAME=actor, GIT_COMMITTER_EMAIL=actor + "@users.noreply.github.com")
+            git = Candidate(root, env)
+            git.git("init", "--quiet")
+            with git_auth(manager.gh.grants.get(name), actor) as auth:
+                git.git("fetch", "--no-tags", workspace.repository(name), base, head, extra=auth)
+            git.inspect(base, head)
+    except Rework as exc:
+        return str(exc).encode(errors="replace").decode()
+    except (Error, OSError) as exc:
+        raise Unavailable(
+            "Could not check the delivery against its destination. Retry verification."
+        ) from exc
+
+
+def check(manager, card, url, pull, worker="GitHubManager"):
+    """A GitHub hint can avoid work, but only Git can establish a source conflict."""
+    repo = reference(manager.cfg, url, "pull")[0]
+    branch = repo["branch"]
+    parent = pull["base"]
+    head = pull["head"]["sha"]
+    if pull["state"] != "open" or pull.get("merged") or pull.get("draft"):
+        return
+    if parent["ref"] == branch:
+        if pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
+            return
+        base = parent.get("sha") or manager.gh.target(repo)
+    else:
+        # A stack may still depend on a separate delivery. Once that parent
+        # lands, GitHub's mergeability against the parent says nothing about the target.
+        base = manager.gh.target(repo)
+        if not parent.get("sha") or (
+            parent["sha"] != base and not manager.gh.advanced(repo["name"], parent["sha"], base)
+        ):
+            return
+    if not all(re.fullmatch("[a-f0-9]{40}", sha or "") for sha in (head, base)):
+        raise Unavailable("Waiting for the current PR head and destination.")
+    # A generated-only conflict can remain dirty across many Manager scans.
+    key = "checked-merge-" + card
+    pair = [branch, base, head]
+    with manager.store.transaction(read=True) as tx:
+        if tx.option(key, {}).get(url) == pair:
+            return
+    reason = _inspect(manager, repo, base, head, worker)
+    current = manager.gh.pull_record(url)
+    if (
+        current["state"] != "open"
+        or current.get("merged")
+        or current.get("draft")
+        or current.get("body") != pull.get("body")
+        or current["head"]["sha"] != head
+        or current["base"]["ref"] != parent["ref"]
+        or current["base"].get("sha") != parent.get("sha")
+        or manager.gh.target(repo) != base
+    ):
+        raise Unavailable("Delivery or destination changed during the conflict check. Retry verification.")
+    if reason:
+        return (
+            f"{url} at {head} against {repo['name']} {branch} {base}. {reason}. "
+            "Update the delivery branch and request fresh review and approval."
+        )
+    with manager.store.transaction("supervisor") as tx:
+        tx.set_option(key, {**tx.option(key, {}), url: pair})
+
+
+def revise(manager, row, reason):
+    """Commit a verified conflict only if the same decision is still pending."""
+    with manager.store.transaction("GitHubManager") as tx:
+        project = tx.project(manager.project)
+        current = tx.card(row["id"], manager.project)
+        manager.check_settings(tx, current)
+        if (
+            project["paused"]
+            or current["hold"]
+            or current["phase"] != "approval"
+            or cards.current(current).get("wait") != "delivery"
+            or any(current[k] != row[k] for k in ("generation", "snapshot", "selection", "links", "source"))
+            or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"])
+        ):
+            raise Error("Delivery decision changed during verification.")
+        cards.return_delivery(tx, current, reason)
+
+
+def reconcile(manager, table):
+    for row in table.values():
+        if (
+            row["phase"] != "approval"
+            or not row["source"]
+            or row["hold"]
+            or row["run"]
+            or cards.current(row).get("wait") != "delivery"
+        ):
+            continue
+        try:
+            urls = deliveries(manager.cfg, row["links"])
+        except Error:
+            continue
+        for url in urls:
+            try:
+                pull = manager.gh.pull_record(url)
+                if not linked(pull.get("body"), row["source"]):
+                    continue
+                if reason := check(manager, row["id"], url, pull):
+                    revise(manager, row, reason)
+                    break
+            except Error:
+                # One inaccessible or moving PR must not stop other Manager work.
+                # Confirmation checks again and cannot accept a failed inspection.
+                continue

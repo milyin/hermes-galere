@@ -1170,12 +1170,7 @@ class Scheduler:
                     if result == "stale":
                         tx.event("approval.invalidated", project, card=card, run=key, reason=detail)
                     elif result == "decline":
-                        # Reuse the restart protocol. In particular, an issue
-                        # comment accepting the first version cannot approve a fix.
-                        tx.set_option(
-                            "restart-publications-" + card,
-                            dict(generation=row["generation"], pulls=[], existing=[]),
-                        )
+                        cards.fresh_publications(tx, row)
                         for target in run["context"]["destinations"]:
                             tx.event(
                                 "merge.returned",
@@ -1247,6 +1242,14 @@ class Scheduler:
                                 if publication == "findings":
                                     tx.set_option("review-" + card, reply["metrics"]["review"])
                             cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
+                            if (
+                                publication == "review"
+                                and cards.current(row).get("wait") == "delivery"
+                                and (conflict := reply["metrics"].get("source_conflict"))
+                                and run["context"]["project"]["resources"]
+                                == tx.project(project)["config"]["resources"]
+                            ):
+                                cards.return_delivery(tx, row, conflict)
                     except Error as exc:
                         tx.execute("ROLLBACK TO apply_reply")
                         result = None

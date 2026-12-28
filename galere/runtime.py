@@ -23,6 +23,7 @@ from . import (
     VERSION,
     channel,
     codex,
+    conflicts,
     copilot,
     diagnostics,
     harness,
@@ -357,9 +358,14 @@ def _publication(manager, run, result, raw, output, original, check):
             raise Error("A report discussion needs an external task.")
     elif output == "review":
         if ctx.get("source"):
-            urls = manager.check_review(run, result.get("links", ctx["links"]))
-            if urls and ctx.get("fresh_review"):
-                return {"reviewed_pulls": urls}
+            pulls = manager.check_review(run, result.get("links", ctx["links"]))
+            if pulls:
+                receipt = {"reviewed_pulls": list(pulls)} if ctx.get("fresh_review") else {}
+                for url, pull in pulls.items():
+                    if reason := conflicts.check(manager, run["card"], url, pull, run["worker"]):
+                        receipt["source_conflict"] = reason
+                        break
+                return receipt
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
     elif steps.duty(output) == "assessment":
