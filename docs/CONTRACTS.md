@@ -222,7 +222,21 @@ The Reviewer checks the whole goal on the integrated targets, including cross-cu
 
 For `wait: objective`, an explicit approval comment and a completed closure are alternative forms of consent. GitHub must report the issue as closed with `state_reason: completed`, identify the configured operator in `closed_by` and place `closed_at` strictly after the latest successful review’s publication or edit. An operator comment posted or edited at or after closure requires checking that comment for approval. Galère records the closure and review times with the accepted evidence and checks them against GitHub again at `close`. Reopening or replacing the closure invalidates that evidence. An earlier or unverifiable closure still allows a fresh approval comment on the closed issue.
 
-Only a qualifying completed closure allows the targets to advance between successful review and local closure. This also applies when the Manager confirmed an approval comment before the operator closed the issue. The Manager rechecks the original comment and records the qualifying closure alongside it at local closure. A comment alone still requires the exact reviewed revisions.
+### Unrelated work while you decide
+
+The Architect can identify paths that cannot affect the goal, its dependencies or its evidence. Explain why in the signed assessment and list one path per line. The Reviewer checks those boundaries as part of accepting the assessment. For example, a Kotlin review might allow changes to a separate client, a single file and the C section of a shared guide.
+
+```text
+Unrelated path: acme/widget examples/c-client/
+Unrelated path: acme/widget notes/c-benchmark.txt
+Unrelated path: acme/widget docs/migration.md#L46-L261
+```
+
+Use the configured repository name and a literal, case-sensitive relative path. A trailing slash covers a directory tree. Line numbers refer to the reviewed revision. Every hunk in that file, including context, must fit inside the specified range. Keep shared code, build inputs, tests and other evidence outside the exceptions. Omit a path if its independence is uncertain. Editing these declarations changes the assessment and requires another review.
+
+After successful review, while the issue is open, the Manager compares each advancing target with the **original reviewed commit**. Every changed file must match a reviewed exception in its own repository. Renames, incomplete line patches, comparisons reaching GitHub’s 300-file limit and changes without a matching declaration require reassessment. This includes advances on older plans without declarations. The Manager checks again when confirming an approval comment and before closing the issue. Keeping a review never grants consent.
+
+A qualifying completed closure allows later advances with the ancestry check alone. This also applies when the Manager confirmed an approval comment before the operator closed the issue. The Manager rechecks the original comment and records the qualifying closure alongside it at local closure.
 
 The Manager checks the live operator and repository-to-branch mapping before committing an umbrella decision or closing the card. If either changed during the turn, a Manager with current settings must verify the evidence again. During reconciliation, confirmation and closure, the Manager checks each changed head against the original reviewed commit using GitHub’s commit comparison. Every changed head must be ahead of that commit. Galère keeps the original review and target revisions. A changed repository set, a different recorded target branch, a rewind or divergent history calls for reassessment. Older assessments record only repository names and revisions. The same ancestry check applies to those revisions. Automatic returns to assessment preserve the workflow’s visit counts.
 

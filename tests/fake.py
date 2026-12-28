@@ -107,6 +107,7 @@ class Forge:
         self.grants = {}
         self.targets = {"demo/project": HEAD}
         self.advances = set()
+        self.comparisons = {}
         self.lose_close = False
 
     def target(self, repo):
@@ -114,6 +115,9 @@ class Forge:
 
     def heads(self):
         return dict(self.targets)
+
+    def comparison(self, repo, base, head):
+        return self.comparisons.get((repo, base, head), {})
 
     def advanced(self, repo, base, head):
         return (repo, base, head) in self.advances

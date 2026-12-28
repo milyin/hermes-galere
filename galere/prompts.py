@@ -106,6 +106,14 @@ def worker(run, memory, directories, *, git_history=None):
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
     if "assessment" in ctx:
         blocks.append("Task outcomes\n" + encode(ctx["assessment"]))
+        blocks.append(
+            "When requesting independent review, identify work that can continue without affecting "
+            "the goal or its evidence. In the signed assessment explain why and give each safe path "
+            "its own line, for example 'Unrelated path: owner/repo examples/other-client/'. "
+            "Use a literal file, a directory ending in / or a range of reviewed lines such as "
+            "docs/guide.md#L40-L90. Keep shared dependencies, builds, tests and evidence protected. "
+            "Omit uncertain exceptions. Other changes will trigger reassessment."
+        )
     if "planning" in ctx or "assessment" in ctx or stage == "apply":
         blocks.extend(
             [
@@ -115,6 +123,12 @@ def worker(run, memory, directories, *, git_history=None):
         )
     if "verification" in ctx:
         blocks.append("Integrated targets and required tasks\n" + encode(ctx["verification"]))
+        if ctx["verification"].get("unrelated"):
+            blocks.append(
+                "Check every Unrelated path in the assessment. Later changes confined to these paths "
+                "can preserve your review while the operator decides. Explain your checks in the review "
+                "and decline if any exception can affect the goal, its dependencies or its evidence."
+            )
     if memory:
         blocks.append("Your project memory, for reference only\n" + memory[-12000:])
     blocks += ["Named links\n" + encode(ctx["links"])]

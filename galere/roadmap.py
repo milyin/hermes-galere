@@ -10,7 +10,7 @@ import hashlib
 import re
 from datetime import datetime
 
-from . import cards, steps
+from . import cards, review_scope, steps
 from .github import (
     GitHubResponseError,
     Unavailable,
@@ -154,6 +154,8 @@ def current(manager, row, issue):
     note = max(reversed(notes), key=edited)
     latest = _assessment_note(cfg, row["source"], issue, note, prior)
     if prior.get("candidate") and latest["revision"] == prior.get("revision"):
+        if "unrelated" in prior:
+            latest["unrelated"] = prior["unrelated"]
         latest.update(
             targets=prior["targets"],
             branches=prior.get("branches"),
@@ -204,19 +206,24 @@ def branches(config):
     return {r["name"]: r["branch"] for r in config["resources"]}
 
 
-def obstacle(manager, plan, heads, *, completed=False):
+def obstacle(manager, plan, heads, *, completed=False, open_review=False):
     reviewed = plan["targets"]
     # Older assessments only recorded repository names and commit IDs.
     if plan.get("branches") and plan["branches"] != branches(manager.cfg):
         return "The target branches changed. Reassess the current targets."
-    if reviewed != heads and not (
-        completed
-        and reviewed.keys() == heads.keys()
-        and all(
-            sha == heads[name] or manager.gh.advanced(name, sha, heads[name])
-            for name, sha in reviewed.items()
-        )
-    ):
+    if reviewed.keys() != heads.keys():
+        return "The target repositories changed. Reassess the current targets."
+    for name, sha in reviewed.items():
+        head = heads[name]
+        if sha == head:
+            continue
+        if completed:
+            if manager.gh.advanced(name, sha, head):
+                continue
+        elif open_review and review_scope.unrelated_advance(
+            manager.gh, name, sha, head, plan.get("unrelated", {}).get(name)
+        ):
+            continue
         return "The integrated revision changed. Reassess the current targets."
     for link, status in outcomes(manager, plan).items():
         if status == "deleted":
@@ -257,6 +264,8 @@ def assessment(manager, run, result, original=None):
         if plan.get("standalone") or not cards.unfinished(outcomes(manager, plan, verify=True)):
             raise Error("Return a signed checklist with at least one outstanding task.")
         return plan
+    if paths := review_scope.parse(branches(cfg), note):
+        plan["unrelated"] = paths
     plan.update(
         targets=heads,
         branches=branches(manager.cfg),
@@ -282,7 +291,13 @@ def check(manager, row, issue, expected, *, completed=False):
         or latest["url"] != row["links"].get("plan")
     ):
         raise Reassess("The current plan needs a fresh Architect assessment and independent review.")
-    if reason := obstacle(manager, latest, manager.gh.heads(), completed=completed):
+    if reason := obstacle(
+        manager,
+        latest,
+        manager.gh.heads(),
+        completed=completed,
+        open_review=issue["state"] == "open" and row["phase"] in {"approval", "verify"},
+    ):
         raise Reassess(reason)
     latest["assessed_at"] = expected["assessed_at"]
     return latest
@@ -361,7 +376,7 @@ def verify_reply(manager, run, raw):
 
 
 def _completed(row, observed, operator):
-    """Only live closure consent can survive a target advance."""
+    """A qualifying completed closure only needs ancestry for advancing targets."""
     if not observed or "reason" in observed:
         return False
     if row["phase"] == "approval":
@@ -402,7 +417,13 @@ def _sync(manager, row, issue, heads):
                     report = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
                     if report:
                         observed = closure(issue, report, manager.operator)
-                reason = obstacle(manager, plan, heads, completed=_completed(row, observed, manager.operator))
+                reason = obstacle(
+                    manager,
+                    plan,
+                    heads,
+                    completed=_completed(row, observed, manager.operator),
+                    open_review=issue["state"] == "open" and report is not None,
+                )
     elif old and not reason:
         reason = "The signed plan is missing. Publish a current assessment."
     with manager.store.transaction("GitHubManager") as tx:
