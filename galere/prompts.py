@@ -77,6 +77,15 @@ def worker(run, memory, directories, *, git_history=None):
         ]
     if template:
         blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"]))
+    if "recovery" in ctx:
+        blocks.append(
+            "The previous Developer turn ended with a provider rejection before handoff. "
+            "Respect that decision. If the work is still restricted, stop and return blocked. "
+            "For permitted work, check existing PRs and signed publications against the original issue. "
+            "Verify and test each live head, reuse existing work without duplicate writes, and return "
+            "a new handoff for independent review. These observations may be stale and do not prove "
+            "who pushed the changes.\n" + encode(ctx["recovery"])
+        )
     if "restart_review" in ctx:
         blocks.append(
             "This card restarted. Recheck the prior deliveries and publish a fresh signed review. "
@@ -85,8 +94,7 @@ def worker(run, memory, directories, *, git_history=None):
         )
     elif ctx.get("fresh_review") and "delivery" in ctx["links"]:
         blocks.append(
-            "This card restarted. Publish a fresh signed review for each current PR head, "
-            "even if the head is unchanged."
+            "Publish a fresh signed review for each current PR head, even if the head is unchanged."
         )
     if ctx.get("reason") and not stage:
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])

@@ -604,6 +604,10 @@ def change(tx, row, **fields):
     tx.execute("UPDATE cards SET " + clause + " WHERE id=?", *values, row["id"])
     if "snapshot" in fields:
         tx.release(row["snapshot"], fields["snapshot"])
+    if row["phase"] == "stalled" and fields.get("phase", "stalled") != "stalled":
+        key = "rejection-" + row["id"]
+        tx.execute("DELETE FROM options WHERE name=?", key)
+        forum.resolved(tx, key, "The card left the rejected step.")
     row.update(fields)
     if fields.get("source"):
         _bind_dependencies(tx, row)
@@ -631,7 +635,14 @@ def _restart_review(tx, row, pending):
     """Keep only a reference to the original publication, never the old decision."""
     key = "restart-review-" + row["id"]
     prior = tx.option(key, {})
-    tx.execute("DELETE FROM options WHERE name IN (?,?)", key, "restart-publications-" + row["id"])
+    publications = "restart-publications-" + row["id"]
+    baseline = tx.option(publications, {})
+    tx.execute("DELETE FROM options WHERE name IN (?,?)", key, publications)
+    if pending and pending["selection"]["input"] == "task" and "recovery" in baseline:
+        tx.set_option(
+            publications,
+            dict(generation=row["generation"] + 1, pulls=[], existing=[], recovery=baseline["recovery"]),
+        )
     if not (
         row["source"]
         and pending
@@ -1016,6 +1027,9 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         "terminate",
     }:
         raise Error("The operator controls this card")
+    rejection = tx.option("rejection-" + card) if row["phase"] == "stalled" else None
+    if rejection and action in {"retry", "route", "repair"} and tx.actor != "operator":
+        raise Error("Only the operator can resume work after a provider rejection.")
     if action in {"retry", "route", "repair", "release"}:
         loops.reset(tx, row["id"])
     if action == "edit":
@@ -1128,6 +1142,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             or target not in flow.starting_steps(cfg, name)
         ):
             raise Error("Choose a starting step in the latest pipeline. Refresh the card and try again.")
+        if target and "recovery" in tx.option("restart-publications-" + card, {}):
+            step = steps.bind(cfg["pipelines"][name]["states"][target], cfg["steps"])
+            if steps.has(step, "review"):
+                raise Error("Restart at development for a new Developer handoff before review.")
         # Cleanup runs after cancellation. Repeated restarts before it runs
         # still refer to the same original workspace.
         if not tx.option("restart-" + card):
@@ -1159,7 +1177,13 @@ def command(tx, project, card, action, data=None, *, reopened=False):
     elif action == "retry":
         if row["phase"] not in {"blocked", "stalled", "invalid"}:
             raise Error("This step is not waiting for a retry")
-        change(tx, row, phase=flow.phase(live_position(row, cfg)), failures=0, reason="")
+        change(
+            tx,
+            row,
+            phase=flow.phase(live_position(row, cfg)),
+            failures=0,
+            reason=rejection["reason"] if rejection else "",
+        )
     elif action in {"route", "repair"}:
         if action == "repair":
             snap = _repair(tx, row, cfg, data.get("pipeline", row["pipeline"]))
@@ -1270,7 +1294,7 @@ def ask_approval(tx, row, author=None):
     )
 
 
-def transition(tx, row, run, result, *, proof=None, assessment=None):
+def transition(tx, row, run, result, *, proof=None, assessment=None, delivery_heads=None):
     """Apply the validated result to the captured state, preserving source and sessions."""
     status = result["status"]
     refs = result.get("links", row["links"])
@@ -1278,6 +1302,18 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
     publication = steps.publication(node, status)
     if publication in {"delivery", "report"}:
         tx.execute("DELETE FROM options WHERE name=?", "restart-review-" + row["id"])
+        key = "restart-publications-" + row["id"]
+        baseline = tx.option(key, {})
+        if "recovery" in baseline or "recovered_heads" in baseline:
+            if publication == "delivery":
+                if not delivery_heads:
+                    raise Error("A new Developer handoff must verify the current PR heads.")
+                tx.set_option(
+                    key,
+                    dict(generation=row["generation"], pulls=[], existing=[], recovered_heads=delivery_heads),
+                )
+            else:
+                tx.execute("DELETE FROM options WHERE name=?", key)
     if publication == "report" and not row["source"]:
         raise protocol.InvalidReply("/links/task", "A report discussion needs an external task.")
     if assessment:

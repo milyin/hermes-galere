@@ -65,6 +65,8 @@ To pause new starts when a CPU gets hot, set [**CPU temperature limit (°C)**](i
 
 A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, local checkouts and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
+An explicit Codex policy rejection stops a card immediately. Galère alerts the operator in Forum and skips automatic resends. [Check the rejection and recover any published work](CARDS.md#retry-park-restart-or-delete) before proceeding.
+
 Galère counts scheduled failures and skips across services, excluding skips due to pause. By default six misses in 60 minutes trigger a [Repair Service](TEAM.md#repair-service) incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.
 
 ## Activity and Stats

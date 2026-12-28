@@ -28,6 +28,41 @@ ACCESS_ERROR = (
 )
 
 
+class Rejected(Error):
+    """A provider decision must survive collection without replaying the request."""
+
+    def __init__(self, code):
+        self.code = code
+        super().__init__(f"Codex rejected this request ({code}). No automatic retry.")
+
+
+def _check_rejection(failure):
+    if not isinstance(failure, dict):
+        return
+    code = failure.get("codexErrorInfo")
+    if code in (
+        "cyberPolicy",
+        "bioPolicy",
+        "misalignmentPolicyViolation",
+        "inferenceHookDenied",
+        "tooManyDenials",
+        "policyViolation",
+        "contentPolicyViolation",
+    ):
+        raise Rejected(code)
+    # Older providers can wrap an explicit safety rejection in a generic error.
+    message = str(failure.get("message", "")).casefold()
+    if failure.get("misalignment") or any(
+        phrase in message
+        for phrase in (
+            "your request was rejected as a result of our safety system",
+            "your request was blocked by our safety system",
+            "your request was flagged for potential cybersecurity risk",
+        )
+    ):
+        raise Rejected("policy")
+
+
 class Client:
     def __init__(self, process, check, log):
         self.process, self.check, self.log = process, check, log
@@ -78,6 +113,9 @@ class Client:
                             "a managed policy allows full access without approval prompts."
                         )
                     raise Error(PROBE_ERROR)
+                if method == "turn/start":
+                    _check_rejection(msg["error"].get("data"))
+                    _check_rejection(msg["error"])
                 message = str(msg["error"].get("message", "unknown error"))
                 if self.log:
                     self.log.write("error", message[:1000])
@@ -126,6 +164,9 @@ class Client:
                 self.log.write("command", item.get("command", "")[:4000])
             elif event == "item/completed":
                 if item.get("type") == "agentMessage":
+                    display = (item.get("moderation") or {}).get("display") or {}
+                    if display.get("mode") == "block":
+                        raise Rejected("moderation")
                     text = item["text"]
                     self.log.write("assistant", text)
                 elif item.get("type") == "commandExecution":
@@ -148,11 +189,14 @@ class Client:
                 ):
                     metrics[name] = metrics.get(name, 0) + usage["last"].get(field, 0)
             elif event == "error":
+                if params.get("willRetry") is False:
+                    _check_rejection(params.get("error"))
                 self.log.write("error", params.get("error", {}).get("message", "Codex error"))
             elif event == "turn/completed" and params["turn"]["id"] == turn:
                 final = params["turn"]
                 if final.get("status") != "completed":
                     failure = final.get("error") or {}
+                    _check_rejection(failure)
                     self.log.write("error", failure or final.get("status"))
                     if isinstance(failure, dict) and failure.get("codexErrorInfo") == "modelNotFound":
                         raise Error(
@@ -320,6 +364,9 @@ def execute(store, run, workspace, log, check, timeout):
         runs.identify(store, run, bound["model"], turn=turn)
         try:
             return client.answer(thread, turn, time.monotonic() + timeout)
+        except Rejected:
+            # A second write to an exiting server could mask its decision.
+            raise
         except (Error, KeyboardInterrupt):
             client.send(
                 {"id": 9999, "method": "turn/interrupt", "params": {"threadId": thread, "turnId": turn}}

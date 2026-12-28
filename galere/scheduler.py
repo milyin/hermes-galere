@@ -419,6 +419,40 @@ class _CheckScratch:
         )
 
 
+def _rejected(tx, row, run, reply):
+    """Wait for the operator. A changed PR is a lead, never a Worker reply."""
+    card = row["id"]
+    reason = reply["error"] + " Check the provider decision. Leave the card stalled if it still applies."
+    if row["source"] and library.has(run["config"], "delivery"):
+        changed = reply["metrics"].get("changed_heads")
+        reason += (
+            f" For permitted work, use Retry step or restart at {run['config']['step']} for a new Developer handoff."
+            " Review alone cannot recover it. Each current commit needs fresh independent review."
+        )
+        if changed is None:
+            reason += " GitHub comparison unavailable. Check the PRs manually."
+        for url, heads in (changed or {}).items():
+            reason += f"\n{url} changed from {heads['recorded']} to {heads['observed']}."
+        tx.set_option(
+            "restart-publications-" + card,
+            dict(generation=row["generation"], pulls=[], existing=[], recovery=changed or {}),
+        )
+    else:
+        reason += " Only the operator can retry this step or restart the card."
+    tx.set_option("rejection-" + card, {"reason": run["context"].get("reason", "")})
+    cards.change(tx, row, phase="stalled", purpose="task", reason=reason)
+    forum.automatic(
+        tx,
+        "rejection-" + card,
+        "Codex rejected a Worker request",
+        reason,
+        forum.OPERATOR,
+        project=row["project"],
+        card=card,
+        run=run["id"],
+    )
+
+
 def _retry(tx, row, run, reason):
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
@@ -616,6 +650,10 @@ class Scheduler:
             agent["publications"] = state["publications"]
             context["step_prompt"] = state["prompt"]
             context["reason"] = card["reason"]
+            if card["source"] and library.has(state, "delivery"):
+                baseline = tx.option("restart-publications-" + card["id"], {})
+                if "recovery" in baseline:
+                    context["recovery"] = baseline["recovery"]
             if (
                 library.has(state, "review")
                 and card["source"]
@@ -1141,6 +1179,8 @@ class Scheduler:
                 outcome = "error" if reason else "ready"
             elif run["purpose"] == "dialogue":
                 outcome = "dialogue"
+            elif row and reply["metrics"].get("provider_rejection"):
+                _rejected(tx, row, run, reply)
             elif row and row["hold"]:
                 outcome = "held"
                 if row["hold"] == "controlled":
@@ -1246,7 +1286,15 @@ class Scheduler:
                                     raise Error("Missing verified independent review.")
                                 if publication == "findings":
                                     tx.set_option("review-" + card, reply["metrics"]["review"])
-                            cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
+                            cards.transition(
+                                tx,
+                                row,
+                                run,
+                                result,
+                                proof=proof,
+                                assessment=assessment,
+                                delivery_heads=reply["metrics"].get("delivery_heads"),
+                            )
                     except Error as exc:
                         tx.execute("ROLLBACK TO apply_reply")
                         result = None

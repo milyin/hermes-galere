@@ -337,6 +337,12 @@ If Galère reports a saved reply, let the scheduler collect it and check the new
 | Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card scratch directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
+**If Codex rejects a request**, Galère stalls the card immediately and alerts you in Forum. Check the provider decision first. Leave the card stalled if the restriction still applies.
+
+For example, the Developer may have pushed a fix after review but lost the chance to return a result. The card shows the previous and observed commit IDs for changes Galère could verify on known PRs. Check GitHub for other work, especially if the comparison was unavailable. A changed head alone tells you neither who pushed it nor what passed testing.
+
+Once work is permitted, choose **Retry step** to keep the Developer’s session or **Restart card → develop** to start fresh. The Developer checks existing work, tests the live revisions and returns a new handoff. A restart at **review** cannot replace this step. Wait for fresh independent review of every current commit before approving.
+
 **Choose where to restart.** Open **Restart card** and check the pipeline name. If you need a different pipeline, cancel and change it under **Edit** first. Leave **Starting step** at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm **Restart card**. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.
 
 ![Restart card with review selected as the starting step in the develop pipeline](images/restart-card.png)

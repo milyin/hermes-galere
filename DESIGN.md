@@ -14,6 +14,7 @@ Galère targets **Linux and macOS**. Each Worker uses Codex CLI, GitHub Copilot 
 |---|---|
 | The Worker is still running | Reconnect to the same run and session. Count its occupied slot and restore the live view. |
 | The Worker finished during the outage | Collect the saved result and apply it once. Preserve the actual start and finish times. |
+| Codex explicitly rejected a card request | Stall the step and alert the operator without resending. A pushed change still needs a Developer handoff and independent review. |
 | A card Worker has exited without a result | Ask that Worker to resend the latest result in the same session when available. Pause after a bounded number of attempts and refer the problem to the Technician. |
 | Ownership is uncertain | Reconcile before sending another request. A disconnected viewer alone is insufficient evidence of failure. |
 | The operator took control, parked, deleted or restarted a card | Respect the operator's action. A late reply cannot advance a superseded run. |

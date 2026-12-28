@@ -302,6 +302,34 @@ class Manager:
                     return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
 
+    def changed_heads(self, run, check):
+        """Read-only hints for a stopped Developer. Never issue a delivery receipt here."""
+        with self.store.transaction(read=True) as tx:
+            prior = tx.one(
+                """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
+                   AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','report')
+                   ORDER BY rowid DESC LIMIT 1""",
+                run["card"],
+                run["generation"],
+            )
+        recorded = prior["metrics"].get("delivery_heads", {}) if prior else {}
+        changed = {}
+        for url in deliveries(self.cfg, run["context"]["links"]):
+            if url not in recorded:
+                continue
+            check()
+            pull = self.gh.pull_record(url)
+            head = pull["head"]["sha"]
+            if (
+                pull["state"] == "open"
+                and linked(pull["body"], run["context"]["source"])
+                and re.fullmatch("[0-9a-f]{40}", recorded[url])
+                and re.fullmatch("[0-9a-f]{40}", head)
+                and head != recorded[url]
+            ):
+                changed[url] = {"recorded": recorded[url], "observed": head}
+        return changed
+
     def check_delivery(self, run, links):
         """A GitHub mergeability hint cannot distinguish generated and source conflicts."""
         heads = {}
@@ -359,7 +387,7 @@ class Manager:
                 tx.set_option(key, {**prior, "heads": heads})
             tx.set_option(
                 publications,
-                dict(generation=run["generation"], existing=existing, pulls=seen + pending),
+                dict(baseline, generation=run["generation"], existing=existing, pulls=seen + pending),
             )
 
     def _excluded_publications(self, card, generation):
@@ -373,6 +401,8 @@ class Manager:
         """Check the exact PR set at review, confirmation and queue preflight."""
         with self.store.transaction(read=True) as tx:
             baseline = tx.option("restart-publications-" + card, {})
+            if "recovery" in baseline:
+                raise InvalidAgreement("Request a new Developer handoff before review.")
             if generation == 1 and not baseline:
                 return
             # A verified report supersedes a PR review. Editing links alone cannot do so.
@@ -406,6 +436,13 @@ class Manager:
             raise InvalidAgreement(
                 "The delivery set changed. Request a Developer publication and fresh review of every PR."
             )
+        return baseline.get("recovered_heads")
+
+    def _review_pull(self, url, recovered):
+        pull = self.gh.pull(url)
+        if recovered is not None and recovered.get(url) != pull["head"]["sha"]:
+            raise InvalidAgreement("The recovered PR changed. Request a new Developer handoff and review.")
+        return pull
 
     def _prior_delivery(self, row, url, pull, links, existing):
         """Recheck only the previous Developer's signed PR for this exact task."""
@@ -453,19 +490,22 @@ class Manager:
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
             return
+        recovered = None
         if run["context"].get("fresh_review"):
             try:
-                self._check_restart_scope(run["card"], run["generation"], urls, review=run["context"])
+                recovered = self._check_restart_scope(
+                    run["card"], run["generation"], urls, review=run["context"]
+                )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
         existing = self._excluded_publications(run["card"], run["generation"])
         restarted = self.card(run["card"]) if "restart_review" in run["context"] else None
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
-            pull = self.gh.pull(url)
-            if not linked(pull["body"], run["context"]["source"]):
-                raise Error("The reviewed delivery must reference the original issue.")
             try:
+                pull = self._review_pull(url, recovered)
+                if not linked(pull["body"], run["context"]["source"]):
+                    raise Error("The reviewed delivery must reference the original issue.")
                 notes = pull["comments_log"] + pull["reviews"]
                 if restarted:
                     self._prior_delivery(restarted, url, pull, links, existing)
@@ -655,7 +695,7 @@ class Manager:
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
-        self._check_restart_scope(row["id"], row["generation"], urls)
+        recovered = self._check_restart_scope(row["id"], row["generation"], urls)
         comment, selected = approval_links(urls, data.get("comment"))
         decision = self._decision(issue, comment)
         accepted = {"comment": comment, "operator": self.operator, "pulls": {}}
@@ -671,7 +711,7 @@ class Manager:
             accepted["report"] = self._report(row, issue, decision)
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
-            pull = self.gh.pull(url)
+            pull = self._review_pull(url, recovered)
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
             proof = self._delivery_evidence(row, url, pull, decision, selected.get(url))
