@@ -12,12 +12,13 @@ export const metrics = [
   { label: 'Worker slots', slots: true },
   { label: 'Awaiting approval', match: needsApproval, shortcut: 'Decisions' },
   { label: 'Blocked or waiting', match: blockedCard, shortcut: 'Blocked or waiting' },
+  { label: 'Merging', match: (r) => r.in_project_queue },
 ]
 
 export const priorityOrder = (a, b) =>
   b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id)
 
-export const shortcuts = metrics.filter((metric) => metric.match && metric.match !== currentCard)
+export const shortcuts = metrics.filter((metric) => metric.shortcut)
 export const defaultFilters = { scope: ['open'], hold: 'unparked' }
 export const allFilters = { scope: ['open', 'closed'] }
 
@@ -85,12 +86,12 @@ function matchesFacts(row, filters, matchesWait) {
   })
 }
 
-// A shortcut never overwrites the saved view or silently switches projects.
+// Shortcuts carry the project they were opened from and leave the saved view intact.
 export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
-  const filters = shortcut === 'All' ? allFilters
-    : shortcut ? { ...defaultFilters, project: saved.project } : saved
+  const filters = shortcut?.key === 'All' ? allFilters
+    : shortcut ? { ...defaultFilters, project: shortcut.project } : saved
+  const special = shortcuts.find((metric) => metric.shortcut === shortcut?.key)?.match
   const matchesWait = waitingFor(cards, filters.prerequisite)
-  const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match
   const customFilters = filters.scope.join() !== 'open' || filters.hold !== 'unparked' ||
     Object.keys(filters).some((k) => !['scope', 'hold'].includes(k) && filters[k])
   // Toolbar search temporarily bypasses the entire view, including Filter's own text.

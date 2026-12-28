@@ -924,10 +924,9 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
   })
 }
 
-function FactFilters({ filters, change, cards, scoped }) {
-  const { state, project } = useApp()
-  const cfg = project.config
-  const boards = Object.values(state.boards || {})
+function FactFilters({ filters, change, cards }) {
+  const { state } = useApp()
+  const boards = Object.values(state.boards)
   const names = (key) => boards.flatMap((b) => b[key])
   // Include captured definitions and retain a saved choice when its last card moves on.
   function choices(key, names = [], describe = (v) => v) {
@@ -935,11 +934,7 @@ function FactFilters({ filters, change, cards, scoped }) {
     return [...values].filter((v) => v && v !== '-').sort().map((v) => [v, describe(v)])
   }
   const check = (v) => state.catalog.checks[v]?.title || v
-  const workers = scoped ? Object.keys(cfg.workers) : names('workers')
-  const pipelines = scoped ? Object.keys(cfg.pipelines) : state.projects.flatMap((p) => p.pipelines)
-  const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
-  const steps = !scoped ? names('steps') : placements.map(([key]) => key)
-  const outcomes = !scoped ? names('outcomes') : placements.flatMap(([, node]) => Object.keys(node.on))
+  const pipelines = state.projects.flatMap((p) => p.pipelines)
   const prerequisites = prerequisiteOptions(cards, filters)
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
     prerequisites.set(filters.prerequisite, null)
@@ -952,17 +947,15 @@ function FactFilters({ filters, change, cards, scoped }) {
       />
       <div className="gl-list-options gl-card-filters">
         <FilterFields values={filters} change={change} fields={[
-          ...(scoped ? [] : [
-            { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
-          ]),
+          { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
           { key: 'pipeline', label: 'Pipeline', options: [
             ['', 'All pipelines'], ...choices('pipeline', pipelines),
           ] },
           { key: 'step', label: 'Step', options: [
-            ['', 'All steps'], ...choices('step', steps),
+            ['', 'All steps'], ...choices('step', names('steps')),
           ] },
           { key: 'worker', label: 'Assigned Worker', options: [
-            ['', 'All assignments'], ['-', 'No Worker'], ...choices('worker', workers),
+            ['', 'All assignments'], ['-', 'No Worker'], ...choices('worker', names('workers')),
           ] },
           { key: 'decision', label: 'Pending decision', options: [
             ['', 'All decisions'], ['-', 'No decision'], ...choices('decision', Object.keys(state.catalog.waits), check),
@@ -971,13 +964,13 @@ function FactFilters({ filters, change, cards, scoped }) {
             ['', 'All checks'], ['-', 'No check'], ...choices('check', Object.keys(state.catalog.operations), check),
           ] },
           { key: 'outcome', label: 'Last outcome', options: [
-            ['', 'All outcomes'], ['-', 'No outcome'], ...choices('outcome', [...outcomes, 'failed', 'cancelled']),
+            ['', 'All outcomes'], ['-', 'No outcome'], ...choices('outcome', [...names('outcomes'), 'failed', 'cancelled']),
           ] },
           { key: 'run', label: 'Run state', options: [
             ['', 'All run states'], ['-', 'No active run'], ...choices('run', ['reserved', 'running', 'verifying'], tagLabel),
           ] },
           { key: 'runner', label: 'Worker on run', options: [
-            ['', 'All Workers'], ...choices('runner', workers),
+            ['', 'All Workers'], ...choices('runner', names('workers')),
           ] },
           { key: 'hold', label: 'Hold', options: [
             ['', 'All holds'], ['unparked', 'Except parked'], ['-', 'No hold'],
@@ -999,21 +992,15 @@ function FactFilters({ filters, change, cards, scoped }) {
   )
 }
 
-export function Cards({ scoped = false }) {
-  const { state, open, destination, ctx, cardQueries } = useApp()
-  const cards = scoped ? state.cards : state.allCards
-  const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
+export function Cards() {
+  const { state, open, destination, ctx, cardQuery, setCardQuery } = useApp()
+  const cards = state.allCards
+  const disk = useQuery('workspace_usage', { project: '' }, 60000)
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
   const filterButton = useRef()
   const filterSearch = useRef()
-  const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
-  // Overview shortcuts start with the whole count. A normal visit resumes this board's query.
-  const [query, setQuery] = useState(() => destination ? '' : cardQueries.current.get(storageKey) || '')
-  function search(value) {
-    cardQueries.current.set(storageKey, value)
-    setQuery(value)
-  }
+  const storageKey = 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
     const owner = saved.filters.project
@@ -1021,7 +1008,13 @@ export function Cards({ scoped = false }) {
       return { ...saved, filters: { ...saved.filters, project: '' } }
     return saved
   })
+  // A project count opens with its own empty search. Dismissing it restores the saved view.
   const [shortcut, choose] = useState(destination)
+  const query = shortcut ? shortcut.query || '' : cardQuery
+  function search(value) {
+    if (shortcut) choose({ ...shortcut, query: value })
+    else setCardQuery(value)
+  }
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
@@ -1035,13 +1028,14 @@ export function Cards({ scoped = false }) {
     setView(next)
     ctx.storage.set(storageKey, next)
   }
-  function selectFacts(filters) {
+  function selectFacts(filters, text = query) {
+    setCardQuery(text)
     choose(null)
     update({ filters })
   }
   const newCard = () => {
-    const project = scoped || state.projects.length === 1 ? state.project.id : filters.project
-    if (project && (scoped || state.boards[project])) open('edit', { project })
+    const project = state.projects.length === 1 ? state.project.id : filters.project
+    if (project && state.boards[project]) open('edit', { project })
     else open('chooseProject')
   }
   const tree = !!view.tree
@@ -1062,8 +1056,12 @@ export function Cards({ scoped = false }) {
         }
       >
         <div className="gl-switch" role="group" aria-label="Cards view">
-          <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
-          <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
+          <button autoFocus={!!destination && !tree} aria-pressed={!tree} onClick={() => update({ tree: false })}>
+            List
+          </button>
+          <button autoFocus={!!destination && tree} aria-pressed={tree} onClick={() => update({ tree: true })}>
+            Tree
+          </button>
         </div>
         <input
           type="search"
@@ -1084,15 +1082,9 @@ export function Cards({ scoped = false }) {
               {searching && <><br />Filters paused</>}
             </>
           }
-          clear={() => {
-            search('')
-            selectFacts({ scope: [] })
-          }}
+          clear={() => selectFacts({ scope: [] }, '')}
           selectAll={() => selectFacts(allFilters)}
-          restore={() => {
-            search('')
-            selectFacts(defaultFilters)
-          }}
+          restore={() => selectFacts(defaultFilters, '')}
         >
           {searching && (
             <div className="gl-row">
@@ -1112,15 +1104,15 @@ export function Cards({ scoped = false }) {
             {shortcuts.map(({ shortcut: key, label: name }) => (
               <Button
                 key={key}
-                aria-pressed={shortcut === key}
-                onClick={() => choose(shortcut === key ? null : key)}
+                aria-pressed={shortcut?.key === key}
+                onClick={() => choose(shortcut?.key === key ? null : { key, project: filters.project, query })}
               >
                 {name}
               </Button>
             ))}
           </div>
-          <p>Combine filters to narrow the list. Changing a filter replaces the shortcut and saves your choices on this device.</p>
-          <FactFilters filters={filters} change={selectFacts} cards={cards} scoped={scoped} />
+          <p>Press a shortcut again to return to saved filters. Changing a filter replaces the shortcut and saves your choices on this device.</p>
+          <FactFilters filters={filters} change={selectFacts} cards={cards} />
         </ListDialog>
         <ListDialog
           name="Columns"
@@ -1173,8 +1165,7 @@ export function Cards({ scoped = false }) {
                     {row.title}
                   </button>
                   <p>
-                    {!scoped && <>{projectName(state, row.project)} · </>}
-                    <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
+                    {projectName(state, row.project)} · <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
                     {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
                     {!tree && row.dependencies.length
                       ? ' · ' +
@@ -1236,7 +1227,7 @@ export function Cards({ scoped = false }) {
           />
         ) : !cards.length ? (
           <div className="gl-pad">
-            {(scoped || state.projects.length === 1) && <Intake />}
+            {state.projects.length === 1 && <Intake />}
             <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
           </div>
         ) : searching ? (
@@ -1253,14 +1244,7 @@ export function Cards({ scoped = false }) {
               {query.trim() && (
                 <Button onClick={() => applyToolbarSearch(query)}>Search without filters</Button>
               )}
-              <Button
-                onClick={() => {
-                  setQuery('')
-                  choose('All')
-                }}
-              >
-                Show all cards
-              </Button>
+              <Button onClick={() => choose({ key: 'All' })}>Show all cards</Button>
             </div>
           </Empty>
         )}
@@ -1273,7 +1257,7 @@ export function Cards({ scoped = false }) {
             approval. Choose <b>Wait for closure</b> if you need its integrated result. Delivery always waits
             for closure.
           </p>
-          {(scoped || state.projects.length === 1) && <Intake />}
+          {state.projects.length === 1 && <Intake />}
         </Help>
       )}
     </>

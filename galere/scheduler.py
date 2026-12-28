@@ -58,10 +58,12 @@ def set_jobs(tx, project, jobs):
         )
 
 
+WORKER_SLOT = "kind='worker' AND handled=0 AND json_type(context,'$.pending_check') IS NULL"
+
+
 def slots(tx, project=None):
     """Count occupied Worker slots in one project or across this installation."""
-    query = """SELECT count(*) AS used FROM runs WHERE kind='worker' AND handled=0
-               AND json_type(context,'$.pending_check') IS NULL"""
+    query = f"SELECT count(*) AS used FROM runs WHERE {WORKER_SLOT}"
     if project is None:
         return tx.one(query)["used"]
     return tx.one(query + " AND project=?", project)["used"]

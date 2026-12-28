@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, terminal
+from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, queues, terminal
 from .app_settings import service_apps
 from .config import settings
-from .scheduler import slots
+from .scheduler import WORKER_SLOT, slots
 from .store import Error
 from .usage import merge as merge_usage
 
@@ -57,6 +57,7 @@ def card_views(tx, project):
     if not rows:
         return rows
     cfg = tx.project(project)["config"]
+    destinations = {queues.destination(repo["name"], repo["branch"]) for repo in cfg["resources"]}
     # Look up the latest operation in this execution via card_history. A decision
     # or automatic check can move the card after the last Worker has finished.
     outcomes = tx.all(
@@ -109,6 +110,9 @@ def card_views(tx, project):
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = _assignment(step)
+            if step.get("operation") == "merge":
+                # Approvals retain their original targets after a project edit.
+                row["in_project_queue"] = not destinations.isdisjoint(queues.targets(row).values())
             if step.get("wait") == "objective":
                 row["objective_closure"] = _objective_closure(tx, row, cfg["operator"])
     return rows
@@ -437,7 +441,14 @@ def stats(tx, project="", start=None, end=None):
         start,
     )
     boards = {p: card_views(tx, p) for p in {r["project"] for r in lanes if not r["deleted"]}}
+    # Current occupancy is independent of the displayed interval. A claimed
+    # verification retry is running again but has already released its slot.
+    running = {
+        r["card"]
+        for r in tx.all(f"SELECT card FROM runs WHERE {WORKER_SLOT} AND state='running' AND card IS NOT NULL")
+    }
     for row in lanes:
+        row["running_worker"] = row["id"] in running
         if not row["deleted"]:
             current = boards[row["project"]][row["id"]]
             for key in (

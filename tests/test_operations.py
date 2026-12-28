@@ -158,6 +158,7 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
         detail = data["card"]
         stats = lab.service.read("stats", dict(start=lab.epoch, end=lab.epoch + 1))
         assert not stats["timeline"]
+        assert stats["lanes"][0]["running_worker"] is (run_state == "running")
         for row in (overview, detail, stats["lanes"][0], lab.tool("cards")[0]):
             assert row["id"] == card
             assert row["last_outcome"] == outcome

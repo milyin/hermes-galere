@@ -1,8 +1,11 @@
-"""Navigate two projects, edit the other board and inspect history with the keyboard."""
+"""Navigate two projects, edit cards and inspect history with the keyboard."""
 
 from unittest.mock import patch
 
 from playwright.sync_api import expect
+
+from galere import runs
+from galere.cards import finish
 
 from .usability import hold_reply, run_browser_tasks
 
@@ -162,7 +165,7 @@ def recover_card(w, card, project, query, replacement, opener, view):
     visible_focus(w.button("Filter"))
     expect(w.button(view)).to_have_attribute("aria-pressed", "true")
     if not project:
-        expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
+        expect(w.root.locator("nav [aria-current]")).to_have_text("Cards")
         w.audit("card-filter-focus")
 
     keyboard.press("Enter")
@@ -259,7 +262,7 @@ def toolbar_rename(w, card):
 
 
 def check_card_search(w, handbook=None):
-    """Use the Portside list or the combined tree filtered to Handbook."""
+    """Use the Portside shortcut in List or the saved Handbook filter in Tree."""
     keyboard = w.page.keyboard
     toolbar = w.field("Search all cards")
     query = w.field("Search cards")
@@ -292,19 +295,17 @@ def check_card_search(w, handbook=None):
         toolbar.fill("42")
         expect(view).to_have_attribute("aria-pressed", "true")
         expect(board).to_contain_text("PORT-42")
+        expect(board).to_contain_text("HAND-42")
         if handbook:
-            expect(board).to_contain_text("HAND-42")
             expect(w.button("Open card demo/project#42 Write the feature")).to_be_visible()
             expect(w.button("Open card team/guide#42 Write the guide")).to_be_visible()
             w.audit("card-search-phone" if width == 320 else "card-search-desktop")
-        else:
-            expect(board).not_to_contain_text("HAND-42")
 
         keyboard.press("Tab")
         expect(opener).to_be_focused()
         keyboard.press("Enter")
         expect(dialog).to_contain_text("Filters paused")
-        expect(dialog).to_contain_text("2 of 2 cards" if handbook else "1 of 1 cards")
+        expect(dialog).to_contain_text("2 of 2 cards")
         expect(query).to_have_value(saved)
         if handbook:
             expect(w.field("Project")).to_have_value(handbook)
@@ -312,13 +313,13 @@ def check_card_search(w, handbook=None):
         keyboard.press("Enter")
         visible_focus(query)
         expect(query).to_have_value(saved)
-        expect(dialog).to_contain_text("1 of 2 cards" if handbook else "1 of 1 cards")
+        expect(dialog).to_contain_text("1 of 2 cards")
         keyboard.press("Escape")
         expect(dialog).to_have_count(0)
         visible_focus(opener)
         check_saved_view()
 
-        toolbar.fill("no-such-card" if handbook else other)
+        toolbar.fill("no-such-card")
         w.has("No cards match this search.")
         w.button("Clear search").press("Enter")
         visible_focus(toolbar)
@@ -332,11 +333,8 @@ def check_card_search(w, handbook=None):
         visible_focus(toolbar)
         expect(toolbar).to_have_value(other)
         expect(view).to_have_attribute("aria-pressed", "true")
-        if handbook:
-            expect(board).to_contain_text("PORT-42")
-            expect(board).not_to_contain_text("HAND-42")
-        else:
-            w.has("No cards match this search.")
+        expect(board).to_contain_text(other)
+        expect(board).not_to_contain_text("HAND-42" if handbook else "PORT-42")
         toolbar.fill("")
         w.has("No cards match this view.")
         expect(view).to_have_attribute("aria-pressed", "true")
@@ -403,15 +401,10 @@ def scenarios(w):
     w.audit("projects-phone")
     w.button("Portside").press("Enter")
     tabs = w.root.get_by_role("tablist", name="Project pages").get_by_role("tab")
-    expect(tabs).to_have_text(["Overview", "Cards", "Merge Queues", "Workflow", "Settings"])
+    expect(tabs).to_have_text(["Overview", "Workflow", "Settings"])
     expect(tabs.first).to_be_focused()
     tabs.first.press("ArrowRight")
     expect(tabs.nth(1)).to_be_focused()
-    expect(w.button("Open card Write the guide")).to_have_count(0)
-    w.button("Open card Write the feature").wait_for()
-    check_references(first, "PORT-42")
-    check_card_search(w)
-    expect(w.button("Open card Write the feature")).to_be_visible()
     tabs.nth(1).press("End")
     expect(w.field("Project name")).to_have_value("Portside")
     compact_navigation(w)
@@ -426,6 +419,13 @@ def scenarios(w):
     w.button("Open card Write the guide").wait_for()
     check_references(first, "PORT-42")
     check_references(second, "HAND-42")
+    toolbar = w.field("Search all cards")
+    navigate("Projects")
+    press("Portside")
+    press("Open cards 1")
+    check_card_search(w)
+    navigate("Projects")
+    navigate("Cards")
     w.button("Tree").press("Enter")
     feature = w.button("Open card demo/project#42 Write the feature")
     guide = w.button("Open card team/guide#42 Write the guide")
@@ -442,6 +442,7 @@ def scenarios(w):
     navigate("Projects")
     press("Open cards · Handbook · 1")
     phone_edits(w, cards[second], None, "HAND-revised", "HAND-42", "Draft the guide", "Write the guide")
+    navigate("Projects")
     navigate("Cards")
     press("Tree")
     check_card_search(w, handbook=second)
@@ -486,18 +487,121 @@ def scenarios(w):
     expect(w.field("Project")).to_have_value(first)
     navigate("Cards")
     expect(feature).to_have_count(0)
-    w.button("Open card team/guide#42 Publish the guide").wait_for()
-    navigate("Projects")
-    w.button("Open cards · Portside · 1").press("Enter")
-    w.button("Open card Write the feature").wait_for()
-    expect(w.button("Open card Publish the guide")).to_have_count(0)
-    w.audit("project-cards-phone")
+    published.wait_for()
 
-    # Both projects use develop. A run opened from Forum has no board selection.
+    def shortcut(label, *, overview):
+        navigate("Projects")
+        if overview:
+            press("Portside")
+            press(f"{label} 1")
+        else:
+            press(f"{label} · Portside · 1")
+        expect(w.root.locator("nav [aria-current]")).to_have_text("Cards")
+        expect(w.button("Tree")).to_be_focused()
+        expect(feature).to_be_visible()
+        expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(1)
+        if label == "Open cards":
+            w.audit(f"project-cards-{w.page.viewport_size['width']}")
+            check_references(first, "PORT-42")
+        # Toolbar search pauses the project shortcut without changing the saved Tree filter.
+        toolbar.fill("HAND-42")
+        expect(published).to_be_visible()
+        expect(feature).to_have_count(0)
+        toolbar.fill("42")
+        expect(feature).to_be_visible()
+        expect(published).to_be_visible()
+        toolbar.press("Tab")
+        expect(w.button("Filter")).to_be_focused()
+        w.page.keyboard.press("Enter")
+        expect(w.dialog("Filter")).to_contain_text("Filters paused")
+        expect(w.field("Project")).to_have_value(first)
+        w.page.keyboard.press("Escape")
+        expect(w.button("Filter")).to_be_focused()
+        w.page.keyboard.press("Shift+Tab")
+        expect(toolbar).to_be_focused()
+        toolbar.press("ControlOrMeta+a")
+        toolbar.press("Backspace")
+        expect(toolbar).to_be_focused()
+        expect(feature).to_be_visible()
+        expect(published).to_have_count(0)
+        feature.press("Enter")
+        expect(w.dialog("Card PORT-42")).to_contain_text(cards[first])
+        w.page.keyboard.press("Escape")
+        expect(feature).to_be_focused()
+        press("Filter")
+        expect(w.field("Project")).to_have_value(first)
+        expect(w.button(label)).to_have_attribute("aria-pressed", "true")
+        press(label)
+        expect(w.field("Project")).to_have_value(second)
+        w.page.keyboard.press("Escape")
+        expect(w.button("Filter")).to_be_focused()
+        expect(feature).to_have_count(0)
+        expect(published).to_be_visible()
+
+    # A saved project and a duplicate issue number must not redirect either shortcut.
+    completed = home.service.operator(
+        "card.create", dict(project=first, title="Earlier task", links={"task": "work:earlier"})
+    )
+    with home.store.transaction() as tx:
+        finish(tx, tx.card(completed))
+    home.provision(None, "GitHubManager", first)
+    assert home.engine.now(first, "intake")
+    assert home.pending[-1]["kind"] == "staff"
+    press("Refresh")
+    running = w.field("Running tasks only")
+    for width in (320, 1280):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        shortcut("Open cards", overview=width == 320)
+        navigate("Projects")
+        if width == 320:
+            press("Worker slots · Portside · 1 / 1")
+        else:
+            press("Portside")
+            w.audit(f"overview-{width}")
+            press("Worker slots 1 / 1")
+        expect(w.root.locator("nav [aria-current]")).to_have_text("Stats")
+        expect(w.root.get_by_role("tab", name="Timeline")).to_be_focused()
+        expect(w.field("Project")).to_have_value(first)
+        expect(w.root.locator(".gl-time-window").get_by_role("checkbox")).to_be_checked()
+        expect(w.button("Tasks · Portside")).to_have_attribute("aria-expanded", "true")
+        expect(w.root.locator(".gl-task-row")).to_have_count(1)
+        expect(w.button("Write the feature")).to_be_visible()
+        shared = w.button("Shared statistics")
+        shared.press("Enter")
+        expect(shared).to_have_attribute("aria-expanded", "false")
+        expect(running).to_be_checked()
+        running.press("Space")
+        expect(running).to_be_focused()
+        expect(w.button("Earlier task")).to_be_visible()
+        running.press("Space")
+        expect(w.button("Earlier task")).to_have_count(0)
+        expect(shared).to_have_attribute("aria-expanded", "false")
+        shared.press("Enter")
+        expect(shared).to_have_attribute("aria-expanded", "true")
+        expect(w.root.locator(".gl-task-row")).to_have_count(1)
+        w.audit(f"running-cards-{width}")
+
+    # Keep the filter through refresh as both cards finish, even with Staff still active.
     turns = {}
-    while home.pending:
+    for _ in range(2):
         turn = home.finish("blocked", reason="Waiting for instructions")
         turns[turn["project"]] = turn
+    press("Refresh")
+    w.has("No cards in this interval are running now.")
+    expect(running).to_be_checked()
+    navigate("Projects")
+    press("Portside")
+    press("Worker slots 0 / 1")
+    w.has("No cards in this interval are running now.")
+    running.press("Space")
+    expect(w.root.locator(".gl-task-row")).to_have_count(2)
+    expect(w.button("Write the feature")).to_be_visible()
+    home.finish()  # GitHub Manager
+    press("Refresh")
+    for overview in (False, True):
+        shortcut("Blocked or waiting", overview=overview)
+
+    # Both projects use develop. A run opened from Forum has no board selection.
     assert turns[first]["config"]["pipeline"] == turns[second]["config"]["pipeline"] == "develop"
     topic = "Check the Handbook turn"
     home.service.operator(
@@ -572,6 +676,38 @@ def scenarios(w):
     events.get_by_title("View session output").first.press("Enter")
     check_run("Removed project")
     expect(w.button("Current pipeline")).to_have_count(0)
+
+    w.page.keyboard.press("Escape")
+
+    # The slot is occupied before claim and released before verification retries.
+    home.service.operator(
+        "card.create", dict(project=first, title="Check evidence", links={"task": "work:evidence"})
+    )
+    with patch.object(home, "start") as launch:
+        home.engine.dispatch()
+    (reserved,) = launch.call_args.args
+    press("Refresh")
+    navigate("Projects")
+    press("Worker slots · Portside · 1 / 1")
+    w.has("No cards in this interval are running now.")
+    home.start(reserved)
+    press("Refresh")
+    expect(w.button("Check evidence")).to_be_visible()
+    usage = w.root.locator(".gl-task-row").filter(has_text="Check evidence").locator(".gl-lane-name small")
+    expect(usage).to_have_text("Tokens pending")
+    run = home.pending.pop()
+    assert runs.defer_check(home.store, run, "reply", {"tokens": 20, "token_status": "complete"})
+    home.now += 61
+    home.engine.reconcile()
+    retry = home.pending[-1]
+    assert retry["state"] == "running" and retry["context"]["pending_check"]
+    press("Refresh")
+    navigate("Projects")
+    press("Worker slots · Portside · 0 / 1")
+    w.has("No cards in this interval are running now.")
+    running.press("Space")
+    expect(w.button("Check evidence")).to_be_visible()
+    expect(usage).to_have_text("20 tokens")
 
 
 if __name__ == "__main__":

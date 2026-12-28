@@ -21,7 +21,7 @@ Press **Escape** to close card details and return to the control that opened the
 
 Tab to the updated card title and press **Enter** to reopen it.
 
-![Handbook’s Cards tab with no matches and keyboard focus on Filter](images/card-filter-focus.png)
+![Cards filtered to Handbook with no matches and keyboard focus on Filter](images/card-filter-focus.png)
 
 ## Intake label
 
@@ -91,7 +91,7 @@ For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as 
 
 ## Create or edit a card
 
-The top-level **Cards** page combines projects. Each row shows the owning project. **Filter → Project** restricts the board to one project. For a permanent single-project view, open its name under **Projects** and use its **Cards** tab.
+The **Cards** page combines projects. Each row shows the owning project. To keep one project selected on this device, choose it under **Filter → Project**. To inspect its current work just once, choose **Open cards** in the **Projects** table or on its **Overview**.
 
 [![Cards from multiple projects on one board](images/all-cards.png)](images/all-cards.png)
 
@@ -170,7 +170,7 @@ After you approve two stacked PRs, both cards can show **Merge approved deliveri
 
 In **Cards**, enter a name such as `PORT-51` or just `51` in **Search all cards** beside **Filter**. The search also checks titles, IDs and links. It ignores case and matches parts of the text, so a number can find several cards.
 
-The toolbar searches the whole board, including closed and parked cards. On the combined board it searches every project, even with a **Project** filter. On a project’s **Cards** tab it stays within that project. Clear the field to return to your filters, search text and Overview shortcut.
+The toolbar searches every project, including closed and parked cards, even when you start from a project count. Clear the field to return to your filters, search text and shortcut. For example, if you open Portside’s **Open cards** and search for `42`, you can see issue 42 from several projects. Clear the search to see Portside’s open cards again.
 
 ![A toolbar search for PORT-51 shows the closed card while filters are paused](images/card-search.png)
 
@@ -186,7 +186,9 @@ You can also filter by pipeline, pending decision, automatic check, Worker on th
 
 Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
 
-Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. **Filter → Search cards** keeps its text when you leave and return to that board in the same WebApp session. The **Search all cards** toolbar and Overview shortcuts apply only to the current visit. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
+Changes apply immediately. This device remembers your filters, columns and List or Tree view. A dot marks a custom view. **Filter → Search cards** keeps its text when you return to Cards in the same WebApp session. The **Search all cards** toolbar applies only to the current visit. These settings have no effect on scheduling.
+
+A count in **Projects** or **Overview** temporarily replaces your filters and search text, even if you saved a different project. For example, [**Awaiting approval** for Portside](images/project-approvals.png) shows all of Portside’s pending decisions. In **Filter**, press the selected shortcut again to restore your saved filters and text. Changing a filter instead saves the new selection.
 
 [View the Columns dialog](images/card-columns.png)
 
@@ -266,11 +268,15 @@ For a **manual card without a GitHub issue**, verify the result, choose **Approv
 
 ## Merge queues
 
-Open **Merge Queues** for the installation or select a project’s **Merge Queues** tab. Each repository and destination branch has one queue. When several projects share a branch, the project view includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
+Open **Merge Queues** for the installation or select **Merging** in the **Projects** table or a project’s **Overview**. The count includes each of the project’s approved cards at the merge step once if at least one PR targets a current project branch. A card waiting for prerequisites still counts.
 
-Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. Your project or **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
+Editing project settings does not rewrite the approved targets. In [this example](images/merge-destinations.png), Release switched from `release` to `main`, so its card targeting `release` no longer counts. Combined removed one of two repositories targeted by its card. The other PR still targets `main`, so Combined’s count stays at one.
 
-[![Harbor’s Merge Queues tab with keyboard focus on Portside’s card in the shared example queue](images/merge-queues.png)](images/merge-queues.png)
+Each repository and destination branch has one queue. When several projects share a branch, the filtered list includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
+
+Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. The **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
+
+[![Merge Queues filtered to Harbor with keyboard focus on Portside’s card in the shared example queue](images/merge-queues.png)](images/merge-queues.png)
 
 An approved card waits for all prerequisites to close. Numbered entries show the order of eligible cards. Within a project, [priority and plan order](#priority-and-dependencies) apply. When projects share a destination, the older approval among their leading cards goes first. A card with several PRs reserves all its destinations together. Other branches can progress independently. The queue uses no Worker slots or model calls.
 
