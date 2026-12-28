@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage cards and approvals · Galère</title>
+  <meta name="description" content="Open Cards to find a task, check its next step or intervene. A card is Galère’s record of a task. It holds a name, title, links, priority, prerequisites and a pipeline. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.">
+  <meta name="theme-color" content="#105d55">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/cards/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/cards/">
+  <meta property="og:title" content="Manage cards and approvals">
+  <meta property="og:description" content="Open Cards to find a task, check its next step or intervene. A card is Galère’s record of a task. It holds a name, title, links, priority, prerequisites and a pipeline. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/pr-preview/pr-206/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/pr-preview/pr-206/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/pr-preview/pr-206/assets/site.css">
+  <script defer src="/hermes-galere/pr-preview/pr-206/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/pr-preview/pr-206/">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="preview">Preview of <a href="https://github.com/milyin/hermes-galere/pull/206">PR #206</a><span aria-hidden="true"> · </span><a href="/hermes-galere/">Go to the published site</a></div>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-206/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-206/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/pr-preview/pr-206/#how-it-works">How it works</a>
+        <a href="/hermes-galere/pr-preview/pr-206/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/pr-preview/pr-206/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/pr-preview/pr-206/docs/webapp/" >WebApp tour</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/cards/" aria-current="page">Cards and approvals</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/forum/" >Forum and Staff messages</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/pr-preview/pr-206/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/pr-preview/pr-206/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/pr-preview/pr-206/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-206/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/pr-preview/pr-206/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
+        <article class=""><h1 id="manage-cards-and-approvals">Manage cards and approvals</h1>
+<p>Open <strong>Cards</strong> to find a task, check its next step or intervene. A <strong>card</strong> is Galère’s record of a task. It holds a name, title, links, priority, prerequisites and a <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/">pipeline</a>. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.</p>
+<p>Select a card name such as <code>PORT-42</code> to copy it. Select the title to open the card and see its permanent ID. You can use either the name or the ID to find a card or connect to its Worker. If the browser denies clipboard access, use <strong>Copy</strong> on the selection.</p>
+<h2 id="card-names">Card names<a class="permalink" href="#card-names" aria-label="Link to Card names">#</a></h2>
+<p>For issue #42 in Portside, the default name is <code>PORT-42</code>. If another repository has a #42, the next card becomes <code>PORT-42_1</code>, then <code>PORT-42_2</code>. Names are unique across the installation, ignoring letter case. Deleted cards keep their names in history.</p>
+<p>Under <strong>Projects → project name → Settings → General</strong>, set <strong>Card prefix</strong> or choose <strong>Repository and issue number</strong> for names such as <code>PORT-example-42</code>. Changes apply to new cards. When you leave <strong>Card name</strong> blank on a new card without a GitHub issue, Galère supplies a local number such as <code>PORT-local-3</code>. It also uses a local number if the generated issue name exceeds 64 characters before the prefix.</p>
+<p>To rename a card, open <strong>Edit</strong>, enter a new <strong>Card name</strong> and choose <strong>Save card</strong>. Enter <code>rotation</code> or <code>PORT-rotation</code> to get <code>PORT-rotation</code>. Choose an unused name. The ID, sessions, dependencies and history stay with the card. Copy any saved terminal commands again after a rename.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/card-name.png" alt="Editing the name PORT-42 separately from the card title" width="700" height="1019" loading="lazy"></p>
+<p>Press <strong>Escape</strong> to close card details and return to the control that opened them. If your edit removes the card from the results, the project, query and List or Tree view stay the same.</p>
+<ul>
+<li>If <strong>Search all cards</strong> is active, focus moves there. Replace the old name with the new one.</li>
+<li>Otherwise, focus moves to <strong>Filter</strong>. Press <strong>Enter</strong>, tab to <strong>Search cards</strong>, replace the old name and press <strong>Escape</strong>.</li>
+</ul>
+<p>Tab to the updated card title and press <strong>Enter</strong> to reopen it.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/card-filter-focus.png" alt="Cards filtered to Handbook with no matches and keyboard focus on Filter" width="320" height="610" loading="lazy"></p>
+<h2 id="intake-label">Intake label<a class="permalink" href="#intake-label" aria-label="Link to Intake label">#</a></h2>
+<p>The <strong>intake label</strong> is the GitHub label that selects open issues for this installation. The default is <code>galere</code>. <a href="/hermes-galere/pr-preview/pr-206/docs/connect/#enter-repository-details">Create it in every project repository</a> before verifying access. The label must exist even when no issue carries it. The <a href="/hermes-galere/pr-preview/pr-206/docs/team/#github-manager">GitHub Manager</a> checks all repositories configured for the project. Each eligible issue gets one card in that project.</p>
+<ul>
+<li>For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.</li>
+<li>For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. <strong>Projects → project name → Settings → General → Outside contributions</strong> can relax the comment requirement. Only allow this for trusted contributors.</li>
+<li>Removing the label after intake leaves the card active. <strong>Park</strong> it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.</li>
+<li>Choose a pipeline explicitly when creating or editing a waiting card to override the <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/#route-issues-by-label">default</a>. If <a href="/hermes-galere/pr-preview/pr-206/docs/projects/#two-installations-on-the-same-repository">several installations</a> share a repository, use one intake label per issue.</li>
+</ul>
+<h2 id="umbrella-issues">Umbrella issues<a class="permalink" href="#umbrella-issues" aria-label="Link to Umbrella issues">#</a></h2>
+<p>Use an <strong>umbrella issue</strong> for a goal that needs several deliveries or repeated investigation. For example, “Let existing customers migrate to the new storage format without losing data or slowing down writes.” Describe the users, constraints, success criteria and any priorities you want to set. The Architect determines the intermediate goals, technical priorities and sequence of work.</p>
+<ol>
+<li><a href="/hermes-galere/pr-preview/pr-206/docs/connect/#enter-repository-details">Create two labels</a> in each participating repository. Apply <strong>both</strong> the intake label and <code>umbrella</code> to the open goal before the next scan. The intake label selects this installation. The reserved <code>umbrella</code> label selects the <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/#follow-the-three-supplied-pipelines">umbrella pipeline</a>.</li>
+<li>Open <strong>Overview → Project direction</strong>. Follow <strong>Read plan</strong> for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current steps. <strong>Wait for subtasks</strong> uses no Worker slot. The ordinary tasks can proceed independently.</li>
+<li>Use <strong>Latest planning log</strong> to see how the Architect assessed the project. The <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#scheduler-and-schedules">planning schedule</a> also responds to changes. For a project-wide review choose <strong>Workflow → Schedules → plan → Run now</strong>. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.</li>
+<li>Put lasting direction in a GitHub comment from your operator account. Use <strong>Request reassessment</strong> on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.</li>
+</ol>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/planning.png" alt="An umbrella on the project overview with a link to the plan and the latest planning log" width="1280" height="860" loading="lazy"></p>
+<p>The Architect can maintain several umbrellas. Each has an outcome, a rationale for its priority, an ordered checklist of required work and evidence against each criterion. It reuses existing issues where possible and creates follow-ups for gaps. It can start independent work while other changes await your approval. For example, a completed benchmark showing slower writes calls for an investigation and another measurement. It leaves the performance requirement open.</p>
+<p>The GitHub Manager sees incoming issues in plan order, even when GitHub returns the newest ones first. The scheduler uses the same order for eligible cards. A task awaiting your decision, a held card or a missing prerequisite can let the next independent task start first.</p>
+<h3 id="why-a-required-issue-has-no-card">Why a required issue has no card<a class="permalink" href="#why-a-required-issue-has-no-card" aria-label="Link to Why a required issue has no card">#</a></h3>
+<p>Open the umbrella in <strong>Overview → Project direction</strong>. Follow the links under <strong>Required work in priority order</strong>. Listing an issue in a plan makes it part of the goal. The <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#intake-label">intake label</a> still determines whether this project may start it.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Not selected</strong></td>
+<td>If you want this project to handle the issue, add the displayed intake label on GitHub. Otherwise you can resolve it elsewhere. The goal waits for it in either case.</td>
+</tr>
+<tr>
+<td><strong>Awaiting intake</strong></td>
+<td>Check the label and any required operator authorization. Wait for the next <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#scheduler-and-schedules">GitHub Manager scan</a>. If automatic checks are off, run the Manager from <strong>Schedules</strong>.</td>
+</tr>
+<tr>
+<td><strong>Lookup failed</strong></td>
+<td>Verify the issue URL and the GitHub App’s <a href="/hermes-galere/pr-preview/pr-206/docs/projects/#several-repositories-or-apps">repository access</a>. An unavailable issue keeps the parent waiting.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If an item is no longer required, explain the change on the umbrella so the Architect can revise the plan. Removing the label after a card exists does not cancel the assignment.</p>
+<h3 id="when-can-i-close-a-goal">When can I close a goal?<a class="permalink" href="#when-can-i-close-a-goal" aria-label="Link to When can I close a goal?">#</a></h3>
+<p>Each umbrella has a goal and a list of required tasks. When the last member closes or is deleted, Galère assigns the Architect to check the goal, even if the list started empty. A blocked or parked task is still open. A failed lookup or a task awaiting intake also keeps the card waiting. Open the card to check which links still need attention.</p>
+<p>The Architect checks what actually landed on the target branches. If more work is needed, it adds or reuses tasks and returns the card to the wait. When it believes the goal is met, it publishes evidence and requests a <strong>separate Reviewer</strong>. That Worker reads the original requirements, challenges the breakdown and tests the integrated revisions. A gap sends the card back to the Architect.</p>
+<p>For example, one release goal requires two adapters to share a public API. Give each adapter its own umbrella and reference the common library task from both. The library task runs once. Even after both adapters pass review, the release Reviewer must reject two incompatible APIs. The Architect plans the correction, then the whole release is assessed and reviewed again.</p>
+<p>At <strong>Whole goal decision</strong>, choose <strong>Read latest review</strong> and check the plan. To approve the whole goal, use <strong>Open umbrella issue</strong> and close it as <strong>completed</strong> from your configured operator account. You can also approve in an issue comment. Either action must follow the latest successful independent review.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/umbrella-decision.png" alt="The decision card links to the umbrella, latest review and plan" width="652" height="128" loading="lazy"></p>
+<p><strong>Already closed?</strong> If the issue was closed too early, by someone else or as <strong>not planned</strong>, leave it closed. After reading the latest review, post a fresh comment from your operator account, for example “I approve the whole goal as verified in the latest review.” The card shows the reason for the extra step when Galère checks GitHub.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/umbrella-closed.png" alt="An early closure needs a fresh approval comment without reopening the issue" width="652" height="147" loading="lazy"></p>
+<p>If you switch the configured operator account, a previous operator’s closure cannot approve the goal for the new account. The card checks the account as soon as you refresh, even before the next GitHub Manager scan.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/umbrella-operator-change.png" alt="The new operator can approve the goal on the closed umbrella" width="652" height="128" loading="lazy"></p>
+<p>The GitHub Manager checks the goal, signed plan, review, required tasks, target branches and operator agreement again before closing the card. Once you close the umbrella as <strong>completed</strong> after a successful review, later merges can advance those branches without another review or approval. The reviewed commits must still be in the branch histories and the goal and required work must still match. A priority change alone preserves the review.</p>
+<p>While you decide, unrelated work can continue. For example, a C client benchmark can land without restarting a Kotlin review if the Architect identified that directory as independent in the signed assessment and the Reviewer accepted it. A change to the shared library still triggers reassessment. Check the <a href="/hermes-galere/pr-preview/pr-206/docs/contracts/#unrelated-work-while-you-decide">unrelated paths</a> in the assessment alongside the review. You still need to approve the goal explicitly.</p>
+<p>Automatic reassessments count toward the workflow’s visit limit. At the limit, the card pauses and shows the repeated steps and what triggered the return. Check the latest changes before using <strong>Retry step</strong>.</p>
+<h3 id="convert-a-task-to-an-umbrella">Convert a task to an umbrella<a class="permalink" href="#convert-a-task-to-an-umbrella" aria-label="Link to Convert a task to an umbrella">#</a></h3>
+<p>For an existing ordinary card, add <code>umbrella</code> on GitHub, then choose <strong>Track as umbrella</strong> on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.</p>
+<h2 id="create-or-edit-a-card">Create or edit a card<a class="permalink" href="#create-or-edit-a-card" aria-label="Link to Create or edit a card">#</a></h2>
+<p>The <strong>Cards</strong> page combines projects. Each row shows the owning project. To keep one project selected on this device, choose it under <strong>Filter → Project</strong>. To inspect its current work just once, choose <strong>Open cards</strong> in the <strong>Projects</strong> table or on its <strong>Overview</strong>.</p>
+<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/all-cards.png"><img src="/hermes-galere/pr-preview/pr-206/docs/images/all-cards.png" alt="Cards from multiple projects on one board" width="1280" height="1471" loading="lazy"></a></p>
+<ol>
+<li>Choose <strong>New card</strong>, or open a card and choose <strong>Edit</strong>. If several projects are available and the board is unfiltered by project, choose the project first. Pipelines and prerequisites belong to that project. A new card can start as soon as the project is active and capacity is available.</li>
+<li>Enter a recognizable title and priority. In <strong>Pipeline</strong>, keep <strong>Project default</strong> or <strong>Umbrella pipeline</strong> to follow changes while waiting. Choose a specific name to keep that pipeline. Its definition can still change until work starts. Use <code>task</code> for the main source and distinct names such as <code>design</code> for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.</li>
+<li>Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn, throughout a report discussion and after acceptance.</li>
+</ol>
+<p>Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.</p>
+<h2 id="priority-and-dependencies">Priority and dependencies<a class="permalink" href="#priority-and-dependencies" aria-label="Link to Priority and dependencies">#</a></h2>
+<p>Choose <strong>Cards → Tree</strong> to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose <strong>List</strong> to return to priority order. Galère remembers the view for this board on this device.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/card-tree.png" alt="The rotation guide in #49 has a branch listing two filtered prerequisites, open PORT-53 and closed PORT-51" width="1280" height="900" loading="lazy"></p>
+<ul>
+<li>When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim <strong>Also needed by</strong> row.</li>
+<li>A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate <strong>Filtered</strong> rows one level below the card. Hover over a row to see which relationship it shows.</li>
+<li>Each filtered row lists open cards first. In the example, <strong>Filtered open PORT-53, closed PORT-51</strong> lists two prerequisites of #49.</li>
+<li>Select a card name in a slim row to open that card without changing the filter.</li>
+</ul>
+<p>In <strong>Cards</strong>, select the number in the <strong>Priority</strong> column, or open a card and choose <strong>Edit priority</strong>. Enter the new base priority and choose <strong>Save priority</strong>. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.</p>
+<p>The <strong>priority</strong> is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. The Architect gives each active umbrella a distinct priority from 1 to 9999. Its required tasks follow that priority and their checklist order. When several active plans share a task, the highest priority wins. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its <strong>effective priority</strong>. Remaining ties use creation order, then card ID. When several projects have free <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#worker-slots">Worker slots</a>, <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#project-priority">project priority</a> sets each project’s chance of starting the next card.</p>
+<p>Being part of a plan does not make an issue a blocking prerequisite. Declare a dependency only when one task really requires another.</p>
+<p>For example, issue 42 adds a feature that needs the API from issue 37. On issue 42, write a comment like this, using the real URL.</p>
+<blockquote>
+<p>Blocked by https://github.com/acme/widget/issues/37</p>
+</blockquote>
+<p>The GitHub Manager checks the issue before intake and follows later changes in issue and PR discussions. It can also interpret ordinary language and match a current PR URL to its card. A reference alone does not establish a dependency. Check <strong>Prerequisites</strong> on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.</p>
+<p>If both issues have cards, work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The merge queue waits for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.</p>
+<p>Some tasks need an integrated result. For example, a benchmark might need the version that actually landed on the target branch. Say so on the dependent issue.</p>
+<blockquote>
+<p>Blocked by https://github.com/acme/widget/issues/37. Wait for merge so the benchmark measures the integrated build.</p>
+</blockquote>
+<p>The Manager marks that prerequisite <strong>Wait for closure</strong>. In <strong>Cards → Edit → Prerequisites</strong>, select a card to see or change this option. Keep the GitHub discussion up to date so the next check preserves your choice. Other prerequisites can still allow stacked work.</p>
+<p>The card shows <strong>waiting for closure</strong> and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.</p>
+<p>A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.</p>
+<h3 id="prerequisites-from-before-installation">Prerequisites from before installation<a class="permalink" href="#prerequisites-from-before-installation" aria-label="Link to Prerequisites from before installation">#</a></h3>
+<p>Suppose issue 37 was completed before Galère started tracking this repository. Leave it closed. The Manager can admit issue 42 with a link to 37 even if 37 has no card or intake label. Open <strong>Prerequisites</strong> on card 42 to see the issue, any delivery PRs and the reason for a wait.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/issue-prerequisites.png" alt="The card shows issue 12 completed on GitHub and issue 13 waiting for PR 17 to merge into main" width="652" height="143" loading="lazy"></p>
+<p>GitHub must show that 37 was closed as completed. If 42 needs a merge, the Manager identifies the delivery PRs from the discussion. Galère checks that each PR body links to 37 by full URL, that the PR merged into its configured branch and that the branch still contains the merge commit. If the delivery is unclear, link the relevant PRs in the discussion so the Manager can check them.</p>
+<p>An open issue, a missing lookup or incomplete evidence keeps 42 waiting without a Worker slot. The Manager rechecks these links on each <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#scheduler-and-schedules">scheduled scan</a>. If 37 later gets a card, its priority, review, hold and closure rules apply automatically.</p>
+<h2 id="understand-a-cards-status">Understand a card’s status<a class="permalink" href="#understand-a-cards-status" aria-label="Link to Understand a card’s status">#</a></h2>
+<p>In <strong>Cards</strong>, read across a row to see where work is, what is running and what might prevent the next turn. Open the card for the reason, the relevant links and the next action.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Column</th>
+<th>What it tells you</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Current step</td>
+<td>The assigned Worker, decision or automatic check, followed by its route and step. A step that needs intervention also shows <strong>Blocked</strong>, <strong>Stalled</strong> or <strong>Invalid pipeline</strong>.</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment.</td>
+</tr>
+<tr>
+<td>Last outcome</td>
+<td>The Worker, decision or automatic check that produced the latest result in this execution, followed by its route and step and a badge with the result. A dash means no result yet. Restarting starts a new execution.</td>
+</tr>
+<tr>
+<td>Hold</td>
+<td><strong>Operator control</strong> freezes automation while you talk to a Worker. <strong>Parked</strong> keeps history and releases the checkouts.</td>
+</tr>
+<tr>
+<td>Unmet prerequisites</td>
+<td>Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements.</td>
+</tr>
+</tbody>
+</table></div>
+<p>In both columns, <strong>Route / step</strong> shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.</p>
+<p>An automatic check can move a queued card to another route. For example, if <code>gate / check</code> returns <code>satisfied</code> and sends the card to <code>develop / develop</code>, <strong>Last outcome</strong> opens the check on <code>gate</code> and <strong>Current step</strong> opens the Developer step on <code>develop</code>. <a href="/hermes-galere/pr-preview/pr-206/docs/images/queued-route.png">View both route previews</a></p>
+<p>After you approve two stacked PRs, both cards can show <strong>Merge approved deliveries</strong> at <code>develop / merge</code>. <strong>Last outcome</strong> shows <code>approve</code> from <strong>Delivery decision</strong> at <code>develop / decision</code>. One card can have a running merge while the other names the first card under <strong>Unmet prerequisites</strong>. The second can proceed once the first closes.</p>
+<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/merge-cards.png">View both approved cards at the merge step</a> · <a href="/hermes-galere/pr-preview/pr-206/docs/images/outcome-route.png">Open the decision that produced the outcome</a></p>
+<h3 id="find-a-card-by-name-or-issue-number">Find a card by name or issue number<a class="permalink" href="#find-a-card-by-name-or-issue-number" aria-label="Link to Find a card by name or issue number">#</a></h3>
+<p>In <strong>Cards</strong>, enter a name such as <code>PORT-51</code> or just <code>51</code> in <strong>Search all cards</strong> beside <strong>Filter</strong>. The search also checks titles, IDs and links. It ignores case and matches parts of the text, so a number can find several cards.</p>
+<p>The toolbar searches every project, including closed and parked cards, even when you start from a project count. Clear the field to return to your filters, search text and shortcut. For example, if you open Portside’s <strong>Open cards</strong> and search for <code>42</code>, you can see issue 42 from several projects. Clear the search to see Portside’s open cards again.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/card-search.png" alt="A toolbar search for PORT-51 shows the closed card while filters are paused" width="1280" height="520" loading="lazy"></p>
+<h3 id="find-cards-by-workflow-details">Find cards by workflow details<a class="permalink" href="#find-cards-by-workflow-details" aria-label="Link to Find cards by workflow details">#</a></h3>
+<p>Open <strong>Cards → Filter</strong> to search within the selected filters. If the search finds nothing, choose <strong>Done</strong> and then <strong>Search without filters</strong> to try the same text across the board. Both <strong>Search without filters</strong> and <strong>Clear search</strong> move focus to <strong>Search all cards</strong> so you can type another query.</p>
+<p>Inside <strong>Filter</strong>, choose <strong>Clear toolbar search</strong> to <a href="/hermes-galere/pr-preview/pr-206/docs/images/card-filter.png">return to your previous text in <strong>Search cards</strong></a>. Press <strong>Escape</strong> once to close the dialog and return focus to <strong>Filter</strong>.</p>
+<p>To find the two approved cards in the merge example, select <strong>Step</strong> <code>merge</code> and <strong>Last outcome</strong> <code>approve</code>. Add <strong>Run state</strong> → <strong>Running</strong> to see work in progress. Reset <strong>Run state</strong> and choose <strong>Unmet prerequisites</strong> → <strong>One or more</strong> to see the waiting card.</p>
+<p>You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. <strong>Open</strong> and <strong>Closed</strong> control which cards to include. The default shows open cards except parked work. <strong>Clear</strong> clears the search and deselects both groups. <strong>Select all</strong> includes all cards while keeping your search. <strong>Restore defaults</strong> clears the search and returns to the default view.</p>
+<p>Under <strong>Columns</strong>, <strong>Clear</strong> keeps just the card, priority and update time. <strong>Select all</strong> and <strong>Restore defaults</strong> show every column. Hiding a column leaves the filters in effect.</p>
+<p>Changes apply immediately. This device remembers your filters, columns and List or Tree view. A dot marks a custom view. <strong>Filter → Search cards</strong> keeps its text when you return to Cards in the same WebApp session. The <strong>Search all cards</strong> toolbar applies only to the current visit. These settings have no effect on scheduling.</p>
+<p>A count in <strong>Projects</strong> or <strong>Overview</strong> temporarily replaces your filters and search text, even if you saved a different project. For example, <a href="/hermes-galere/pr-preview/pr-206/docs/images/project-approvals.png"><strong>Awaiting approval</strong> for Portside</a> shows all of Portside’s pending decisions. In <strong>Filter</strong>, press the selected shortcut again to restore your saved filters and text. Changing a filter instead saves the new selection.</p>
+<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/card-columns.png">View the Columns dialog</a></p>
+<h3 id="follow-a-prerequisite-through-intake">Follow a prerequisite through intake<a class="permalink" href="#follow-a-prerequisite-through-intake" aria-label="Link to Follow a prerequisite through intake">#</a></h3>
+<p>In <strong>Cards → Filter → Waiting for</strong>, choose the repository and issue number, such as <code>demo/project#13</code>. Press <strong>Escape</strong> to see the cards waiting on that issue. An issue with the same number in another repository has its own entry.</p>
+<p>When Galère creates <code>PORT-13</code>, the selection changes to the card’s name and title. You can refresh or reopen <strong>Cards</strong> and still see <code>PORT-1</code> waiting. In <strong>Tree</strong>, select <code>PORT-13</code> in the <strong>Filtered open</strong> row to inspect the prerequisite. To look up both repositories’ cards, type <code>13</code> in <strong>Search all cards</strong>, then clear it to return to the wait.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/waiting-for.png" alt="Waiting for shows PORT-13 while the filtered tree still shows PORT-1 and its prerequisite" width="1280" height="980" loading="lazy"></p>
+<p>Two projects can track the same GitHub issue. Set <strong>Project</strong> to see that project’s local card name, or the issue number if intake is still pending. On the combined board, choose <code>demo/project#13 · All projects</code> to follow the shared issue. Choose <code>PORT-13</code> or <code>LIBR-13</code> to see only the cards waiting on that local card.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/waiting-shared.png" alt="The shared issue selected in Filter with PORT-13 and LIBR-13 under their respective dependents" width="1280" height="980" loading="lazy"></p>
+<p>When the last wait ends, the results stay empty and <strong>Waiting for</strong> shows <strong>No longer waiting</strong>. Choose <strong>Any prerequisite</strong> to remove that filter.</p>
+<h3 id="check-what-needs-attention">Check what needs attention<a class="permalink" href="#check-what-needs-attention" aria-label="Link to Check what needs attention">#</a></h3>
+<p>Select <strong>Blocked or waiting</strong> in <strong>Projects</strong> or <strong>Overview</strong> to see <a href="/hermes-galere/pr-preview/pr-206/docs/images/stalled-cards.png">stalled and blocked cards together</a>. <strong>Current step</strong> shows the interruption on each row. Open the card and read <strong>Last result</strong> for the reason, such as a loop that reached the three-visit limit.</p>
+<ul>
+<li>With <strong>No active run</strong>, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#machine-limits">machine limits</a>.</li>
+<li>At <strong>Delivery decision</strong>, check the latest revision and <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#approval-and-delivery">approve or request changes</a>. At <strong>Proposal decision</strong>, <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#decide-what-to-do-with-a-report">reply to the Architect</a>. For <strong>Wait for subtasks</strong> or <strong>Whole goal decision</strong>, open the <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#umbrella-issues">umbrella plan</a>.</li>
+<li>For <a href="/hermes-galere/pr-preview/pr-206/docs/images/verifying-reply.png"><strong>Verifying reply</strong></a>, open the card and check the run log. Galère saved the reply and freed the Worker slot. During each GitHub retry the card stays in <strong>Overview → Blocked or waiting</strong> and <strong>Cards → Filter → Run state → Verifying reply</strong>. The <strong>Stats → Timeline → Tasks</strong> row shows the same status. Once verification succeeds, the card moves on without another Worker turn.</li>
+<li>For <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#wait-for-a-quiet-host"><strong>Waiting for quiet host</strong></a>, check the last CPU sample. Galère resumes automatically.</li>
+<li>For <strong>Blocked</strong>, read the reason and answer any linked question at its source before retrying. For <strong>Stalled</strong>, compare recent choices and replies. Resolve the cause and use <strong>Retry step</strong> to reset the <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/#stop-repeated-work">visit count</a>. For <strong>Invalid pipeline</strong>, inspect the captured step and have the <a href="/hermes-galere/pr-preview/pr-206/docs/team/#technician">Technician</a> check the configuration.</li>
+<li>Finish an operator conversation with <strong>Return to workflow</strong>. Choose <strong>Unpark</strong> to allow parked work to resume.</li>
+</ul>
+<p>Use <strong>Forum → New topic</strong> on a card to ask Staff for help. Existing conversations are listed on the card. <a href="/hermes-galere/pr-preview/pr-206/docs/forum/#answer-a-question">Reply in Forum</a> to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.</p>
+<h3 id="wait-for-a-quiet-host">Wait for a quiet host<a class="permalink" href="#wait-for-a-quiet-host" aria-label="Link to Wait for a quiet host">#</a></h3>
+<p>A benchmark can run out of quiet time partway through a comparison. For example, the Developer saves eight qualifying pairs in a draft PR and <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/#request-a-quiet-host">requests a quiet host</a>. You can leave the card alone. Find it under <strong>Overview → Blocked or waiting</strong> or <strong>Cards → Filter → Step interruption → Waiting for quiet host</strong>. Open it to see the limits, the last sample and where work stopped.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/quiet-host.png" alt="A benchmark waiting for CPU use to fall, with eight pairs saved and no active Worker" width="700" height="860" loading="lazy"></p>
+<p>After at least a minute, the scheduler checks CPU load when the card could otherwise start. Each pass takes at most one two-second sample for all such cards. A busy host, unavailable readings or a missing selected CPU keeps the card waiting without a Worker turn. Other work can use the free slot. Pauses, holds, prerequisites and <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#machine-limits">machine limits</a> still apply.</p>
+<p>When the sample meets the limits, the same step resumes with its saved session and links. Only one automatically resumed benchmark runs at a time across projects. If a launch fails or a reply goes missing, an automatic retry needs a fresh qualifying sample. The Worker receives both the saved instructions for continuing and the latest error. The host remains shared. The Worker must still check load during the benchmark and discard or repeat any measurements the test rejects.</p>
+<p><strong>Retry step</strong> clears the CPU wait if you need to correct a limit or resume manually. Each Worker turn counts toward the <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/#stop-repeated-work">visit limit</a>. CPU checks cost no visits. An ordinary <strong>Blocked</strong> result stays blocked even if its explanation mentions CPU load.</p>
+<h2 id="decide-what-to-do-with-a-report">Decide what to do with a report<a class="permalink" href="#decide-what-to-do-with-a-report" aria-label="Link to Decide what to do with a report">#</a></h2>
+<p>An investigation can finish with measurements, an audit or an explanation. In the supplied <code>develop</code> pipeline, the Developer publishes findings and returns <code>report</code> to transfer the same card to <code>report</code>. The Architect reviews the evidence and comments on the <strong>original GitHub issue</strong>. You decide what to do with the findings. The card skips the code review and merge steps.</p>
+<ol>
+<li>Open <strong>Overview → Needs your decision → Read proposal and reply</strong>. On the card, <strong>Read report</strong> opens the underlying evidence. The proposal should explain the problem, its impact, what is already underway, what would change and which <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#umbrella-issues">umbrella plans</a> are affected.</li>
+<li><strong>Post a new comment on that issue</strong> from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose <strong>Workflow → Schedules → intake → Run now</strong>.</li>
+<li>Read the Architect’s new comment. Continue the discussion there until you agree. Explicitly approve the latest proposal. A reaction, private chat or agreement with the measurements alone leaves the plan undecided.</li>
+<li>The Architect records the approved decision in each affected umbrella, creating one if agreed. The Architect decides when it has applied everything you agreed to. Galère checks that the linked updates were signed by the Architect after your approval and that your decision is still current, then closes the investigation. The card links to the updated plans. Follow-up tasks and the umbrellas have their own completion checks.</li>
+</ol>
+<p>For example, a benchmark shows a slowdown for large inputs. The Architect suggests changing the public API.</p>
+<ul>
+<li><strong>Correction</strong> — “Keep the public API. Can we recover the performance internally?”</li>
+<li><strong>Rejection</strong> — “I don’t want to pursue this optimization. Propose how to record the limitation.”</li>
+<li><strong>Approval after revision</strong> — “I approve your revised plan to optimize internally and keep the API. Update the release plan and close this investigation.”</li>
+</ul>
+<p>If you decide against new work, approve the proposal to record that conclusion. While you are deciding, the card uses no Worker slot. Scheduled planning leaves this report aside. A PR accompanied by measurements still follows <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#approval-and-delivery">code review and delivery</a>.</p>
+<p><strong>Starting over?</strong> Restarting the card keeps the original issue and its public discussion. The Developer rechecks earlier findings against the current code. Even if the findings are unchanged, the Architect must post a fresh proposal and you decide again. A routine retry after a connection loss can recover the proposal already posted for that review.</p>
+<h2 id="approval-and-delivery">Approval and delivery<a class="permalink" href="#approval-and-delivery" aria-label="Link to Approval and delivery">#</a></h2>
+<p>For a GitHub card, follow the links in <strong>Task and results</strong>. Check the target branches, actual changes, tests and review. A PR’s <strong>head</strong> is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.</p>
+<ul>
+<li><strong>Accept code.</strong> Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as <code>Fixes #42</code> that could close the issue early.</li>
+<li><strong>Approve a PR you opened yourself.</strong> After the latest push, use your configured operator account to post a clear approval on the PR’s <strong>Conversation</strong> tab. “Approved” or “Looks good, please merge” is enough. You can leave out the commit ID. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval unless the Reviewer has preserved it for a trivial queue conflict. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.</li>
+<li><strong>Request changes.</strong> Leave a clear comment on GitHub. Name the intended Worker if needed. The Manager can route new operator feedback back to a step. Review the new revision before accepting it.</li>
+<li><strong>Approve a whole goal.</strong> After the <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#when-can-i-close-a-goal">latest independent review</a>, close the umbrella as <strong>completed</strong> or approve the whole goal in an issue comment.</li>
+<li><strong>Review a report without a PR.</strong> <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#decide-what-to-do-with-a-report">Discuss the next steps with the Architect</a> and approve the final plan on the original issue.</li>
+</ul>
+<p><strong>Which revision does your approval cover?</strong> A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.</p>
+<p><strong>What if the destination changes while I’m deciding?</strong> Galère checks the PRs when the workflow reaches the approval decision, on scheduled GitHub Manager scans and when the Manager confirms approval. If another PR lands and causes a conflict in both source and generated files, the standard pipeline withdraws the approval request and sends the Developer the affected source paths and revisions. Review and approve the updated delivery. If only regular generated outputs conflict, leave them to the <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#merge-queues">merge queue</a>.</p>
+<p>The Manager checks agreement and records the exact PR revisions and destination branches. Follow <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#merge-queues">Merge Queues</a> until the Manager verifies delivery and closes the issue.</p>
+<p>For a <strong>manual card without a GitHub issue</strong>, verify the result, choose <strong>Approve without delivery</strong> and use <strong>Close card</strong> after the prerequisites close. Remote integration requires a GitHub issue and verified PR approvals.</p>
+<h2 id="merge-queues">Merge queues<a class="permalink" href="#merge-queues" aria-label="Link to Merge queues">#</a></h2>
+<p>Open <strong>Merge Queues</strong> for the installation or select <strong>Merging</strong> in the <strong>Projects</strong> table or a project’s <strong>Overview</strong>. The count includes each of the project’s approved cards at the merge step once if at least one PR targets a current project branch. A card waiting for prerequisites still counts.</p>
+<p>Editing project settings does not rewrite the approved targets. In <a href="/hermes-galere/pr-preview/pr-206/docs/images/merge-destinations.png">this example</a>, Release switched from <code>release</code> to <code>main</code>, so its card targeting <code>release</code> no longer counts. Combined removed one of two repositories targeted by its card. The other PR still targets <code>main</code>, so Combined’s count stays at one.</p>
+<p>Each repository and destination branch has one queue. When several projects share a branch, the filtered list includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or <strong>View run log</strong> for the checks.</p>
+<p>Card actions apply to the project that owns the card. Press <strong>Escape</strong> to close each dialog and return focus to the control that opened it. The <strong>Project</strong> filter stays in place. To switch to the owner’s workflow, select <strong>Current pipeline</strong> in the run log.</p>
+<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/merge-queues.png"><img src="/hermes-galere/pr-preview/pr-206/docs/images/merge-queues.png" alt="Merge Queues filtered to Harbor with keyboard focus on Portside’s card in the shared example queue" width="1280" height="860" loading="lazy"></a></p>
+<p>An approved card waits for all prerequisites to close. Numbered entries show the order of eligible cards. Within a project, <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#priority-and-dependencies">priority and plan order</a> apply. When projects share a destination, the older approval among their leading cards goes first. A card with several PRs reserves all its destinations together. Other branches can progress independently. The queue uses no Worker slots or model calls.</p>
+<p><strong>Pause queue</strong> affects every project using that destination. A running check can finish, but the queue checks the pause again before publishing. A write already sent to GitHub can still land. <strong>Resume queue</strong> lets the scheduler recheck the card. Use <strong>Stats</strong> for earlier runs.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What happened</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The target moved</td>
+<td>Galère retries on the new base. The approved PR branch stays unchanged.</td>
+</tr>
+<tr>
+<td>A source conflict after approval</td>
+<td>The Developer resolves the conflict and the Reviewer checks every PR again. For a trivial resolution, such as keeping both entries in a README list, the Reviewer can <a href="/hermes-galere/pr-preview/pr-206/docs/contracts/#worker-publications">keep your approval</a>. The queue then checks the corrected revision without asking you again. Functional changes or uncertainty require your decision.</td>
+</tr>
+<tr>
+<td>A failed check</td>
+<td>The Developer receives the revisions and diagnostics. Review and approve the corrected delivery.</td>
+</tr>
+<tr>
+<td>A generated file conflicted</td>
+<td>Galère can <a href="/hermes-galere/pr-preview/pr-206/docs/configuration/#merge-checks-and-generated-files">rebuild declared outputs</a>. If a named generator is missing, the Technician asks Repair Service to test and save it. The queue retries once all missing commands are configured for that destination and checks approval again.</td>
+</tr>
+<tr>
+<td>Approval changed</td>
+<td>Check the PR and the decision again. The old approval no longer authorizes delivery.</td>
+</tr>
+<tr>
+<td>Only some PRs landed</td>
+<td>Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. If a new conflict needs rework, the Developer receives the list of PRs already merged and resubmits only the outstanding ones.</td>
+</tr>
+</tbody>
+</table></div>
+<p>When a merge stops, the shared scheduler alerts the Technician in <a href="/hermes-galere/pr-preview/pr-206/docs/forum/">Forum</a> once per blocked run, even with periodic Technician checks off. Staff turns can incur model charges. Paused queues, paused projects and held cards wait. Follow the topic for the diagnosis and any decision that needs you. For other causes, such as a missing permission, the Technician can retry after verification or you can select <strong>Retry step</strong> yourself.</p>
+<p><a id="sessions-and-workspaces"></a></p>
+<h2 id="sessions-and-card-scratch-directories">Sessions and card scratch directories<a class="permalink" href="#sessions-and-card-scratch-directories" aria-label="Link to Sessions and card scratch directories">#</a></h2>
+<p>A <strong>session</strong> is one Worker’s conversation in Codex, Copilot or <a href="/hermes-galere/pr-preview/pr-206/docs/setup/#how-ollama-runs">local Ollama</a>. A <strong>turn</strong> is one request and response. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.</p>
+<p><strong>Project resources</strong> are remote. A project can use <a href="/hermes-galere/pr-preview/pr-206/docs/projects/#several-repositories-or-apps">several GitHub repositories</a>, each with its own destination branch. Issues and PRs stay on GitHub.</p>
+<p>On the gateway, the <a href="/hermes-galere/pr-preview/pr-206/docs/configuration/#project-scratch-directory">project scratch directory</a> is the local root for the project’s cards. Each <strong>card scratch directory</strong> holds all the local files for one card. The Developer and Reviewer each have their own checkouts and temporary files inside it.</p>
+<p><strong>Cards</strong> shows the disk space used by each card scratch directory, including checkouts and temporary files from all its Workers. Open a card to check its size after <strong>Park</strong>. Galère waits for active work to stop, removes the entire folder and checks that it is gone. <strong>Cleanup pending</strong> means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the scratch disk and permissions if the message persists.</p>
+<p>The reading uses allocated space, skips symbolic link targets and counts hard links within the folder once. A missing folder shows <strong>0 B</strong>. <strong>Unavailable</strong> means Galère could not measure it. Free space can increase by less than the reading if other programs still have files open or other folders share the same data.</p>
+<p>A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. <a href="/hermes-galere/pr-preview/pr-206/docs/schedules/#history-and-retention">Retention limits</a> apply.</p>
+<h3 id="saved-review-evidence">Saved review evidence<a class="permalink" href="#saved-review-evidence" aria-label="Link to Saved review evidence">#</a></h3>
+<p>A Reviewer who finds unpublished benchmark timings in the Developer’s temporary files can keep them for you. Galère moves the selected files outside the active card directory and checks the whole card for <a href="/hermes-galere/pr-preview/pr-206/docs/configuration/#project-scratch-directory">remaining files and unpublished commits</a>. The evidence remains available even if another check sends the review back for correction.</p>
+<p>Open the card and expand <strong>Saved review evidence</strong>. Match the review date, Worker, file count and size. On the gateway, open the displayed folder under the project scratch directory used for that review. The default is <code>work</code> in Galère’s plugin data. The card shows the relative location without exposing file names or contents.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/review-evidence.png" alt="Card showing four saved benchmark files and their recovery folder" width="700" height="860" loading="lazy"></p>
+<p>These files stay local. They survive parking, restart and closure, and use space separately from <strong>Card disk now</strong>. Copy anything you need before deleting the card. Remove the saved folder manually when safe. The entry records the original save and remains in history after you remove the files.</p>
+<h2 id="talk-to-a-worker">Talk to a Worker<a class="permalink" href="#talk-to-a-worker" aria-label="Link to Talk to a Worker">#</a></h2>
+<p>Use <strong>Cards → open a card → Sessions and runs ↓</strong>. Choose the Worker that did the work you want to discuss. Reading a log or copying a command leaves the card running. A private conversation can change files and GitHub, but it never counts as delivery approval. Keep lasting decisions on the issue.</p>
+<p>For an Ollama session, use WebApp chat. Galère supplies up to four previous finished turns from the same session, including redacted questions, answers and short summaries of earlier outcomes. A restart starts a new conversation. Expired logs cannot be recalled. Read-only Workers can discuss a change and identify missing access. A step requiring publication needs a Worker with write access.</p>
+<p><span id="connect-with-codex-in-a-terminal"></span></p>
+<h3 id="connect-in-a-terminal">Connect in a terminal<a class="permalink" href="#connect-in-a-terminal" aria-label="Link to Connect in a terminal">#</a></h3>
+<p>For Codex and Copilot, Galère shows the CLI beside the Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, <code>hermes galere-session Reviewer PORT-42 --take</code> opens Copilot.</p>
+<ol>
+<li>
+<p>Choose <strong>Copy command</strong> next to the Worker. You can also find the command above that Worker’s log. If your browser blocks clipboard access, the command is selected so you can press Ctrl+C or ⌘C.</p>
+</li>
+<li>
+<p>On the <a href="/hermes-galere/pr-preview/pr-206/docs/team/#gateway">computer running Hermes</a>, open a terminal as the gateway user with the default Hermes profile and the same CLI home as the gateway. Paste the command. Here <code>PORT-42</code> is the card name. You can also use its full ID or a unique ID prefix.</p>
+<pre><code class="language-sh">hermes galere-session Developer PORT-42 --take
+</code></pre>
+</li>
+<li>
+<p>Galère holds the entire card immediately. If a turn is running, it finishes first. Then the selected CLI opens the Developer’s existing conversation in its local checkouts. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.</p>
+</li>
+<li>
+<p>Exit the CLI when you finish. <strong>The card stays on hold</strong>, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose <strong>Return to workflow</strong> on the card or run this command.</p>
+<pre><code class="language-sh">hermes galere-session Developer PORT-42 --release
+</code></pre>
+</li>
+</ol>
+<p><strong>Working past the first hour</strong> is automatic for Git over HTTPS and <code>gh</code> in both terminals. Use the usual commands and keep the terminal’s PATH. Galère renews the Worker’s <a href="/hermes-galere/pr-preview/pr-206/docs/github-app/#why-gal%C3%A8re-needs-an-app">GitHub App access</a> on demand. A command already in progress keeps its original grant. If it fails, check what reached GitHub before retrying. If the project’s repositories or App assignments change, exit and reconnect with the same command.</p>
+<p>For the latest Galère run log only, use <code>hermes galere-session Developer PORT-42</code>. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.</p>
+<p><strong>If you can’t connect</strong>, check that you have a current saved session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its local checkouts. If Codex cannot find the saved conversation, check <code>codex login status</code> and <code>CODEX_HOME</code> as the gateway user. For Copilot, check the account used with <code>copilot login</code> and the <code>COPILOT_HOME</code> directory. You can still return a held card after an unsuccessful connection.</p>
+<h3 id="send-a-message-from-the-webapp">Send a message from the WebApp<a class="permalink" href="#send-a-message-from-the-webapp" aria-label="Link to Send a message from the WebApp">#</a></h3>
+<ol>
+<li>Open a card and choose <strong>View log</strong> for the relevant Worker. Reading leaves the workflow running.</li>
+<li>Choose <strong>Take control</strong> to hold automatic progression. An active turn can finish. Ask your question and select <strong>Queue message</strong>. For example, “Which test covers the empty input case? Explain without changing files.”</li>
+<li>Keep the project and scheduler active. The message needs a free slot after the current turn. Wait for the answer or choose <strong>Discard message</strong> for a pending question.</li>
+<li>Choose <strong>Return to workflow</strong>. Closing the session alone keeps the hold.</li>
+</ol>
+<h2 id="retry-park-restart-or-delete">Retry, park, restart or delete<a class="permalink" href="#retry-park-restart-or-delete" aria-label="Link to Retry, park, restart or delete">#</a></h2>
+<p><strong>Before parking or deleting</strong>, preserve unpublished work you need. Park, restart and delete can stop an active run. None undoes GitHub changes.</p>
+<p>If Galère reports a saved reply, let the scheduler collect it and check the new step before retrying. An Ollama command can keep running after a successful turn. If <strong>Park</strong>, <strong>Restart card</strong> or <strong>Delete</strong> reports a background command, let it finish or stop it on the host, then retry. Galère leaves the card and its files in place while you wait.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Your goal</th>
+<th>Action</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repeat an interrupted step</td>
+<td><strong>Retry step</strong></td>
+<td>Clears the failure count and tries the saved step and Worker settings again. Fix the cause first.</td>
+</tr>
+<tr>
+<td>Free disk space and keep the issue reserved</td>
+<td><strong>Park</strong></td>
+<td>Stops work, drops queued messages and removes the entire card scratch directory, including unpublished files. <strong>Unpark</strong> rebuilds clean checkouts on demand and can reuse retained CLI history.</td>
+</tr>
+<tr>
+<td>Start with an updated workflow</td>
+<td><strong>Restart card</strong></td>
+<td>Returns to the queue at the pipeline entry or the selected <strong>Starting step</strong>. Captures the <a href="/hermes-galere/pr-preview/pr-206/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old card scratch directory and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
+</tr>
+<tr>
+<td>Release the issue entirely</td>
+<td><strong>Delete</strong></td>
+<td>Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Choose where to restart.</strong> Open <strong>Restart card</strong> and check the pipeline name. If you need a different pipeline, cancel and change it under <strong>Edit</strong> first. Leave <strong>Starting step</strong> at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm <strong>Restart card</strong>. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/restart-card.png" alt="Restart card with review selected as the starting step in the develop pipeline" width="520" height="440" loading="lazy"></p>
+<p>On a GitHub card, only the task link stays on the card. To review an existing delivery again, choose <strong>review</strong>. The Reviewer gets the previous PR links. Galère checks the original Developer’s signature and task link again. If the delivery changed or its signature is missing, send it back to development for a fresh publication.</p>
+<p>After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.</p>
+<p><strong>Recover work after a restart.</strong> Once the Worker stops, Galère renames the entire nonempty card scratch directory on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in <strong>Cleanup pending</strong> and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.</p>
+<p>In <strong>Stats → Event journal</strong>, find <strong>Card scratch directory saved on restart</strong>. Select the card name and title to open its details.</p>
+<p><img src="/hermes-galere/pr-preview/pr-206/docs/images/restart-journal.png" alt="Event journal showing the saved directory notice and the link to PROJ-local-1" width="1280" height="860" loading="lazy"></p>
+<ol>
+<li>Expand <strong>Card scratch directories saved on restart</strong>. Find the Worker and repository in the relevant entry.</li>
+<li>On the gateway, look under the <a href="/hermes-galere/pr-preview/pr-206/docs/configuration/#project-scratch-directory">project scratch directory</a> in use before restart. The default is <code>work</code> in Galère’s plugin data. Open <code>cards/&lt;card&gt;.restart-&lt;generation&gt;/&lt;Worker&gt;/&lt;owner&gt;--&lt;repository&gt;</code> there.</li>
+<li>Check <code>git status</code>, <code>git branch -vv</code> and <code>git reflog</code>. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.</li>
+<li>Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from <strong>Card disk now</strong>. The event remains in history after removal.</li>
+</ol>
+<p>For a project-wide break, <a href="/hermes-galere/pr-preview/pr-206/docs/maintenance/#8-maintenance-and-repair">pause the project</a>. This lets active work finish.</p>
+<h3 id="automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low<a class="permalink" href="#automatic-parking-when-disk-space-is-low" aria-label="Link to Automatic parking when disk space is low">#</a></h3>
+<p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/pr-preview/pr-206/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, a tracked Ollama background command, queued messages or pending cleanup.</p>
+<p><strong>Parking removes all of the card’s checkouts, including unpublished changes.</strong> The issue stays reserved. Check <strong>Overview → Needs your decision</strong> for the low disk space notice. Choose <strong>View card → Unpark</strong> to resume from the saved step. Recovering disk space alone leaves the card parked.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/41c2fce092690a40e1a9d526a3331f51a0f8d5f3/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/pr-preview/pr-206/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/pr-preview/pr-206/docs/forum/"><span>Next</span>Forum and Staff messages</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#card-names">Card names</a><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#convert-a-task-to-an-umbrella">Convert a task to an umbrella</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h3" href="#prerequisites-from-before-installation">Prerequisites from before installation</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h3" href="#find-a-card-by-name-or-issue-number">Find a card by name or issue number</a><a class="h3" href="#find-cards-by-workflow-details">Find cards by workflow details</a><a class="h3" href="#follow-a-prerequisite-through-intake">Follow a prerequisite through intake</a><a class="h3" href="#check-what-needs-attention">Check what needs attention</a><a class="h3" href="#wait-for-a-quiet-host">Wait for a quiet host</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#merge-queues">Merge queues</a><a class="h2" href="#sessions-and-card-scratch-directories">Sessions and card scratch directories</a><a class="h3" href="#saved-review-evidence">Saved review evidence</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h3" href="#connect-in-a-terminal">Connect in a terminal</a><a class="h3" href="#send-a-message-from-the-webapp">Send a message from the WebApp</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a><a class="h3" href="#automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-206/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-206/assets/galere.svg" alt="">Galère</a>
+      <span>v0.9.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/pr-preview/pr-206/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>
