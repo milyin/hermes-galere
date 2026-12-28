@@ -88,6 +88,12 @@ def worker(run, memory, directories, *, git_history=None):
             "This card restarted. Publish a fresh signed review for each current PR head, "
             "even if the head is unchanged."
         )
+    if ctx.get("quiet_host"):
+        blocks.append(
+            "Resuming after a quiet host sample. Reuse the saved work and check current load again. "
+            "Keep all original measurement and acceptance criteria. The host is shared and the sample "
+            "does not qualify any results. Requested limits\n" + encode(ctx["quiet_host"])
+        )
     if ctx.get("reason") and not stage:
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
     if "assessment" in ctx:

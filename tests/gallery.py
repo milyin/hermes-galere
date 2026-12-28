@@ -24,6 +24,37 @@ from .queues_browser import scenarios as merge_queues
 from .usability import browser
 
 
+def quiet_host(w, folder):
+    home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    title = "Measure callback latency"
+    home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
+    home.engine.dispatch()
+    home.finish(
+        "blocked",
+        reason="Eight pairs met the load limits. Continue with the remaining 24 pairs.",
+        quiet_host={"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}},
+    )
+    home.now += 60
+    with patch("psutil.cpu_percent", return_value=[50, 25, 30, 30, 50, 40, 10, 5]):
+        home.engine.dispatch()
+    assert not home.pending
+    w.click("Refresh")
+    w.click("Portside")
+    w.click("Blocked or waiting 1")
+    w.contains("Waiting for quiet host")
+    w.button("Open card " + title).press("Enter")
+    dialog = w.dialog("Card PORT-1")
+    expect(dialog).to_contain_text("selected CPU peak 40%")
+    w.audit("quiet-host")
+    dialog.screenshot(path=folder / "quiet-host.png")
+    assert not w.failures
+
+
 def verification_retry(w, folder):
     """Refresh the waiting shortcut and run filter while a saved reply is being checked."""
     home = w.home
@@ -817,3 +848,5 @@ if __name__ == "__main__":
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        quiet_host(browser(stack, pw, target, Path(tmp)), args.output)

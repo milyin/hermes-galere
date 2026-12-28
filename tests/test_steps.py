@@ -828,3 +828,45 @@ def test_pending_mergeability_does_not_block_independent_review(tmp_path, monkey
         lambda: runtime.verify_worker(manager, dev, raw), lambda: None, runtime.logs.Log(lab.store, dev)
     )
     assert delays == [] and result == {"published": "delivery", "delivery_heads": {PR: pull["head"]["sha"]}}
+
+
+def test_quiet_host_is_explicit_bounded_and_only_for_resolution_waits():
+    from jsonschema import Draft202012Validator
+
+    cfg = defaults()
+    state = cfg["pipelines"]["develop"]["states"]["develop"]
+    choices = cfg["steps"]["develop"]["choices"]
+    choices["pause"] = choices.pop("blocked")
+    state["on"]["pause"] = state["on"].pop("blocked")
+    choices["repeat"] = dict(prompt="Try again.", require=["reason"])
+    state["on"]["repeat"] = {"to": "develop"}
+    spec = dict(pipeline="develop", state="develop")
+    sample = protocol.preview(cfg, spec)
+    validator = Draft202012Validator(sample["schema"])
+    reply = dict(request="preview", status="pause", reason="CPU contention")
+
+    def valid(data):
+        assert validator.is_valid(data) == protocol.preview(cfg, dict(spec, reply=encode(data))).get(
+            "valid", False
+        )
+        return validator.is_valid(data)
+
+    assert valid(reply)
+    assert valid(dict(reply, quiet_host={"max_busy_cpus": 0.5}))
+    for bad in [
+        {},
+        True,
+        {"max_busy_cpus": -1},
+        {"max_busy_cpus": "1"},
+        {"max_busy_cpus": True},
+        {"max_busy_cpus": 1, "command": "no"},
+        {"max_busy_cpus": 1, "per_cpu": {"ids": [], "max_percent": 10}},
+        {"max_busy_cpus": 1, "per_cpu": {"ids": [1], "max_percent": 101}},
+        {"max_busy_cpus": 1, "per_cpu": {"ids": [-1], "max_percent": 10}},
+    ]:
+        assert not valid(dict(reply, quiet_host=bad))
+    wait = dict(reply, quiet_host={"max_busy_cpus": 1})
+    assert not valid(dict(wait, status="repeat"))
+    assert not valid(dict(wait, status="ready", links=dict(task="work:example", delivery=PR)))
+    question = dict(wait, links=dict(task="work:example", question=ISSUE + "#issuecomment-1"))
+    assert protocol.preview(cfg, dict(spec, reply=encode(question)))["field"] == "/quiet_host"
