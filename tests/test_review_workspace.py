@@ -1,5 +1,7 @@
 """Approval requires a clean card across every Worker, including after a retry."""
 
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +23,7 @@ from .test_steps import defaults, rename_choice
     "case",
     [
         "clean",
+        "measurements",
         "staged",
         "unstaged",
         "untracked",
@@ -65,9 +68,14 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
 
     def turn(store, run, checkout, *args):
         status = "ready" if run["worker"] == "Developer" else "accept"
+        if case == "measurements" and status == "accept":
+            selection = workspace.directory(store, run) / workspace.evidence_name(run)
+            selection.mkdir()
+            for item in (folder / ".tmp").iterdir():
+                item.rename(selection / item.name)
         if case == "offline" and status == "accept":
             (tmp_path / "two").rename(tmp_path / "unavailable")
-        return encode(dict(request=run["request"], status=status)), {}
+        return encode(dict(request=run["request"], status=status))
 
     def invoke():
         run = lab.engine.reserve_next(lab.project)
@@ -135,6 +143,15 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
         (folder.parent / "notes").touch()
     elif case == "tmp":
         (folder / ".tmp" / "output").touch()
+    elif case == "measurements":
+        samples = {
+            "timings.csv": b"42,0.301\n" * 1404,
+            "allocations.csv": b"256\n" * 78,
+            "notes": b"earlier benchmark",
+            "raw": bytes(range(256)),
+        }
+        for name, data in samples.items():
+            (folder / ".tmp" / name).write_bytes(data)
     elif case == "link":
         (folder / "link").symlink_to(tmp_path, target_is_directory=True)
     elif case == "metadata":
@@ -155,6 +172,27 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
     review = invoke()
     assert state() == before
     row = lab.board()[card]
+    if case == "measurements":
+        assert row["phase"] == "approval"
+        assert not list((folder / ".tmp").iterdir())
+        lab.operator("card.accept", card=card)
+        lab.operator("card.close", card=card)
+        workspace.clean(lab.store)
+        assert not folder.parent.exists()
+        with lab.store.transaction() as tx:
+            for _ in range(500):
+                tx.event("card.edit", lab.project, card=card)
+        detail = lab.service.read("detail", {"card": card})
+        assert not any(e["kind"] == "workspace.evidence" for e in detail["events"])
+        [receipt] = detail["saved_evidence"]
+        assert receipt["run"] == review["id"]
+        info = receipt["details"]
+        assert info["files"] == 4 and info["size"] == sum(map(len, samples.values()))
+        assert str(volume) not in str(info) and "timings.csv" not in str(info)
+        saved = volume / info["folder"]
+        assert saved.parent == volume / "cards" and saved.stat().st_mode & 0o777 == 0o700
+        assert {f.name: f.read_bytes() for f in saved.iterdir()} == samples
+        return
     if case in {"clean", "published-ancestor"}:
         assert row["phase"] == "approval"
         return
@@ -180,6 +218,8 @@ def test_renamed_review_retries_without_another_publication(tmp_path):
     lab.forge.publish(dev)
     lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
     review = lab.active("Reviewer")
+    assert "Private review evidence for passed" in lab.trace[-1]["prompt"]
+    assert workspace.evidence_name(review) in lab.trace[-1]["prompt"]
     lab.forge.report(review)
     scratch = workspace.directory(lab.store, dev)
     scratch.mkdir(parents=True)
@@ -205,10 +245,15 @@ def test_umbrella_checks_scratch_before_saving_findings(tmp_path):
     root = workspace.directory(lab.store, review).parent
     root.mkdir(parents=True)
     (root / "artifact").touch()
+    selected = workspace.directory(lab.store, review) / workspace.evidence_name(review)
+    selected.mkdir(parents=True)
+    (selected / "timings").write_text("earlier results")
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
     assert lab.active("Reviewer")["purpose"] == "resend"
     with lab.store.transaction(read=True) as tx:
         assert not tx.option("review-" + card)
+    [receipt] = lab.service.read("detail", {"card": card})["saved_evidence"]
+    assert (root.parents[1] / receipt["details"]["folder"] / "timings").read_text() == "earlier results"
     (root / "artifact").unlink()
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
     assert lab.board()[card]["phase"] == "approval"
@@ -220,9 +265,14 @@ def test_unverified_completion_cannot_advance(tmp_path):
     lab.engine.tick()
     lab.act("Developer")
     run = lab.active("Reviewer")
+    selected = workspace.directory(lab.store, run) / workspace.evidence_name(run)
+    selected.mkdir(parents=True)
+    (selected / "notes").touch()
     raw = encode(dict(request=run["request"], status="accept"))
     complete(lab.store, run["request"], raw)
     lab.engine.collect(run["request"])
+    assert (selected / "notes").exists()
+    assert not lab.service.read("detail", {"card": card})["saved_evidence"]
     assert "Missing the publication receipt" in lab.board()[card]["reason"]
     assert lab.board()[card]["purpose"] == "resend"
 
@@ -256,6 +306,10 @@ def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, auto
     folder.mkdir()
     artifact = folder / "output"
     if automatic:
+        # Later approval checks must never consume a selection for an old review.
+        stale = workspace.directory(lab.store, reviewer) / workspace.evidence_name(reviewer)
+        stale.mkdir(parents=True)
+        artifact = stale / "output"
         lab.reply(tester["request"])
         lab.engine.reconcile()
         assert lab.board()[card]["node"] == "check"
@@ -271,6 +325,7 @@ def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, auto
     assert retry["purpose"] == "resend" and retry["session"] == reviewer["session"]
     assert "outside the card checkouts" in retry["context"]["previous_error"]
     assert artifact.read_text() == "keep"
+    assert not lab.service.read("detail", {"card": card})["saved_evidence"]
     artifact.unlink()
     lab.act("Reviewer", "accept")
     lab.act("Tester")
@@ -322,3 +377,111 @@ def test_restart_during_scratch_check_waits_for_collection(tmp_path, monkeypatch
     with lab.store.transaction(read=True) as tx:
         assert tx.run(run["id"])["result"] == "accept"
         assert len(tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", run["id"])) == 1
+
+
+def evidence_review(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    review = lab.active("Reviewer")
+    selection = workspace.directory(lab.store, review) / workspace.evidence_name(review)
+    selection.mkdir(parents=True)
+    (selection / "measurements").write_text("keep")
+    return lab, card, review, selection
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "symlink",
+        "folder-link",
+        "hardlink",
+        "fifo",
+        "directory",
+        "git",
+        "conflict",
+        "other-worker",
+        "old-request",
+    ],
+)
+def test_unsafe_or_unselected_evidence_stays_in_place(tmp_path, case):
+    lab, card, review, selection = evidence_review(tmp_path)
+    other = tmp_path / "outside"
+    other.write_text("untouched")
+    entry = selection / "extra"
+    if case == "symlink":
+        entry.symlink_to(other)
+    elif case == "folder-link":
+        original = selection
+        selection = selection.rename(tmp_path / "outside-folder")
+        original.symlink_to(selection)
+    elif case == "hardlink":
+        entry.hardlink_to(other)
+    elif case == "fifo":
+        os.mkfifo(entry)
+    elif case == "directory":
+        entry.mkdir()
+    elif case == "git":
+        (selection / ".git").touch()
+    elif case == "conflict":
+        destination = selection.parents[2] / (card + ".evidence-" + review["request"])
+        destination.mkdir()
+        other = other.rename(destination / "existing")
+    elif case == "other-worker":
+        worker = selection.parents[1] / "Developer"
+        worker.mkdir()
+        selection = selection.rename(worker / selection.name)
+    elif case == "old-request":
+        selection = selection.rename(selection.with_name(".review-evidence-previous"))
+    lab.act("Reviewer", "accept")
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    assert not lab.service.read("detail", {"card": card})["saved_evidence"]
+    assert (selection / "measurements").read_text() == "keep"
+    assert other.read_text() == "untouched"
+    assert str(tmp_path) not in lab.board()[card]["reason"]
+
+
+def test_recover_evidence_receipt_after_interrupted_collection(tmp_path, monkeypatch):
+    lab, card, review, selection = evidence_review(tmp_path)
+    lab.reply(review["request"], "accept")
+    rename = Path.rename
+
+    def interrupt(path, target):
+        rename(path, target)
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            lab.engine.collect(review["request"])
+    assert not selection.exists()
+    lab.boot()
+    assert lab.engine.collect(review["request"])
+    assert not lab.engine.collect(review["request"])
+    assert lab.board()[card]["phase"] == "approval"
+    [receipt] = lab.service.read("detail", {"card": card})["saved_evidence"]
+    assert (tmp_path / "work" / receipt["details"]["folder"] / "measurements").read_text() == "keep"
+
+
+def test_failed_evidence_move_can_be_retried_without_loss(tmp_path, monkeypatch):
+    lab, card, review, selection = evidence_review(tmp_path)
+
+    def refuse(path, target):
+        raise PermissionError(str(path))
+
+    lab.reply(review["request"], "accept")
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", refuse)
+        assert lab.engine.collect(review["request"])
+    assert not lab.service.read("detail", {"card": card})["saved_evidence"]
+    assert (selection / "measurements").read_text() == "keep"
+    lab.engine.tick()
+    retry = lab.active("Reviewer")
+    reason = retry["context"]["previous_error"]
+    assert "Could not save review evidence" in reason and str(tmp_path) not in reason
+    selection.rename(selection.with_name(workspace.evidence_name(retry)))
+    lab.act("Reviewer", "accept")
+    assert lab.board()[card]["phase"] == "approval"
+    [receipt] = lab.service.read("detail", {"card": card})["saved_evidence"]
+    assert receipt["run"] == retry["id"]

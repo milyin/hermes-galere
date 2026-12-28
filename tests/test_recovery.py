@@ -18,15 +18,17 @@ from galere.github import InvalidAgreement, Unavailable
 from galere.manager import Manager
 from galere.projects import Projects
 from galere.runtime import engine
-from galere.scheduler import slots
+from galere.scheduler import complete, slots
 from galere.service import Service
 from galere.store import Error, Store, encode
 
-from .copilot_provider import install
+from .copilot_provider import install, share_package
 from .fake import HEAD, ISSUE, PR, Lab, project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
-from .test_manager import intake
+from .test_conflict_approval import return_conflict
+from .test_manager import agreement, deliver, intake
+from .test_steps import defaults
 
 
 def until(probe, *, seconds=25):
@@ -68,7 +70,10 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
     )
     launcher.chmod(0o700)
     env = dict(
-        PATH=str(folder) + ":" + os.environ["PATH"], HOME=str(tmp_path), CODEX_HOME=str(tmp_path / "codex")
+        PATH=str(folder) + ":" + os.environ["PATH"],
+        HOME=str(tmp_path),
+        CODEX_HOME=str(tmp_path / "codex"),
+        TMPDIR=str(tmp_path),
     )
     if os.environ.get("GALERE_TEST_SYSTEMD") == "1":
         env.update({k: os.environ[k] for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")})
@@ -89,6 +94,7 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
     with endpoint(respond) as (port, calls):
         codex_home(tmp_path / "codex", port)
         if harness == "copilot":
+            share_package(tmp_path)
             install(folder, port)
         subprocess.run([str(launcher), "dispatch"], env=env, cwd=tmp_path, check=True, timeout=15)
         try:
@@ -263,6 +269,7 @@ def rejected_rework(lab, monkeypatch, *, unavailable=False):
         saved = tx.run(run["id"])
         assert saved["state"] == "failed" and saved["result"] is None
         assert saved["metrics"]["provider_rejection"] == "misalignmentPolicyViolation"
+        assert (saved["metrics"]["input"], saved["metrics"]["output"]) == (40, 8)
         assert saved["metrics"]["tokens"] == 48 and saved["metrics"]["token_status"] == "complete"
         (stall,) = tx.all("SELECT * FROM events WHERE kind='pipeline.stalled' AND card=?", card)
         assert stall["run"] == run["id"] and stall["at"] == saved["finish"] == 1010
@@ -296,7 +303,7 @@ def test_recover_pushed_head_through_new_handoff_review_and_approval(tmp_path, m
         lab.operator("card.retry", card=card)
         for scope in ({}, {"project": lab.project}):
             stats = lab.service.read("stats", scope)
-            assert sum(r["tokens"] for r in stats["usage"]) == 48
+            assert sum(r["tokens"] or 0 for r in stats["usage"]) == 48
         with lab.store.transaction(read=True) as tx:
             events = tx.all(
                 "SELECT kind,at FROM events WHERE card=? AND kind IN ('pipeline.stalled','card.retry') ORDER BY seq",
@@ -368,7 +375,7 @@ def test_deferred_recovery_cannot_attest_to_a_later_push(tmp_path, monkeypatch, 
         runtime.runs.identify(store, run, "test")
         pull["body"] += "\nTested " + PUSH
         reply = dict(request=run["request"], status="ready", links=LINKS, delivery_heads={PR: PUSH})
-        return encode(reply), {}
+        return encode(reply)
 
     def launch(run):
         runtime.supervise(lab.store, run["id"], apps=apps, prepare=lambda *_: None)
@@ -458,3 +465,45 @@ def test_compare_only_current_links_with_verified_delivery_heads(tmp_path):
     assert manager.changed_heads(dict(run, generation=2), lambda: None) == {}
     lab.forge.pulls[PR]["state"] = "closed"
     assert manager.changed_heads(run, lambda: None) == {}
+
+
+@pytest.mark.parametrize("with_review", [True, False])
+def test_rejected_conflict_rework_requires_fresh_review_and_consent(tmp_path, with_review):
+    cfg = defaults()
+    if not with_review:
+        states = cfg["pipelines"]["develop"]["states"]
+        del states["review"]
+        states["develop"]["on"]["ready"] = {"to": "decision"}
+    lab = Lab(tmp_path, **cfg)
+    if with_review:
+        card = deliver(lab)
+    else:
+        card = intake(lab)
+        lab.forge.publish(lab.active("Developer"))
+        lab.act("Developer", links=LINKS)
+    agreement(lab, card)
+    return_conflict(lab)
+    request = lab.active("Developer")["request"]
+    lab.pending.pop(request)
+    complete(lab.store, request, error="Rejected", metrics=dict(provider_rejection="policy"))
+    lab.engine.tick()
+    lab.operator("card.retry", card=card)
+    lab.engine.tick()
+    pull = lab.forge.pulls[PR]
+    pull["head"]["sha"] = PUSH
+    pull["body"] += "\nTested " + PUSH
+    lab.act("Developer", links=LINKS, delivery_heads={PR: PUSH})
+    if not with_review:
+        lab.forge.approve(head=PUSH)
+        with pytest.raises(InvalidAgreement, match="independent review"):
+            lab.tool("confirm", card=card)
+        return
+    review = lab.active("Reviewer")
+    assert "conflict" not in review["context"]
+    lab.forge.report(review, head=PUSH)
+    lab.act("Reviewer", "accept")
+    assert lab.board()[card]["phase"] == "approval"
+    with pytest.raises(InvalidAgreement):
+        lab.tool("confirm", card=card)
+    lab.forge.approve(head=PUSH)
+    assert lab.tool("confirm", card=card)["pulls"][PR]["head"] == PUSH

@@ -18,6 +18,10 @@ class Rework(Error):
     """The approved change needs a new revision."""
 
 
+class MergeConflict(Rework):
+    """Git needs a manual resolution before the candidate can be tested."""
+
+
 class MissingGenerators(Error):
     """Keep the exact destination attributes for resumption after a settings change."""
 
@@ -40,7 +44,7 @@ def _files(names):
 class Candidate:
     """Only Git transport gets the temporary installation login."""
 
-    def __init__(self, path, env, policy, check, log):
+    def __init__(self, path, env, policy=None, check=lambda: None, log=None):
         self.path = Path(path)
         self.env = env
         self.policy = policy or {}
@@ -61,7 +65,8 @@ class Candidate:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise Error("Could not run Git during integration.") from exc
         if proc.returncode and proc.returncode not in allow:
-            self.log.write("error", proc.stderr.decode(errors="replace")[-2000:])
+            if self.log:
+                self.log.write("error", proc.stderr.decode(errors="replace")[-2000:])
             raise Error("Git " + args[0] + " failed. Check the queue log and repository access.")
         return proc.stdout
 
@@ -113,7 +118,8 @@ class Candidate:
             GIT_CONFIG_GLOBAL=os.devnull,
             GIT_CEILING_DIRECTORIES=str(folder.parent),
         )
-        self.log.write("progress", label + " · " + command[0])
+        if self.log:
+            self.log.write("progress", label + " · " + command[0])
         with tempfile.TemporaryFile(dir=folder.parent) as output:
             try:
                 proc = subprocess.Popen(
@@ -139,7 +145,8 @@ class Candidate:
                 proc.wait()
             output.seek(max(0, output.tell() - 12000))
             tail = output.read().decode(errors="replace").strip()
-            self.log.write("progress", tail)
+            if self.log:
+                self.log.write("progress", tail)
             if proc.returncode in (126, 127) or proc.returncode < 0:
                 raise Error(f"{label} could not finish. Check the environment and queue log.")
             if proc.returncode:
@@ -148,11 +155,8 @@ class Candidate:
     def _changed(self, folder):
         return _paths(self.git("diff", "--name-only", "-z", extra={"GIT_WORK_TREE": str(folder)}))
 
-    def _generate(self, folder, conflicts, index):
-        attrs = self._attributes(conflicts, index)
-        sources = [name for name in conflicts if name not in attrs]
-        if sources:
-            raise Rework("Source conflicts in " + ", ".join(sources)[:1200])
+    def _generate(self, folder, index, attrs):
+        conflicts = list(attrs)
         groups = sorted(set(attrs.values()))
         commands = self.policy.get("generators", {})
         if any(group in {"set", "unset", "unspecified"} or not NAME.fullmatch(group) for group in groups):
@@ -192,8 +196,8 @@ class Candidate:
             )
         return groups
 
-    def prepare(self, base, head, number, progress):
-        """Return a two-parent commit. No remote writes occur during preparation."""
+    def inspect(self, base, head):
+        """Stage a trial merge and classify conflicts without running project commands."""
         self.git("checkout", "--quiet", "--detach", base)
         if self.ancestor(head, base):
             raise Error("The approved head is already reachable. Reconcile the PR before retrying.")
@@ -206,12 +210,24 @@ class Candidate:
         if self.rev("MERGE_HEAD") != head:
             raise Error("Git did not prepare the approved revision.")
         conflicts = _paths(self.git("diff", "--name-only", "--diff-filter=U", "-z"))
+        attrs = {}
         if conflicts:
-            # Temporary placeholders are removed from the exported tree.
             # Refuse delete/modify, rename and non-regular conflicts.
             stages = self.git("ls-files", "-u", "-z").split(b"\0")[:-1]
             if len(stages) != 3 * len(conflicts) or any(not s.startswith(b"100644 ") for s in stages):
-                raise Rework("Resolve structural conflicts in " + ", ".join(conflicts)[:1200])
+                raise MergeConflict("Resolve structural conflicts in " + ", ".join(conflicts)[:1200])
+            attrs = self._attributes(conflicts, index)
+            sources = [name for name in conflicts if name not in attrs]
+            if sources:
+                raise MergeConflict("Source conflicts in " + ", ".join(sources)[:1200])
+        return index, attrs
+
+    def prepare(self, base, head, number, progress):
+        """Return a two-parent commit. No remote writes occur during preparation."""
+        index, attrs = self.inspect(base, head)
+        conflicts = list(attrs)
+        if conflicts:
+            # Temporary placeholders are removed from the exported tree.
             self.git("checkout", "--ours", "--", *conflicts)
             self.git("add", "--pathspec-from-file=-", "--pathspec-file-nul", data=_files(conflicts))
         groups = []
@@ -223,7 +239,7 @@ class Candidate:
                 self.git("checkout-index", "--all", "--prefix=" + str(folder) + "/")
                 if conflicts:
                     progress("Regenerating " + str(len(conflicts)) + " conflicted outputs")
-                    groups = self._generate(folder, conflicts, index)
+                    groups = self._generate(folder, index, attrs)
                 for i, command in enumerate(checks, 1):
                     label = f"Check {i} of {len(checks)}"
                     progress(label)

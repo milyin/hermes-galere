@@ -71,6 +71,9 @@ export function cardDisk(readings, id) {
   if (!readings) return 'Measuring…'
   const bytes = readings[id]
   if (bytes == null) return 'Unavailable'
+  return formatBytes(bytes)
+}
+export function formatBytes(bytes) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
   let unit = 0
   while (unit < units.length - 1 && bytes >= 1024 ** (unit + 1)) unit++
@@ -84,6 +87,7 @@ const tags = {
   reserved: ['Reserved', 'blue'],
   controlled: ['Operator control', 'amber'],
   blocked: ['Blocked', 'amber'],
+  quiet_host: ['Waiting for quiet host', 'amber'],
   stalled: ['Stalled', 'red'],
   invalid: ['Invalid pipeline', 'red'],
   parked: ['Parked', 'dim'],
@@ -92,6 +96,14 @@ const tags = {
   skipped: ['Skipped', 'amber'],
 }
 export const tagLabel = (key) => tags[key]?.[0] || title(key)
+// A saved reply can be reserved or claimed again without another Worker turn.
+// Keep the supervisor state intact for polling and show the original work interval.
+export function runState(run) {
+  return !run.handled && run.metrics?.worker_finished != null ? 'verifying' : run.state
+}
+export function runDuration(run, now) {
+  return age((run.metrics?.worker_finished ?? run.finish ?? now) - run.start)
+}
 export const names = {
   GitHubManager: 'indigo',
   Architect: 'teal',

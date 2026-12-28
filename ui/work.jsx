@@ -20,6 +20,8 @@ import {
   ListDialog,
   LogLink,
   RunLink,
+  runDuration,
+  runState,
   Pairs,
   Panel,
   Sheet,
@@ -29,6 +31,7 @@ import {
   cardDisk,
   copy,
   format,
+  formatBytes,
   id,
   label,
   paint,
@@ -46,6 +49,7 @@ import {
   allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, prerequisiteOptions,
   priorityOrder, shortcuts,
 } from './card-board.mjs'
+import { tokenReport, tokenText } from './token-usage.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
 import { Topics } from './forum'
@@ -93,6 +97,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
+  'workspace.evidence': 'Review evidence saved on disk',
   'workspace.saved': 'Card scratch directory saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
@@ -167,7 +172,7 @@ function EventList({ events, cards = null, all = false }) {
                 {x.kind === 'pipeline.transition' &&
                   ' → ' + (x.details.target || x.details.destination + ' / ' + x.details.state)}
                 {x.details.revision ? ' · ' + id(x.details.revision) : ''}
-                {x.kind === 'workspace.saved'
+                {x.kind === 'workspace.saved' || x.kind === 'workspace.evidence'
                   ? row && ' · See card details for the recovery location.'
                   : x.details.message && ' · ' + x.details.message}
                 {x.kind === 'plan.updated' && x.details.url && (
@@ -378,7 +383,7 @@ function Runs({ runs, row }) {
             cardLabel(card) || r.job || r.card_name
           )}
           <p>
-            {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
+            {format(r.start)} · {runDuration(r, state.now)} ·{' '}
             {r.awaiting_collection ? 'Reply received · awaiting scheduler' : status}
           </p>
         </div>
@@ -979,7 +984,7 @@ function FactFilters({ filters, change, cards, scoped }) {
             ['controlled', 'Operator control'], ['parked', 'Parked'],
           ] },
           { key: 'stop', label: 'Step interruption', options: [
-            ['', 'All steps'], ['-', 'None'], ...choices('stop', ['blocked', 'invalid', 'stalled'], tagLabel),
+            ['', 'All steps'], ['-', 'None'], ...choices('stop', ['blocked', 'quiet_host', 'invalid', 'stalled'], tagLabel),
           ] },
           { key: 'unmet', label: 'Unmet prerequisites', options: [
             ['', 'All cards'], ['some', 'One or more'], ['none', 'None'],
@@ -1693,6 +1698,19 @@ function NextAction({ row, queued, terminal }) {
           <Doc topic="loops">Visit limits</Doc>
         </>
       ) : 'Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.'
+    if (row.quiet_host) {
+      const { limits, reading } = row.quiet_host
+      const selected = limits.per_cpu
+      return (
+        <>
+          The Worker slot is free. Galère checks CPU use for two seconds before resuming {step}.
+          {' '}Host limit · {limits.max_busy_cpus} busy {limits.max_busy_cpus === 1 ? 'CPU' : 'CPUs'}.
+          {selected && <> Logical CPUs {selected.ids.join(', ')} · at most {selected.max_percent}% each.</>}
+          {reading && <> Last sample · {reading}.</>}
+          {' '}Retry step skips this wait. The benchmark still has to verify its own conditions.
+        </>
+      )
+    }
     if (row.stop === 'blocked')
       return 'Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with ' + step + '.'
     if (wait === 'proposal')
@@ -1874,6 +1892,7 @@ export function CardSheet({ card, target }) {
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
   const saved = data.saved_workspaces || []
+  const evidence = data.saved_evidence || []
   const send = (action, extra = {}, done) =>
     act('card.' + action, { project: row.project, card, ...extra }, done)
   const confirm = (name, note, action) =>
@@ -1962,6 +1981,23 @@ export function CardSheet({ card, target }) {
         {projectName(state, row.project)} · Card disk now · {cardDisk(disk, card)}
         {data.cleanup_pending && ' · Cleanup pending. Galère retries after work stops on the next scheduler check.'}
       </p>
+      {evidence.length > 0 && (
+        <details>
+          <summary>Saved review evidence ({evidence.length})</summary>
+          {evidence.map(({ seq, at, details }) => (
+            <p key={seq}>
+              {format(at, true)} · {details.worker} · {details.files} {details.files === 1 ? 'file' : 'files'} ·{' '}
+              {formatBytes(details.size)}
+              <br />
+              <code>{details.folder}</code>
+            </p>
+          ))}
+          <p>
+            Find each folder under the project scratch directory used for that review. These files stay
+            on disk after card cleanup. Remove them when you no longer need them.
+          </p>
+        </details>
+      )}
       {saved.length > 0 && (
         <details>
           <summary>Card scratch directories saved on restart ({saved.length})</summary>
@@ -2269,11 +2305,11 @@ export function Session({ run, card, info }) {
       {meta && (
         <>
           <div className="gl-row">
-            <Tag value={meta.state} />
+            <Tag value={runState(meta)} />
             {!!meta.awaiting_collection && <span>Reply received · awaiting scheduler</span>}
             {meta.result && <b>{meta.result}</b>}
             {format(meta.start, true)}
-            <small>{age((meta.finish || state.now) - meta.start)}</small>
+            <small>{runDuration(meta, state.now)}</small>
           </div>
           {cfg && (
             <Pairs
@@ -2306,7 +2342,7 @@ export function Session({ run, card, info }) {
                 ['Revision', cfg.version],
                 ['Identity', Object.values(cfg.identity || {}).join(', ') || 'Hermes profile'],
                 ['Session', session?.thread || meta.session],
-                ['Tokens', meta.metrics?.tokens],
+                ['Tokens', tokenText(tokenReport(meta))],
                 ['Card disk now', card ? cardDisk(disk, card) : null],
               ].filter(([, v]) => v != null)}
             />

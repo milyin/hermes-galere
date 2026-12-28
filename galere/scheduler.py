@@ -6,8 +6,11 @@ import math
 import os
 import re
 import shutil
+import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from random import choices
 
 import psutil
@@ -15,6 +18,7 @@ from croniter import croniter
 
 from . import (
     cards,
+    conflicts,
     forum,
     issue_dependencies,
     logs,
@@ -32,7 +36,7 @@ from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, InvalidFields, Project, Worker, selected_app, settings
 from .forum import incident
-from .github import Apps
+from .github import Apps, GitHub, pull_links
 from .store import Error, encode
 
 
@@ -315,6 +319,79 @@ def measure(path):
     return metrics
 
 
+def _cpu_ticks():
+    """Keep the logical CPU labels from the same snapshot as the counters."""
+    result = {}
+    with (Path(psutil.PROCFS_PATH) / "stat").open("rb") as stream:
+        for line in stream:
+            label, *fields = line.split()
+            if not label.startswith(b"cpu"):
+                break
+            if label == b"cpu":
+                continue
+            # guest and guest_nice already contribute to user and nice.
+            user, nice, system, idle, iowait, irq, softirq, steal = map(int, fields[:8])
+            busy = user + nice + system + irq + softirq + steal
+            result[int(label[3:])] = busy, idle + iowait
+    return result
+
+
+def logical_cpu_load():
+    """Return percentages by ID, or None when only host-wide sampling is supported."""
+    if not sys.platform.startswith("linux"):
+        return None
+    before = _cpu_ticks()
+    time.sleep(2)
+    after = _cpu_ticks()
+    if before.keys() != after.keys():
+        return {}
+    load = {}
+    for cpu, (busy, idle) in after.items():
+        busy -= before[cpu][0]
+        idle -= before[cpu][1]
+        if busy < 0 or idle < 0 or busy + idle == 0:
+            return {}
+        load[cpu] = 100 * busy / (busy + idle)
+    return load
+
+
+@dataclass
+class QuietSample:
+    """One on-demand, installation-wide observation per dispatch pass."""
+
+    at: float | None = None
+    busy: float | None = None
+    per_cpu: dict[int, float] | None = None
+    consumed: bool = False
+
+    def measure(self, store):
+        # Never sleep with a database transaction open. A compact list of
+        # percentages is sufficient only for the sum, never for pinned CPUs.
+        self.at = store.now()
+        try:
+            self.per_cpu = logical_cpu_load()
+            values = (
+                psutil.cpu_percent(interval=2, percpu=True) if self.per_cpu is None else self.per_cpu.values()
+            )
+            if values and all(0 <= value <= 100 for value in values):
+                self.busy = math.fsum(values) / 100
+        except (NotImplementedError, OSError, ValueError, TypeError, psutil.Error):
+            pass
+
+    def check(self, limits):
+        if self.busy is None:
+            return False, "CPU readings unavailable"
+        summary = f"{self.busy:g} busy CPUs"
+        allowed = self.busy <= limits["max_busy_cpus"]
+        if selected := limits.get("per_cpu"):
+            if self.per_cpu is None or any(i not in self.per_cpu for i in selected["ids"]):
+                return False, "Selected CPU unavailable"
+            peak = max(self.per_cpu[i] for i in selected["ids"])
+            summary += f", selected CPU peak {peak:g}%"
+            allowed = allowed and peak <= selected["max_percent"]
+        return allowed, summary
+
+
 def refusal(metrics, limits):
     for reading, threshold, reason in (
         ("available_mib", "memory_mib", "memory"),
@@ -399,24 +476,50 @@ def complete(
 
 
 @dataclass
-class _CheckScratch:
-    """A request to check one review outside SQLite, never a durable receipt."""
+class _CheckTransition:
+    """One live check outside SQLite, valid only for this transition."""
 
-    review: dict
+    review: dict | None
     project: dict
     root: str
+    delivery: tuple | None
     error: str = ""
+    conflict: str = ""
+    retained: dict | None = None
 
     @classmethod
-    def request(cls, tx, review):
-        return cls(review, tx.project(review["project"]), workspace.card_root(tx, review["card"]))
+    def request(cls, tx, row, review, destination, checked, links=None):
+        refs = row["links"] if links is None else links
+        delivery = None
+        if row["source"] and flow.step(destination).get("wait") == "delivery" and any(pull_links(refs)):
+            proposed = review and review["metrics"].get("retained")
+            if proposed:
+                conflict = tx.option("conflict-approval-" + row["id"], {})
+                if conflict.get("run") != proposed["conflict_run"]:
+                    proposed = None
+            delivery = (row["id"], row["generation"], row["source"], refs, proposed)
+        if not review and not delivery:
+            return
+        project = tx.project(row["project"])
+        root = workspace.card_root(tx, row["id"])
+        if (
+            checked
+            and (checked.review or {}).get("id") == (review or {}).get("id")
+            and checked.project["revision"] == project["revision"]
+            and checked.root == root
+            and checked.delivery == delivery
+        ):
+            return checked
+        return cls(review, project, root, delivery)
 
-    def matches(self, tx, review):
-        return (
-            self.review["id"] == review["id"]
-            and self.project["revision"] == tx.project(review["project"])["revision"]
-            and self.root == workspace.card_root(tx, review["card"])
-        )
+
+def _restore_quiet_wait(tx, row, run, error=""):
+    """Return an interrupted workload to admission before its run context expires."""
+    if limits := run["context"].get("quiet_host"):
+        wait = dict(limits=limits, after=tx.at, previous_error=error)
+        tx.set_option("quiet-host-" + row["id"], wait)
+        cards.change(tx, row, phase="quiet_host", reason=run["context"]["reason"])
+        tx.event("host.wait", row["project"], card=row["id"], run=run["id"], limits=limits, after=tx.at)
 
 
 def _stall(tx, row, run, *, cause, initiator, **fields):
@@ -445,6 +548,8 @@ def _rejected(tx, row, run, reply):
     card = row["id"]
     reason = reply["error"] + " Check the provider decision. Leave the card stalled if it still applies."
     if row["source"] and library.has(run["config"], "delivery"):
+        # A missing handoff ends any offer to keep the pre-conflict approval.
+        cards.forget_conflict(tx, row)
         changed = reply["metrics"].get("changed_heads")
         reason += (
             f" For permitted work, use Retry step or restart at {run['config']['step']} for a new Developer handoff."
@@ -481,6 +586,7 @@ def _retry(tx, row, run, reason):
         incident(tx, run, "Repeated missing or invalid replies")
     else:
         cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
+        _restore_quiet_wait(tx, row, run, reason)
         tx.event("result.retry", run["project"], card=row["id"], run=run["id"], attempt=failures)
 
 
@@ -509,27 +615,65 @@ def _review_for(tx, row, destination):
     )
 
 
-def checked_transition(store, apps, apply):
+def checked_transition(store, apps, apply, *, github=None):
     """Run Git outside SQLite, then revalidate the transition in a fresh transaction."""
     checked = None
     while True:
         result = apply(checked)
-        if not isinstance(result, _CheckScratch):
+        if not isinstance(result, _CheckTransition):
             return result
         checked = result
-        try:
-            workspace.verify_review(store, checked.review, checked.project["config"], apps)
-        except Error as exc:
-            checked.error = str(exc)
+        cfg = checked.project["config"]
+        if checked.review:
+            try:
+                workspace.verify_review(store, checked.review, cfg, apps)
+            except Error as exc:
+                checked.error = str(exc)
+                continue
+        if checked.delivery:
+            from .manager import Manager
+
+            card, generation, source, links, proposed = checked.delivery
+            try:
+                gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
+                manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
+                checked.conflict = conflicts.find(manager, card, source, links)
+                if proposed and not checked.conflict:
+                    row = manager.card(card)
+                    if row["generation"] == generation and row["source"] == source:
+                        manager.preflight(dict(row, links=links, acceptance=proposed), review=checked.review)
+                        checked.retained = proposed
+            except Error:
+                # An inaccessible PR cannot establish a conflict. The Manager
+                # still has to verify the complete delivery before confirmation.
+                continue
+
+
+def _retain_approval(tx, row, proof):
+    """Follow the decision's configured route without recording a new human decision."""
+    cards.change(tx, row, acceptance=proof)
+    tx.event(
+        "approval.retained",
+        row["project"],
+        card=row["id"],
+        run=proof["conflict_review"],
+        pulls=proof["pulls"],
+    )
+    cards.advance(tx, row, "approve")
 
 
 def before_approval(tx, store, row, destination, checked, reason=""):
     """Allow an automatic transition, request a live check, or reroute for correction."""
     review = _review_for(tx, row, destination)
-    if not review:
+    request = _CheckTransition.request(tx, row, review, destination, checked)
+    if not request:
         return True
-    if not checked or not checked.matches(tx, review):
-        return _CheckScratch.request(tx, review)
+    if request is not checked:
+        return request
+    if checked.conflict:
+        cards.enter(tx, row, destination)
+        cards.return_delivery(tx, row, checked.conflict)
+        return False
     if not checked.error:
         return True
     reason = f"{reason}\n{checked.error}" if reason else checked.error
@@ -541,12 +685,13 @@ def before_approval(tx, store, row, destination, checked, reason=""):
 
 
 class Scheduler:
-    def __init__(self, store, transport, *, probe=None, memory=None, apps=None):
+    def __init__(self, store, transport, *, probe=None, memory=None, apps=None, github=None):
         self.store = store
         self.transport = transport
         self.probe = probe or (lambda: measure(store.root))
         self.memory = memory
         self.apps = apps or Apps()
+        self.github = github
 
     def sample(self, *, quotas=None):
         value = self.probe()
@@ -675,6 +820,8 @@ class Scheduler:
                 baseline = tx.option("restart-publications-" + card["id"], {})
                 if "recovery" in baseline or "recovered_heads" in baseline:
                     context["recovery"] = baseline.get("recovery", {})
+            if card.get("quiet_host"):
+                context["quiet_host"] = card["quiet_host"]["limits"]
             if (
                 library.has(state, "review")
                 and card["source"]
@@ -684,6 +831,8 @@ class Scheduler:
                 prior = tx.option("restart-review-" + card["id"])
                 if prior:
                     context["restart_review"] = prior["links"]
+                elif conflict := cards.conflict_review(tx, card):
+                    context["conflict"] = conflict
             if library.has(state, "assessment"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))
             if library.has(state, "findings"):
@@ -703,7 +852,7 @@ class Scheduler:
         if card:
             context["source"] = card["source"]
             if card["purpose"] == "resend" and card["reason"]:
-                context["previous_error"] = card["reason"]
+                context["previous_error"] = card.get("quiet_host", {}).get("previous_error", card["reason"])
             context["evidence"] = card["acceptance"]
             context["dependencies"] = [
                 d["links"]
@@ -801,7 +950,7 @@ class Scheduler:
         if not repeat:
             return False
         reason, source_run = repeat
-        if cards.tracking(card) and card["reason"]:
+        if (cards.tracking(card) or card.get("quiet_host")) and card["reason"]:
             reason += " " + card["reason"]
         cards.change(tx, card, phase="stalled", reason=reason)
         tx.notice(
@@ -814,15 +963,35 @@ class Scheduler:
         incident(tx, {"project": project, "id": source_run, "card": card["id"]}, reason)
         return True
 
-    def reserve_next(self, project):
-        return checked_transition(self.store, self.apps, lambda checked: self._reserve_next(project, checked))
+    def reserve_next(self, project, *, sample=None):
+        sample = sample or QuietSample()
 
-    def _reserve_next(self, project, checked):
+        def reserve(checked):
+            result = self._reserve_next(project, checked, sample)
+            if result is sample:
+                sample.measure(self.store)
+                # Re-read holds, priorities, prerequisites, capacity and slots.
+                return self._reserve_next(project, checked, sample)
+            return result
+
+        return checked_transition(self.store, self.apps, reserve, github=self.github)
+
+    def _reserve_next(self, project, checked, sample):
         def before_advance(tx, row, result):
             if not row["snapshot"]:
                 return True
             dest = flow.destination(row["snapshot"], result)
-            return before_approval(tx, self.store, row, dest, checked)
+            decision = before_approval(tx, self.store, row, dest, checked)
+            if (
+                decision is True
+                and checked
+                and checked.retained
+                and flow.step(dest).get("wait") == "delivery"
+            ):
+                cards.advance(tx, row, result)
+                _retain_approval(tx, row, checked.retained)
+                return False
+            return decision
 
         metrics = self.probe()
         capacity = {root: free for _, root, _, free in workspace_readings(self.store, project)}
@@ -849,7 +1018,12 @@ class Scheduler:
             if slot_refusal(tx, proj, limits):
                 return None
             rows = cards.board(tx, project)
-            candidates = [(r, None, None) for r in rows.values() if r["eligible"]]
+            candidates = [
+                (r, None, None)
+                for r in rows.values()
+                if r["eligible"]
+                or (r.get("quiet_host") and cards.available(r) and tx.at >= r["quiet_host"]["after"])
+            ]
             candidates.sort(key=lambda i: (-i[0]["effective"], i[0]["position"], i[0]["created"], i[0]["id"]))
             for msg in tx.all(
                 """SELECT m.*,s.worker,s.harness FROM messages m JOIN sessions s ON m.session=s.id
@@ -912,6 +1086,31 @@ class Scheduler:
                     continue
                 if reason:
                     return None
+                if not message and (wait := card.get("quiet_host")):
+                    # Two resumed benchmarks would immediately compete, even
+                    # across projects. An evidence check uses no Worker slot.
+                    if tx.one("""
+                        SELECT 1 FROM runs WHERE handled=0 AND json_type(context,'$.quiet_host') IS NOT NULL
+                        AND json_type(context,'$.pending_check') IS NULL LIMIT 1
+                    """):
+                        continue
+                    # A failed launch releases its slot synchronously. Its sample
+                    # cannot authorize a resend or a second benchmark in this pass.
+                    if sample.consumed:
+                        continue
+                    if sample.at is None:
+                        return sample
+                    # Discard stale observations after slow launches or lock contention.
+                    if not wait["after"] <= sample.at <= tx.at <= sample.at + 10:
+                        continue
+                    allowed, reading = sample.check(wait["limits"])
+                    if not allowed:
+                        if wait.get("reading") != reading:
+                            tx.set_option("quiet-host-" + card["id"], dict(wait, reading=reading))
+                        continue
+                    sample.consumed = True
+                    cards.change(tx, card, phase=flow.phase(snap))
+                    tx.event("host.resumed", project, card=card["id"], reading=reading)
                 if not card["snapshot"]:
                     cards.bind(tx, card, proj)
                     if root:
@@ -1154,7 +1353,9 @@ class Scheduler:
             self.collect(run["request"])
 
     def collect(self, request):
-        return checked_transition(self.store, self.apps, lambda checked: self._collect(request, checked))
+        return checked_transition(
+            self.store, self.apps, lambda checked: self._collect(request, checked), github=self.github
+        )
 
     def _collect(self, request, checked):
         memory = None
@@ -1169,6 +1370,8 @@ class Scheduler:
             outcome, state = None, "finished"
             if run["cancel"] or (card and (not row or row["generation"] != run["generation"])):
                 reason, state = run["cancel"] or "superseded", "cancelled"
+                if reason in {"park", "take"} and row and row["generation"] == run["generation"]:
+                    _restore_quiet_wait(tx, row, run)
                 if reason == "terminate" and "forum" in run["context"]:
                     forum.finish_turn(tx, run, reason)
                 if reason == "terminate" and row and row["generation"] == run["generation"]:
@@ -1204,6 +1407,7 @@ class Scheduler:
                 _rejected(tx, row, run, reply)
             elif row and row["hold"]:
                 outcome = "held"
+                _restore_quiet_wait(tx, row, run)
                 if row["hold"] == "controlled":
                     cards.change(tx, row, purpose="resend")
             elif run["kind"] == "merge":
@@ -1223,7 +1427,7 @@ class Scheduler:
                 else:
                     dest = flow.destination(row["snapshot"], result)
                     decision = before_approval(tx, self.store, row, dest, checked, detail)
-                    if isinstance(decision, _CheckScratch):
+                    if isinstance(decision, _CheckTransition):
                         return decision
                     if decision:
                         cards.advance(tx, row, result, reason=detail, run=key)
@@ -1231,12 +1435,13 @@ class Scheduler:
                     if result == "stale":
                         tx.event("approval.invalidated", project, card=card, run=key, reason=detail)
                     elif result == "decline":
-                        # Reuse the restart protocol. In particular, an issue
-                        # comment accepting the first version cannot approve a fix.
-                        tx.set_option(
-                            "restart-publications-" + card,
-                            dict(generation=row["generation"], pulls=[], existing=[]),
-                        )
+                        cards.fresh_publications(tx, row)
+                        conflict = reply["metrics"].get("conflict")
+                        if conflict and library.has(cards.current(row), "delivery"):
+                            tx.set_option(
+                                "conflict-approval-" + card,
+                                dict(conflict, run=key, evidence=run["context"]["evidence"]),
+                            )
                         for target in run["context"]["destinations"]:
                             tx.event(
                                 "merge.returned",
@@ -1265,7 +1470,7 @@ class Scheduler:
                     reason,
                     before_enter=lambda dest: before_approval(tx, self.store, row, dest, checked, reason),
                 )
-                if isinstance(decision, _CheckScratch):
+                if isinstance(decision, _CheckTransition):
                     return decision
                 loops.record(tx, row, run, outcome)
                 tx.event("approval.invalidated", project, card=card, run=key, reason=reason)
@@ -1286,18 +1491,20 @@ class Scheduler:
                                     reply["metrics"].get("published") != publication
                                 ):
                                     raise Error("Missing the publication receipt for this reply.")
-                            review = None
-                            if publication in {"review", "findings"}:
-                                review = run
-                            elif row["snapshot"]:
-                                dest = flow.destination(row["snapshot"], result["status"])
-                                review = _review_for(tx, row, dest)
-                            if review:
-                                if not checked or not checked.matches(tx, review):
-                                    return _CheckScratch.request(tx, review)
-                                if checked.error:
-                                    correction = review
-                                    raise protocol.InvalidReply("/status", checked.error, "evidence")
+                            dest = flow.destination(row["snapshot"], result["status"])
+                            review = (
+                                dict(run, metrics=reply["metrics"])
+                                if publication in {"review", "findings"}
+                                else _review_for(tx, row, dest)
+                            )
+                            pending = _CheckTransition.request(
+                                tx, row, review, dest, checked, result.get("links")
+                            )
+                            if pending and pending is not checked:
+                                return pending
+                            if pending and pending.error:
+                                correction = review
+                                raise protocol.InvalidReply("/status", pending.error, "evidence")
                             if publication in {"proposal", "plan"} and not proof:
                                 raise Error("Missing verified Architect publication")
                             if library.duty(publication) == "assessment" and not assessment:
@@ -1316,6 +1523,10 @@ class Scheduler:
                                 assessment=assessment,
                                 delivery_heads=reply["metrics"].get("delivery_heads"),
                             )
+                            if pending and pending.conflict:
+                                cards.return_delivery(tx, row, pending.conflict)
+                            elif pending and pending.retained:
+                                _retain_approval(tx, row, pending.retained)
                     except Error as exc:
                         tx.execute("ROLLBACK TO apply_reply")
                         result = None
@@ -1546,11 +1757,12 @@ class Scheduler:
                 """SELECT id, json_extract(config, '$.priority') AS weight
                    FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"""
             )
+        sample = QuietSample()
         while projects:
             # Redraw for each slot. Discard failed candidates for this pulse so
             # their weight cannot cost another project a start.
             project = choices(projects, weights=[p["weight"] for p in projects])[0]
-            if run := self.reserve_next(project["id"]):
+            if run := self.reserve_next(project["id"], sample=sample):
                 self.launch(run)
             else:
                 projects.remove(project)

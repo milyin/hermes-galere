@@ -32,10 +32,20 @@ def contract(snap, *, external=False):
 
 
 def step_contract(state, *, external=False):
-    return {
-        key: {"description": v["prompt"], "require": steps.required(state, key, external=external)}
-        for key, v in state["choices"].items()
-    }
+    choices = {}
+    for key, choice in state["choices"].items():
+        fields = steps.required(state, key, external=external)
+        spec = {"description": choice["prompt"], "require": fields}
+        # A standalone operation preview has no routes yet. At dispatch, only
+        # a non-publishing resolution wait can resume at the same position.
+        if (
+            fields == ["reason"]
+            and not steps.publication(state, key)
+            and ("on" not in state or state["on"][key].get("wait") == "resolution")
+        ):
+            spec["quiet_host"] = True
+        choices[key] = spec
+    return choices
 
 
 def schedule():
@@ -88,6 +98,29 @@ def _links(run, status, fields):
     )
 
 
+def _quiet_host():
+    per_cpu = c.typed_dict_schema(
+        {
+            "ids": c.typed_dict_field(
+                c.list_schema(c.int_schema(ge=0, le=65535), min_length=1, max_length=64)
+            ),
+            "max_percent": c.typed_dict_field(c.float_schema(ge=0, lt=100, allow_inf_nan=False)),
+        },
+        extra_behavior="forbid",
+    )
+    return c.typed_dict_schema(
+        {
+            "max_busy_cpus": c.typed_dict_field(c.float_schema(gt=0, le=65536, allow_inf_nan=False)),
+            "per_cpu": c.typed_dict_field(per_cpu, required=False),
+        },
+        extra_behavior="forbid",
+    )
+
+
+def quiet_host_schema():
+    return ReplySchema().generate(_quiet_host())
+
+
 def _envelope(run):
     """Generate a discriminated union for this exact request and its possible results."""
     forms = {}
@@ -102,7 +135,11 @@ def _envelope(run):
             ),
             "memory": c.typed_dict_field(c.str_schema(max_length=4096), required=False),
         }
+        if run["context"].get("conflict") and steps.publication(run["config"], status) == "review":
+            props["keep_approval"] = c.typed_dict_field(c.bool_schema(), required=False)
         if run["card"]:
+            if spec.get("quiet_host"):
+                props["quiet_host"] = c.typed_dict_field(_quiet_host(), required=False)
             props["links"] = c.typed_dict_field(
                 _links(run, status, fields), required=any(k.startswith("links.") for k in fields)
             )
@@ -221,6 +258,8 @@ def decode(raw, run):
     if run["card"]:
         previous = run["context"]["links"]
         refs = result.get("links", previous)
+        if "quiet_host" in result and refs.get("question"):
+            raise InvalidReply("/quiet_host", "Omit quiet_host when waiting for an operator answer.")
         output = steps.publication(run["config"], result["status"])
         if output == "proposal" and (
             not refs.get("proposal") or refs["proposal"] == previous.get("proposal")

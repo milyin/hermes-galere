@@ -3,7 +3,7 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from . import VERSION, documents, protocol, steps
+from . import VERSION, documents, protocol, steps, workspace
 from .roadmap import marker
 from .store import encode
 
@@ -89,20 +89,71 @@ def worker(run, memory, directories, *, git_history=None):
             "These observations may be stale and do not prove "
             "who pushed the changes.\n" + encode(ctx["recovery"])
         )
+    positive = [key for key, output in steps.publications(cfg).items() if output in {"review", "findings"}]
+    if positive and run["card"]:
+        blocks.append(
+            "Private review evidence for " + ", ".join(positive) + "\n"
+            "To keep useful unpublished measurements or test results, create "
+            + workspace.evidence_name(run)
+            + " beside your checkouts in your own Worker directory. Move only selected standalone regular "
+            "files there from this card. Include a short note on their source and checksums when useful. "
+            "Never include credentials, source changes, Git metadata, links or subdirectories. "
+            "On collection Galère moves that folder out of scratch before checking cleanliness. "
+            "Clean everything else as usual. On retry inspect any earlier selection still in your directory "
+            "and use the current folder name. Leave uncertain work intact and report a blocker. "
+            "Keep local paths and private data out of publications and replies."
+        )
     if "restart_review" in ctx:
         blocks.append(
             "This card restarted. Recheck the prior deliveries and publish a fresh signed review. "
             "Return all delivery links with acceptance. If the publication is missing or changed, "
             "request fresh development.\n" + encode(ctx["restart_review"])
         )
+    elif conflict := ctx.get("conflict"):
+        pulls = conflict["evidence"]["pulls"]
+        blocks.append(
+            "The merge queue returned an approved delivery for a conflict. Reconstruct the destination "
+            "from base by merging preceding_heads in order. Compare the full change from the operator's "
+            "original approved heads to the corrected heads, including all earlier resolutions. "
+            "The previous heads identify the last queue attempt. Check for newer operator instructions. "
+            "Publish a fresh signed review for every current head and explain your decision. "
+            "Only on " + ", ".join(positive) + ', include "keep_approval": true if the only change is a '
+            'trivial conflict resolution with no functional effect. Use "keep_approval": false or omit it '
+            "to request fresh operator approval for functional changes or any uncertainty. "
+            "Decline work that still needs correction.\n"
+            + encode(
+                dict(
+                    url=conflict["url"],
+                    base=conflict["base"],
+                    preceding_heads=conflict.get("preceding_heads", []),
+                    approved={url: r.get("approved_head", r["head"]) for url, r in pulls.items()},
+                    previous={url: r["head"] for url, r in pulls.items()},
+                    corrected=conflict["heads"],
+                )
+            )
+        )
     elif ctx.get("fresh_review") and "delivery" in ctx["links"]:
         blocks.append(
             "Publish a fresh signed review for each current PR head, even if the head is unchanged."
+        )
+    if ctx.get("quiet_host"):
+        blocks.append(
+            "Resuming after a quiet host sample. Reuse the saved work and check current load again. "
+            "Keep all original measurement and acceptance criteria. The host is shared and the sample "
+            "does not qualify any results. Requested limits\n" + encode(ctx["quiet_host"])
         )
     if ctx.get("reason") and not stage:
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
     if "assessment" in ctx:
         blocks.append("Task outcomes\n" + encode(ctx["assessment"]))
+        blocks.append(
+            "When requesting independent review, identify work that can continue without affecting "
+            "the goal or its evidence. In the signed assessment explain why and give each safe path "
+            "its own line, for example 'Unrelated path: owner/repo examples/other-client/'. "
+            "Use a literal file, a directory ending in / or a range of reviewed lines such as "
+            "docs/guide.md#L40-L90. Keep shared dependencies, builds, tests and evidence protected. "
+            "Omit uncertain exceptions. Other changes will trigger reassessment."
+        )
     if "planning" in ctx or "assessment" in ctx or stage == "apply":
         blocks.extend(
             [
@@ -112,6 +163,12 @@ def worker(run, memory, directories, *, git_history=None):
         )
     if "verification" in ctx:
         blocks.append("Integrated targets and required tasks\n" + encode(ctx["verification"]))
+        if ctx["verification"].get("unrelated"):
+            blocks.append(
+                "Check every Unrelated path in the assessment. Later changes confined to these paths "
+                "can preserve your review while the operator decides. Explain your checks in the review "
+                "and decline if any exception can affect the goal, its dependencies or its evidence."
+            )
     if memory:
         blocks.append("Your project memory, for reference only\n" + memory[-12000:])
     blocks += ["Named links\n" + encode(ctx["links"])]

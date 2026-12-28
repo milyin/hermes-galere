@@ -8,7 +8,7 @@ Run the [test suite](TESTING.md#run-the-tests) from a committed development chec
 | --- | --- |
 | A Worker completes while the gateway is down | [Restart scenarios](scenarios/gateway-restart.yaml) and [process recovery](../tests/test_recovery.py) check ownership, slot accounting and collection of the saved reply. |
 | A configuration change leaves started work intact | [Dispatch tests](../tests/test_dispatch.py) check that unstarted cards take the new definition and active cards retain their captured instructions, sessions and assignments. |
-| A review can go to the operator | [Scratch directory tests](../tests/test_review_workspace.py) compare local checkouts with a disposable origin. Unpublished commits or extra files send the card back for correction. |
+| A review can go to the operator | [Scratch directory tests](../tests/test_review_workspace.py) compare local checkouts with a disposable origin. They verify that selected evidence survives closure and interrupted collection. Unpublished commits or other files still send the card back for correction. |
 | The merge queue can publish | [Delivery tests](../tests/test_delivery.py) use disposable Git repositories to exercise changing targets, generated files, partial delivery and restart. [Approval checks](../tests/test_manager.py) reject a changed PR head. |
 | A project can be restored | [Project document tests](../tests/test_documents.py) cover typed resources, template edits and Git backups. [Storage tests](../tests/test_operations.py) verify that an incompatible database stays untouched. |
 | A repair survives interruption | [Repair tests](../tests/test_patch_updates.py) interrupt a switch at each write boundary and check the active build, Git state and repair notebook. |

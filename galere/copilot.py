@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from . import harness, host, runs
+from . import harness, host, runs, usage
 from .store import Error, encode
 
 # Copilot's bundled GitHub servers authenticate as the Copilot subscriber. The
@@ -198,12 +198,108 @@ def _event(line):
     return event
 
 
-def _answer(events, store, run, log, thread, prior):
+def _counters(record):
+    # Store only raw counters. An explicit cumulative total and a sum derived
+    # from components are not comparable across consecutive snapshots.
+    if not isinstance(record, dict):
+        return {}
+    fields = {
+        "total": "totalTokens",
+        "input": "inputTokens",
+        "output": "outputTokens",
+        "cached": "cacheReadTokens",
+    }
+    return {key: record[field] for key, field in fields.items() if usage.valid(record.get(field))}
+
+
+class _Calls:
+    """Match records and assistant output within one native turn ID."""
+
+    def __init__(self):
+        self.turn = None
+        self.records = {}
+        self.outputs = {}
+        self.seen = set()
+        self.explicit = False
+
+    def start(self, turn):
+        self.turn = str(turn)
+        self.records.setdefault(self.turn, [])
+
+    def message(self, data):
+        if usage.valid(data.get("outputTokens")):
+            turn = str(data.get("turnId", self.turn))
+            self.records.setdefault(turn, [])
+            self.outputs[turn] = data["outputTokens"]
+
+    def record(self, event):
+        event_id = event.get("id")
+        if isinstance(event_id, str):
+            if event_id in self.seen:
+                return
+            self.seen.add(event_id)
+        data = event.get("data", {})
+        counts = _counters(data.get("usage"))
+        self.explicit |= "total" in counts
+        turn = str(data.get("turnId", self.turn))
+        self.records.setdefault(turn, []).append(usage.report(**counts))
+
+    def summary(self):
+        result = {}
+        for turn, records in self.records.items():
+            call = {}
+            for record in records:
+                usage.merge(call, record)
+            if turn in self.outputs:
+                call.setdefault("output", self.outputs[turn])
+                if "tokens" not in call:
+                    call["token_status"] = "partial"
+            usage.merge(result, call)
+        return result
+
+    @property
+    def count(self):
+        return sum(max(1, len(records)) for records in self.records.values())
+
+    def multiple(self, stream, components, report, requests):
+        """Keep individual totals when the file only repeats component sums."""
+        result = {**stream, **components}
+        if not any(key in result for key in _COUNTERS):
+            return usage.report()
+        if requests > self.count or not any(self.records.values()):
+            result["token_status"] = "partial"
+
+        # For exactly two calls, a positive last input strictly below the
+        # sum proves that both reported input. Otherwise it may be stale.
+        last = report.get("lastCallInputTokens")
+        if not (
+            requests == len(self.records) == 2
+            and len(report["modelMetrics"]) == 1
+            and self.turn == next(reversed(self.records))
+            and usage.valid(last)
+            and 0 < last < components.get("input", 0)
+            and components.get("output") == stream.get("output")
+        ):
+            return result
+
+        # A matching record can supply a total for either call. Fill only
+        # the remaining gaps, without adding the stream a second time.
+        measured = {}
+        for (turn, records), value in zip(self.records.items(), (components["input"] - last, last)):
+            record = records[0] if records else {}
+            output = record.get("output", self.outputs.get(turn))
+            if record.get("input", value) != value or self.outputs.get(turn, output) != output:
+                return result
+            if turn == self.turn and report.get("lastCallOutputTokens") != (output or 0):
+                return result
+            usage.merge(measured, usage.report(total=record.get("tokens"), input=value, output=output))
+        return {**result, **measured}
+
+
+def _answer(events, store, run, log, thread, prior, calls):
     started = False
     completed = False
     text = ""
-    output = 0
-    metrics = {}
     failed = False
     model = run["config"]["model"]
     for event in events:
@@ -227,6 +323,7 @@ def _answer(events, store, run, log, thread, prior):
             turn = data.get("interactionId") or data.get("turnId")
             if not started or turn is None:
                 raise Error("Copilot did not identify this turn. Check the Worker log.")
+            calls.start(data.get("turnId", turn))
             runs.identify(store, run, model, turn=str(turn))
         elif kind == "tool.execution_start":
             name = data.get("toolName", "")
@@ -241,8 +338,8 @@ def _answer(events, store, run, log, thread, prior):
             log.write("exit", "completed" if data.get("success") else "failed")
         elif kind == "assistant.message":
             # Never log raw events, tool results, reasoning, or streamed deltas.
-            if isinstance(data.get("outputTokens"), int):
-                output += data["outputTokens"]
+            if started:
+                calls.message(data)
             text = data.get("content") or ""
             if not started or not isinstance(text, str):
                 raise Error("Copilot returned an unreadable message. Check the Worker log.")
@@ -250,18 +347,9 @@ def _answer(events, store, run, log, thread, prior):
                 log.write("assistant", text)
             if data.get("toolRequests"):
                 text = ""
-        elif kind == "session.usage_record":
-            usage = data.get("usage")
-            if not isinstance(usage, dict):
-                continue
-            for key, field in (
-                ("input", "inputTokens"),
-                ("output", "outputTokens"),
-                ("cached", "cacheReadTokens"),
-            ):
-                value = usage.get(field)
-                metrics[key] = metrics.get(key, 0) + (value if type(value) is int else 0)
-            metrics["tokens"] = metrics["input"] + metrics["output"]
+        elif kind == "session.usage_record" and started:
+            # result.usage spans the session. These records cover individual calls.
+            calls.record(event)
         elif kind == "session.error":
             failed = True
             log.write("error", str(data.get("message") or "Copilot error")[:1000])
@@ -271,14 +359,81 @@ def _answer(events, store, run, log, thread, prior):
                 failed = True
     if not completed or failed:
         raise Error("Copilot did not complete this turn. Check the Worker log, sign-in and model access.")
-    # 'result.usage' is cumulative across resumes. Count per-call observations only.
-    if output:
-        metrics.setdefault("output", output)
-    return text, metrics
+    return text
 
 
-def _usage(store, run, path, metrics):
-    """Report one invocation, even after a resume. Never charge earlier or direct terminal turns."""
+_COUNTERS = ("input", "output", "cached", "tokens")
+
+
+def _model_delta(current, previous, stream, fresh_input_zero):
+    """Subtract comparable raw counters and discard unsupported zero components."""
+    if previous is None:
+        delta = current.copy()
+    else:
+        delta = {key: value - previous[key] for key, value in current.items() if key in previous}
+    if any(value < 0 for value in delta.values()):
+        return None
+
+    # The CLI initializes both counters to zero and leaves an omitted
+    # component unchanged. Keep a wholly unchanged aggregate ambiguous,
+    # but never turn one positive component into a whole-call total.
+    for key, other in (("input", "output"), ("output", "input")):
+        if delta.get(key) == 0 and delta.get(other):
+            if stream.get(key):
+                return None  # The snapshot contradicts a measured component.
+            if stream.get(key) != 0 and not (key == "input" and fresh_input_zero):
+                del delta[key]
+    return delta
+
+
+def _reconcile_usage(stream, counters, calls, report, requests):
+    """Match the stream against the primary model alone. None means a stale snapshot."""
+    # A single call must agree on shared components. Across multiple
+    # calls, streamed records may cover only part of the file's counts.
+    for key in ("input", "output", "cached"):
+        if key in counters and key in stream:
+            if counters[key] < stream[key] or (requests == 1 and counters[key] != stream[key]):
+                return None
+
+    # Only compare like counters. A supplied total can be smaller than
+    # input + output, including zero, even when both components agree.
+    if "total" in counters and not calls.explicit:
+        return {**stream, **usage.report(**counters)}
+    if requests > 1 and "total" not in counters:
+        return calls.multiple(stream, counters, report, requests)
+
+    main = usage.report(**counters)
+    explicit = calls.explicit
+    if (
+        explicit
+        and stream["token_status"] == "complete"
+        and "input" in main
+        and "output" in main
+        and main.get("tokens") == main["input"] + main["output"]
+        and all(key not in stream or main[key] == stream[key] for key in ("input", "output"))
+        and (main["tokens"] or not stream["tokens"])
+    ):
+        main = dict(main, tokens=stream["tokens"])
+
+    if ("tokens" in main and main["tokens"] < stream.get("tokens", 0)) or (
+        main.get("tokens") == 0 and not explicit and any(stream.get(key) for key in ("input", "output"))
+    ):
+        return None
+
+    # Take a complete call in preference to an incomplete snapshot. Never
+    # pair two partial components to synthesize a total.
+    if "tokens" not in main:
+        result = {**main, **stream}
+        if "tokens" not in result and any(key in result for key in _COUNTERS):
+            result["token_status"] = "partial"
+        return result
+    result = {**stream, **main}
+    if main["tokens"] == 0 and stream.get("token_status") != "complete":
+        result["token_status"] = "partial" if stream.get("token_status") == "partial" else "unknown"
+    return result
+
+
+def _snapshot(path):
     # The CLI's --usage-output-file contains the whole session, including
     # subagents. The same numbers appear under agentMetrics, so sum only once.
     try:
@@ -286,25 +441,44 @@ def _usage(store, run, path, metrics):
             return
         report = json.loads(path.read_bytes())
         current = {"start": report["sessionStartTime"], "requests": report["totalUserRequests"]}
-        for name, key in (
-            ("input", "inputTokens"),
-            ("output", "outputTokens"),
-            ("cached", "cacheReadTokens"),
-        ):
-            current[name] = sum(m["usage"].get(key, 0) for m in report["modelMetrics"].values())
         if (
             not isinstance(current["start"], str)
-            or len(current["start"]) > 64
-            or any(
-                type(current[k]) is not int or current[k] < 0
-                for k in ("requests", "input", "output", "cached")
-            )
+            or not 0 < len(current["start"]) <= 64
+            or not usage.valid(current["requests"])
+            or not current["requests"]
         ):
             return
-    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        models = {}
+        model_requests = {}
+        for name, entry in report["modelMetrics"].items():
+            entry = entry if isinstance(entry, dict) else {}
+            models[name] = _counters(entry.get("usage"))
+            requests = entry.get("requests")
+            if isinstance(requests, dict) and usage.valid(requests.get("count")):
+                model_requests[name] = requests["count"]
+        current["model_requests"] = model_requests
+        if not models:
+            return
+        current["models"] = models
+        if usage.valid(report.get("lastCallInputTokens")):
+            current["last_input"] = report["lastCallInputTokens"]
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError):
         return  # Accounting trouble must not cause another publication.
-    previous = run.get("_copilot_usage", {})
-    if not previous and current["requests"] > 1:
+    return report, current
+
+
+def _usage(store, run, path, metrics, calls=None):
+    """Report one invocation, even after a resume. Never charge earlier or direct terminal turns."""
+    calls = calls or _Calls()
+    stream = calls.summary()
+    metrics.update(stream)
+    snapshot = _snapshot(path)
+    if not snapshot:
+        return
+    report, current = snapshot
+    models = current["models"]
+    previous = run["metrics"].get("copilot_usage", {})
+    if not previous:
         with store.transaction(read=True) as tx:
             last = tx.one(
                 """SELECT metrics FROM runs WHERE session=? AND handled=1
@@ -312,17 +486,88 @@ def _usage(store, run, path, metrics):
                 run["session"],
             )
         previous = last["metrics"]["copilot_usage"] if last else {}
-    run["_copilot_usage"] = metrics["copilot_usage"] = current
+    metrics["copilot_usage"] = current
     if current["start"] != previous.get("start"):
         previous = {}
+    primary = run.get("config", {}).get("model")
+    if len(models) == 1:
+        primary = next(iter(models))
+    previous_models = previous.get("models", {})
     if current["requests"] != previous.get("requests", 0) + 1:
+        # Even with matching output, lastCallInputTokens may belong to a
+        # direct chat. Keep only the stream and seed the next comparison.
         return
-    delta = {key: current[key] - previous.get(key, 0) for key in ("input", "output", "cached")}
-    if min(delta.values()) >= 0:
-        metrics.update(delta, tokens=delta["input"] + delta["output"])
+
+    # Missing input preserves the last value. A change to zero on a
+    # consecutive, single-call request distinguishes an explicit zero.
+    # Last output, in contrast, resets to zero even when omitted.
+    fresh_input_zero = (
+        len(models) == 1
+        and len(calls.records) == 1
+        and previous.get("last_input", 0) > 0
+        and current.get("last_input") == 0
+        and stream.get("output", 0) > 0
+        and report.get("lastCallOutputTokens") == stream["output"]
+    )
+
+    # Compare each model against its own raw counters. An incomplete helper
+    # must neither suppress the primary delta nor become a zero baseline.
+    complete_baseline = bool(previous_models) and all(
+        "total" in m or ("input" in m and "output" in m) for m in previous_models.values()
+    )
+    combined = {}
+    measured_zero = False
+    for name, counts in models.items():
+        # A first request for a new model is distinct from an older entry
+        # with unusable counters. Never assume that entry started at zero.
+        count = current["model_requests"].get(name)
+        new_model = complete_baseline and count == 1 and name not in previous_models
+        baseline = None
+        if previous and not new_model:
+            baseline = previous_models.get(name, {})
+            if "models" not in previous and len(models) == 1:
+                # Earlier versions saved only session-wide counters.
+                baseline = previous
+        prior_count = previous.get("model_requests", {}).get(name) if baseline is not None else 0
+        requests = count - prior_count if count is not None and prior_count is not None else None
+        primary_model = name == primary
+        counters = _model_delta(counts, baseline, stream if primary_model else {}, fresh_input_zero)
+        if counters is None or (requests is not None and requests < 0):
+            delta = None
+        elif primary_model:
+            delta = _reconcile_usage(stream, counters, calls, report, max(calls.count, requests or 0))
+        elif requests == 0:
+            # An idle helper contributes neither tokens nor a missing call.
+            if not any(counters.values()):
+                continue
+            delta = None  # Changed counters conflict with an idle model.
+        else:
+            delta = usage.report(**counters, ambiguous_zero="total" not in counters)
+            if requests and requests > 1 and "total" not in counters and "tokens" in delta:
+                # The helper file lacks per-call output evidence.
+                delta.pop("tokens")
+                delta["token_status"] = "partial"
+        if delta is None:
+            # A stale file cannot seed the next correction. Other models
+            # still have independently verifiable differences.
+            models[name] = {}
+            delta = stream if name == primary else usage.report()
+        if delta.get("tokens") == 0 and delta.get("token_status") == "complete":
+            measured_zero = True
+        usage.merge(combined, delta)
+    # An unchanged counter alongside an unusable baseline is no evidence
+    # of a measured zero. Preserve a direct zero even on a partial turn.
+    if (
+        combined.get("tokens") == 0
+        and combined["token_status"] == "partial"
+        and not measured_zero
+        and "tokens" not in stream
+    ):
+        combined.pop("tokens")
+    metrics.update(combined)
 
 
-def execute(store, run, workspace, log, check, timeout):
+def execute(store, run, workspace, log, check, timeout, metrics):
     cwd, env, directories = workspace
     prior = harness.saved_thread(store, run)
     try:
@@ -344,19 +589,27 @@ def execute(store, run, workspace, log, check, timeout):
     ):
         prompt.write(text.encode())
         prompt.seek(0)
-        usage = Path(env["GH_CONFIG_DIR"]) / "usage.json"
-        args = [*arguments(config, thread), "--usage-output-file", str(usage)]
-        with _process(args, cwd, environment(env), stdin=prompt, stderr=errors) as process:
-            try:
+        path = Path(env["GH_CONFIG_DIR"]) / f"usage-{uuid4()}.json"
+        args = [*arguments(config, thread), "--usage-output-file", str(path)]
+        calls = _Calls()
+        try:
+            with _process(args, cwd, environment(env), stdin=prompt, stderr=errors) as process:
                 reply = _answer(
-                    _events(process, check, time.monotonic() + timeout), store, run, log, thread, prior
+                    _events(process, check, time.monotonic() + timeout),
+                    store,
+                    run,
+                    log,
+                    thread,
+                    prior,
+                    calls,
                 )
                 if process.wait(timeout=5):
                     raise Error("Copilot exited unexpectedly. Check the Worker log.")
-                _usage(store, run, usage, reply[1])
                 return reply
-            except Error:
-                errors.seek(0)
-                if detail := errors.read(2000).decode(errors="replace").strip():
-                    log.write("error", detail)
-                raise
+        except Error:
+            errors.seek(0)
+            if detail := errors.read(2000).decode(errors="replace").strip():
+                log.write("error", detail)
+            raise
+        finally:
+            _usage(store, run, path, metrics, calls)

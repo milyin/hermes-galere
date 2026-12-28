@@ -81,7 +81,9 @@ If you switch the configured operator account, a previous operator’s closure c
 
 The GitHub Manager checks the goal, signed plan, review, required tasks, target branches and operator agreement again before closing the card. Once you close the umbrella as **completed** after a successful review, later merges can advance those branches without another review or approval. The reviewed commits must still be in the branch histories and the goal and required work must still match. A priority change alone preserves the review.
 
-While the umbrella is open, a target change still calls for a fresh assessment. Automatic reassessments count toward the workflow’s visit limit. At the limit, the card pauses and shows the repeated steps and what triggered the return. Check the latest changes before using **Retry step**.
+While you decide, unrelated work can continue. For example, a C client benchmark can land without restarting a Kotlin review if the Architect identified that directory as independent in the signed assessment and the Reviewer accepted it. A change to the shared library still triggers reassessment. Check the [unrelated paths](CONTRACTS.md#unrelated-work-while-you-decide) in the assessment alongside the review. You still need to approve the goal explicitly.
+
+Automatic reassessments count toward the workflow’s visit limit. At the limit, the card pauses and shows the repeated steps and what triggered the return. Check the latest changes before using **Retry step**.
 
 ### Convert a task to an umbrella
 
@@ -207,10 +209,23 @@ When the last wait ends, the results stay empty and **Waiting for** shows **No l
 - With **No active run**, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and [machine limits](SCHEDULES.md#machine-limits).
 - At **Delivery decision**, check the latest revision and [approve or request changes](#approval-and-delivery). At **Proposal decision**, [reply to the Architect](#decide-what-to-do-with-a-report). For **Wait for subtasks** or **Whole goal decision**, open the [umbrella plan](#umbrella-issues).
 - For [**Verifying reply**](images/verifying-reply.png), open the card and check the run log. Galère saved the reply and freed the Worker slot. During each GitHub retry the card stays in **Overview → Blocked or waiting** and **Cards → Filter → Run state → Verifying reply**. The **Stats → Timeline → Tasks** row shows the same status. Once verification succeeds, the card moves on without another Worker turn.
+- For [**Waiting for quiet host**](#wait-for-a-quiet-host), check the last CPU sample. Galère resumes automatically.
 - For **Blocked**, read the reason and answer any linked question at its source before retrying. For **Stalled**, compare recent choices and replies. Resolve the cause and use **Retry step** to reset the [visit count](PIPELINES.md#stop-repeated-work). For **Invalid pipeline**, inspect the captured step and have the [Technician](TEAM.md#technician) check the configuration.
 - Finish an operator conversation with **Return to workflow**. Choose **Unpark** to allow parked work to resume.
 
 Use **Forum → New topic** on a card to ask Staff for help. Existing conversations are listed on the card. [Reply in Forum](FORUM.md#answer-a-question) to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.
+
+### Wait for a quiet host
+
+A benchmark can run out of quiet time partway through a comparison. For example, the Developer saves eight qualifying pairs in a draft PR and [requests a quiet host](PIPELINES.md#request-a-quiet-host). You can leave the card alone. Find it under **Overview → Blocked or waiting** or **Cards → Filter → Step interruption → Waiting for quiet host**. Open it to see the limits, the last sample and where work stopped.
+
+![A benchmark waiting for CPU use to fall, with eight pairs saved and no active Worker](images/quiet-host.png)
+
+After at least a minute, the scheduler checks CPU load when the card could otherwise start. Each pass takes at most one two-second sample for all such cards. A busy host, unavailable readings or a missing selected CPU keeps the card waiting without a Worker turn. Other work can use the free slot. Pauses, holds, prerequisites and [machine limits](SCHEDULES.md#machine-limits) still apply.
+
+When the sample meets the limits, the same step resumes with its saved session and links. Only one automatically resumed benchmark runs at a time across projects. If a launch fails or a reply goes missing, an automatic retry needs a fresh qualifying sample. The Worker receives both the saved instructions for continuing and the latest error. The host remains shared. The Worker must still check load during the benchmark and discard or repeat any measurements the test rejects.
+
+**Retry step** clears the CPU wait if you need to correct a limit or resume manually. Each Worker turn counts toward the [visit limit](PIPELINES.md#stop-repeated-work). CPU checks cost no visits. An ordinary **Blocked** result stays blocked even if its explanation mentions CPU load.
 
 ## Decide what to do with a report
 
@@ -236,12 +251,14 @@ If you decide against new work, approve the proposal to record that conclusion. 
 For a GitHub card, follow the links in **Task and results**. Check the target branches, actual changes, tests and review. A PR’s **head** is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.
 
 - **Accept code.** Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as `Fixes #42` that could close the issue early.
-- **Approve a PR you opened yourself.** After the latest push, use your configured operator account to post a clear approval on the PR’s **Conversation** tab. “Approved” or “Looks good, please merge” is enough. You can leave out the commit ID. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.
+- **Approve a PR you opened yourself.** After the latest push, use your configured operator account to post a clear approval on the PR’s **Conversation** tab. “Approved” or “Looks good, please merge” is enough. You can leave out the commit ID. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval unless the Reviewer has preserved it for a trivial queue conflict. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.
 - **Request changes.** Leave a clear comment on GitHub. Name the intended Worker if needed. The Manager can route new operator feedback back to a step. Review the new revision before accepting it.
 - **Approve a whole goal.** After the [latest independent review](#when-can-i-close-a-goal), close the umbrella as **completed** or approve the whole goal in an issue comment.
 - **Review a report without a PR.** [Discuss the next steps with the Architect](#decide-what-to-do-with-a-report) and approve the final plan on the original issue.
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
+
+**What if the destination changes while I’m deciding?** Galère checks the PRs when the workflow reaches the approval decision, on scheduled GitHub Manager scans and when the Manager confirms approval. If another PR lands and causes a conflict in both source and generated files, the standard pipeline withdraws the approval request and sends the Developer the affected source paths and revisions. Review and approve the updated delivery. If only regular generated outputs conflict, leave them to the [merge queue](#merge-queues).
 
 The Manager checks agreement and records the exact PR revisions and destination branches. Follow [Merge Queues](#merge-queues) until the Manager verifies delivery and closes the issue.
 
@@ -262,7 +279,8 @@ An approved card waits for all prerequisites to close. Numbered entries show the
 | What happened | What to do |
 | --- | --- |
 | The target moved | Galère retries on the new base. The approved PR branch stays unchanged. |
-| A source conflict or a failed check | The standard pipeline returns the card to the Developer with the revisions and diagnostics. Review and approve the new revision. |
+| A source conflict after approval | The Developer resolves the conflict and the Reviewer checks every PR again. For a trivial resolution, such as keeping both entries in a README list, the Reviewer can [keep your approval](CONTRACTS.md#worker-publications). The queue then checks the corrected revision without asking you again. Functional changes or uncertainty require your decision. |
+| A failed check | The Developer receives the revisions and diagnostics. Review and approve the corrected delivery. |
 | A generated file conflicted | Galère can [rebuild declared outputs](CONFIGURATION.md#merge-checks-and-generated-files). If a named generator is missing, the Technician asks Repair Service to test and save it. The queue retries once all missing commands are configured for that destination and checks approval again. |
 | Approval changed | Check the PR and the decision again. The old approval no longer authorizes delivery. |
 | Only some PRs landed | Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. If a new conflict needs rework, the Developer receives the list of PRs already merged and resubmits only the outstanding ones. |
@@ -284,6 +302,16 @@ On the gateway, the [project scratch directory](CONFIGURATION.md#project-scratch
 The reading uses allocated space, skips symbolic link targets and counts hard links within the folder once. A missing folder shows **0 B**. **Unavailable** means Galère could not measure it. Free space can increase by less than the reading if other programs still have files open or other folders share the same data.
 
 A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. [Retention limits](SCHEDULES.md#history-and-retention) apply.
+
+### Saved review evidence
+
+A Reviewer who finds unpublished benchmark timings in the Developer’s temporary files can keep them for you. Galère moves the selected files outside the active card directory and checks the whole card for [remaining files and unpublished commits](CONFIGURATION.md#project-scratch-directory). The evidence remains available even if another check sends the review back for correction.
+
+Open the card and expand **Saved review evidence**. Match the review date, Worker, file count and size. On the gateway, open the displayed folder under the project scratch directory used for that review. The default is `work` in Galère’s plugin data. The card shows the relative location without exposing file names or contents.
+
+![Card showing four saved benchmark files and their recovery folder](images/review-evidence.png)
+
+These files stay local. They survive parking, restart and closure, and use space separately from **Card disk now**. Copy anything you need before deleting the card. Remove the saved folder manually when safe. The entry records the original save and remains in history after you remove the files.
 
 ## Talk to a Worker
 

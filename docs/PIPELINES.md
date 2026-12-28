@@ -144,6 +144,27 @@ Suppose only changes to a hot path need a benchmark before review. Give the Deve
 
 To remove the benchmark path, remove the `needs_benchmark` choice, remove the `measure` position and save. Delete unused operations in **Operations** if you no longer need them.
 
+### Request a quiet host
+
+Use this when temporary CPU contention is the only obstacle. The Worker saves partial evidence, returns its links and describes how to continue. A normal `blocked` reply with just a reason waits for resolution. Adding `quiet_host` asks the scheduler to [resume the same step automatically](CARDS.md#wait-for-a-quiet-host). Try this sample in **Test reply** at `develop`.
+
+```json
+{
+  "request": "preview",
+  "status": "blocked",
+  "reason": "Eight pairs qualified. Resume at the fifth block and recheck load throughout.",
+  "links": {"task": "work:example", "delivery": "work:partial-results"},
+  "quiet_host": {
+    "max_busy_cpus": 1,
+    "per_cpu": {"ids": [1, 5], "max_percent": 10}
+  }
+}
+```
+
+The example allows at most one busy logical CPU across the host, equivalent to 12.5% overall on eight threads. CPUs 1 and 5 must each be at most 10% busy. Use the actual workload’s limits. Omit `per_cpu` for a host-wide check alone. On Linux, Galère matches logical CPU IDs across both counter readings and waits if the set changes. When the platform cannot identify individual CPUs, only host-wide checks can pass. The sample only determines when to schedule work. Keep the original benchmark and acceptance rules.
+
+This option is available on Worker choices that require only `reason`, have no publication check and lead to **Wait for resolution**. Keep operator questions and missing prerequisites separate. Scheduled jobs and merge queues have their own rules.
+
 ## Test a reply
 
 Choose **Test reply** beside a Worker in the diagram, then choose a **Sample choice**. Inspect the example and choose **Check reply**. For the testing step above, use this reply at `develop`.

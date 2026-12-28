@@ -145,7 +145,7 @@ class BrowserHome:
             self.store,
             run["request"],
             raw,
-            metrics={"tokens": 312, **metrics},
+            metrics={"tokens": 312, "token_status": "complete", **metrics},
         )
         assert self.engine.collect(run["request"])
         self.engine.sample()

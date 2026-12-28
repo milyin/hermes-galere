@@ -3,7 +3,8 @@ import { matchesSearch } from './search.mjs'
 // These predicates drive both project counts and the matching Cards shortcuts.
 export const currentCard = (r) => !r.closed && r.hold !== 'parked'
 const blockedCard = (r) =>
-  currentCard(r) && !r.hold && (r.stop === 'blocked' || r.waiting.length > 0 || r.run_state === 'verifying')
+  currentCard(r) && !r.hold &&
+  (r.stop === 'blocked' || r.stop === 'quiet_host' || r.waiting.length > 0 || r.run_state === 'verifying')
 const needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait
 
 export const metrics = [

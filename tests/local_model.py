@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 @contextmanager
-def endpoint(respond):
+def endpoint(respond, *, reports=None):
     calls = []
 
     class Local(BaseHTTPRequestHandler):
@@ -48,16 +48,19 @@ def endpoint(respond):
                 if isinstance(text, str)
                 else text
             )
-            event("response.output_item.done", output_index=0, item=msg)
-            event(
-                "response.completed",
-                response=dict(
-                    id=rid,
-                    status="completed",
-                    output=[msg],
-                    usage=dict(input_tokens=1, output_tokens=1, total_tokens=2),
-                ),
-            )
+            items = msg if isinstance(msg, list) else [msg]
+            for i, item in enumerate(items):
+                event("response.output_item.done", output_index=i, item=item)
+            response = dict(id=rid, status="completed", output=items)
+            counts = reports[index - 1] if reports is not None else (1, 1)
+            if isinstance(counts, dict):
+                response["usage"] = counts
+            elif counts is not None:
+                inputs, outputs = counts
+                response["usage"] = dict(
+                    input_tokens=inputs, output_tokens=outputs, total_tokens=inputs + outputs
+                )
+            event("response.completed", response=response)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Local)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

@@ -220,6 +220,7 @@ def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
             tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", role.lower(), role, project)
     run = dict(
         worker=role,
+        metrics={},
         project=project,
         context={
             "project": lab.tool("configuration")["config"],
@@ -267,7 +268,7 @@ def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path
         assert reconciled == ([] if forum else [lab.project])
         assert ("api --paginate" in prompt) == (not forum)
         folders.append(folder)
-        return "Done", {}
+        return "Done"
 
     apps = SimpleNamespace(client=None, grants=lambda *_: {"demo/project": "fixture-manager"})
     monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
@@ -281,3 +282,47 @@ def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path
     assert len(folders) == 1 and not folders[0].exists()
     with lab.store.transaction(read=True) as tx:
         assert tx.one("SELECT error FROM completions")["error"] == ""
+
+
+@pytest.mark.parametrize(
+    "tokens,exit_code,expected",
+    [
+        (dict(total=48, input=40, output=8), 1, dict(tokens=48, input=40, output=8, token_status="complete")),
+        (dict(input=40, output=8), 0, dict(tokens=48, input=40, output=8, token_status="complete")),
+        (dict(total=51, input=40, output=8), 0, dict(tokens=51, input=40, output=8, token_status="complete")),
+        (dict(total=0, input=40, output=8), 0, dict(tokens=0, input=40, output=8, token_status="unknown")),
+        (dict(total=0, input=0, output=0), 0, dict(tokens=0, input=0, output=0, token_status="unknown")),
+        (dict(input=40), 0, dict(input=40, token_status="partial")),
+        (None, 0, dict(token_status="missing")),
+    ],
+)
+def test_staff_usage_in_stats(tmp_path, monkeypatch, tokens, exit_code, expected):
+    import json
+    import os
+
+    lab = Lab(tmp_path / "store")
+    with lab.store.transaction() as tx:
+        tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
+    result = dict(type="result", exit_code=exit_code, text="done", error="failed")
+    if tokens is not None:
+        result["tokens"] = tokens
+    cli = tmp_path / "hermes"
+    cli.write_text(f"#!/bin/sh\ncat >/dev/null\necho '{json.dumps(result)}'\nexit {exit_code}\n")
+    cli.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setattr(runtime.profiles, "before_turn", lambda *_: None)
+    monkeypatch.setattr(lab, "start", lambda r: runtime.supervise(lab.store, r["id"], apps=object()))
+    topic = lab.operator("forum.create", title="Question", body="@Technician Check this.")
+    lab.engine.deliver_forum()
+    if not exit_code:
+        tech = dict(role="Technician", name="tech", project="", managed=1)
+        lab.service.staff(tech, "forum.reply", dict(topic=topic, body="Done"))
+    lab.engine.reconcile()
+    lab.t += 1  # The Stats window excludes its ending instant.
+    stats = lab.service.read("stats", {})
+    (run,) = [row for row in stats["timeline"] if row["kind"] == "run"]
+    assert run["state"] == ("failed" if exit_code else "finished")
+    assert run["metrics"] == expected
+    (group,) = stats["usage"]
+    assert group["runs"] == 1 and group["tokens"] == expected.get("tokens")
+    assert group["token_status"] == expected["token_status"]

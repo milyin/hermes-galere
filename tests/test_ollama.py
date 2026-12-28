@@ -113,7 +113,7 @@ def test_local_task_full_lifecycle(store, api, monkeypatch):
     monkeypatch.setattr(runtime, "Apps", lambda: pytest.fail("Unexpected GitHub access"))
     result = local.run_task(store, "Sort the failures. password=private-example")
     assert result["answer"] == "export, billing" and result["status"] == "ready"
-    assert result["metrics"] == dict(input=40, output=8, tokens=48, backend="http")
+    assert result["metrics"] == dict(input=40, output=8, tokens=48, token_status="complete", backend="http")
     assert len(api) == 1 and "private-example" not in str(api)
     assert "tools" not in api[0]
     assert api[0]["options"]["num_ctx"] == 4096
@@ -1389,7 +1389,9 @@ def test_project_shell_routine_uses_real_evidence(tmp_path, monkeypatch):
 
     run, rounds, items = run_project_tool(tmp_path, monkeypatch, plan)
     assert len(rounds) == 2 and run["result"] == "ready"
-    assert run["metrics"] == dict(input=50, output=13, tokens=63, backend="http", commands=1)
+    assert run["metrics"] == dict(
+        input=50, output=13, tokens=63, token_status="complete", backend="http", commands=1
+    )
     assert any(item["kind"] == "command" for item in items)
     assert "fixture-grant" not in str(items) + str(rounds)
 
@@ -1425,9 +1427,10 @@ def test_shell_command_limit(tmp_path, monkeypatch, extra_call):
     log = logs.Log(lab.store, run)
     if extra_call:
         with pytest.raises(Error, match="tool call limit"):
-            ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+            ollama.execute(lab.store, run, workspace, log, lambda: None, 30, {})
     else:
-        raw, metrics = ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+        metrics = {}
+        raw = ollama.execute(lab.store, run, workspace, log, lambda: None, 30, metrics)
         assert json.loads(raw)["status"] == "ready" and metrics["commands"] == 12
     assert tools == [True] * 12 + [False]
     assert (tmp_path / "executions").read_text().splitlines() == [str(i) for i in range(1, 13)]
@@ -1727,3 +1730,29 @@ def test_routine_rejects_mixed_plan_and_native_tool():
         ollama_shell.routine_call(
             dict(content='{"status":"blocked"}', tool_calls=[{"function": {"name": "shell"}}])
         )
+
+
+@pytest.mark.parametrize(
+    "counts,expected",
+    [
+        (
+            dict(prompt_eval_count=40, eval_count=8),
+            dict(input=40, output=8, tokens=48, token_status="complete"),
+        ),
+        (dict(prompt_eval_count=0, eval_count=0), dict(input=0, output=0, tokens=0, token_status="complete")),
+        (dict(prompt_eval_count=40, eval_count=False), dict(input=40, token_status="partial")),
+        ({}, dict(token_status="missing")),
+    ],
+)
+def test_malformed_local_reply_retains_usage(store, monkeypatch, counts, expected):
+    def request(*args, payload=None, **kwargs):
+        if not payload:
+            return installed(TAG)
+        return dict(model=TAG, done=True, message=dict(role="assistant", content="bad json"), **counts)
+
+    monkeypatch.setattr(ollama, "_request", request)
+    with pytest.raises(Error, match="Invalid JSON"):
+        local.run_task(store, "Report")
+    run = local.status(store)
+    assert run["state"] == "failed"
+    assert run["metrics"] == dict(backend="http", **expected)

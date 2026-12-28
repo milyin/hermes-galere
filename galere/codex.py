@@ -12,7 +12,7 @@ from collections import deque
 from contextlib import contextmanager
 from typing import get_args
 
-from . import harness, host, prompts, runs
+from . import harness, host, prompts, runs, usage
 from .config import Effort
 from .harness import Interrupted, saved_thread, shutdown
 from .harness import prompt as worker_prompt
@@ -28,12 +28,67 @@ ACCESS_ERROR = (
 )
 
 
+class _TurnUsage:
+    """Track model responses separately from app-server usage notifications."""
+
+    def __init__(self, metrics):
+        self.metrics = metrics
+        self.seen = set()
+        self.reports = self.responses = 0
+        self.batch = None
+
+    def completed(self, kind):
+        # Parallel tools can come from one response. An answer after a tool
+        # requires another call even if the first produced no usage event.
+        if kind in {
+            "commandExecution",
+            "mcpToolCall",
+            "dynamicToolCall",
+            "fileChange",
+            "webSearch",
+            "collabAgentToolCall",
+        }:
+            if self.batch is None:
+                self.responses += 1
+            self.batch = "tools"
+        elif kind == "agentMessage":
+            if self.batch != "message":
+                self.responses += 1
+            self.batch = "message"
+
+    def update(self, report, current):
+        report = report if isinstance(report, dict) else {}
+        last = report.get("last")
+        last = last if isinstance(last, dict) else {}
+        observed = usage.report(
+            total=last.get("totalTokens"),
+            input=last.get("inputTokens"),
+            output=last.get("outputTokens"),
+            cached=last.get("cachedInputTokens"),
+        )
+        # Resume queues the thread's latest usage, including direct chats.
+        # An unchanged total can still carry a new, explicit zero in last.
+        cumulative = report.get("total")
+        if isinstance(cumulative, dict) and usage.valid(total := cumulative.get("totalTokens")):
+            key = (total, observed.get("tokens") == 0)
+            if key in self.seen:
+                return
+            self.seen.add(key)
+        if current:
+            self.batch = None
+            self.reports += 1
+            usage.merge(self.metrics, observed)
+
+    def finish(self):
+        if self.responses > self.reports or not self.reports:
+            usage.merge(self.metrics, usage.report())
+
+
 class Rejected(Error):
     """A provider decision must survive collection without replaying the request."""
 
     def __init__(self, code):
         self.code = code
-        self.metrics = {}
         super().__init__(f"Codex rejected this request ({code}). No automatic retry.")
 
 
@@ -152,66 +207,57 @@ class Client:
         return self.rpc("thread/start", args)
 
     def answer(self, thread, turn, deadline, metrics):
-        text = ""
-        seen_totals = set()
-        while True:
-            msg = self.pending.popleft() if self.pending else self.receive(deadline)
-            event, params = msg.get("method"), msg.get("params", {})
-            if params.get("threadId", thread) != thread or params.get("turnId", turn) != turn:
-                continue
-            item = params.get("item", {})
-            if event == "item/started" and item.get("type") == "commandExecution":
-                self.log.write("command", item.get("command", "")[:4000])
-            elif event == "item/completed":
-                if item.get("type") == "agentMessage":
-                    display = (item.get("moderation") or {}).get("display") or {}
-                    if display.get("mode") == "block":
-                        raise Rejected("moderation")
-                    text = item["text"]
-                    self.log.write("assistant", text)
-                elif item.get("type") == "commandExecution":
-                    self.log.write("exit", str(item.get("exitCode", item.get("status", ""))))
-                elif item.get("type") == "fileChange":
-                    self.log.write("files", ", ".join(c["path"] for c in item.get("changes", [])))
-            elif event == "thread/tokenUsage/updated":
-                # A single turn can make many model calls. "total" counts the
-                # whole thread, including earlier conversations and retries.
-                usage = params["tokenUsage"]
-                total = (usage.get("total") or {}).get("totalTokens")
-                if type(total) is int:
-                    if total in seen_totals:
-                        continue
-                    seen_totals.add(total)
-                last = {k: v for k, v in (usage.get("last") or {}).items() if type(v) is int and v >= 0}
-                if "totalTokens" not in last and "inputTokens" in last and "outputTokens" in last:
-                    last = dict(last, totalTokens=last["inputTokens"] + last["outputTokens"])
-                if "totalTokens" not in last:
-                    metrics["token_status"] = "partial"
-                for name, field in (
-                    ("tokens", "totalTokens"),
-                    ("input", "inputTokens"),
-                    ("output", "outputTokens"),
-                    ("cached", "cachedInputTokens"),
-                ):
-                    if field in last:
-                        metrics[name] = metrics.get(name, 0) + last[field]
-            elif event == "error":
-                if params.get("willRetry") is False:
-                    _check_rejection(params.get("error"))
-                self.log.write("error", params.get("error", {}).get("message", "Codex error"))
-            elif event == "turn/completed" and params["turn"]["id"] == turn:
-                final = params["turn"]
-                if final.get("status") != "completed":
-                    failure = final.get("error") or {}
-                    _check_rejection(failure)
-                    self.log.write("error", failure or final.get("status"))
-                    if isinstance(failure, dict) and failure.get("codexErrorInfo") == "modelNotFound":
-                        raise Error(
-                            "Codex could not use this model. In Team, check the Worker’s model name and "
-                            "account access or clear the field for the Codex default. Then retry this step."
-                        )
-                    raise Error("Codex did not complete this turn. See the session log.")
-                return text
+        counts = _TurnUsage(metrics)
+        try:
+            text = ""
+            while True:
+                msg = self.pending.popleft() if self.pending else self.receive(deadline)
+                event, params = msg.get("method"), msg.get("params", {})
+                if event == "thread/tokenUsage/updated":
+                    if params.get("threadId") == thread:
+                        counts.update(params.get("tokenUsage"), params.get("turnId") == turn)
+                    continue
+                if params.get("threadId", thread) != thread or params.get("turnId", turn) != turn:
+                    continue
+                # The CLI can finish a response with only a rate-limit
+                # update. Separate subsequent tools without counting the
+                # notification itself as a model call.
+                if event == "account/rateLimits/updated" and counts.batch == "tools":
+                    counts.batch = None
+                item = params.get("item", {})
+                if event == "item/started" and item.get("type") == "commandExecution":
+                    self.log.write("command", item.get("command", "")[:4000])
+                elif event == "item/completed":
+                    counts.completed(item.get("type"))
+                    if item.get("type") == "agentMessage":
+                        display = (item.get("moderation") or {}).get("display") or {}
+                        if display.get("mode") == "block":
+                            raise Rejected("moderation")
+                        text = item["text"]
+                        self.log.write("assistant", text)
+                    elif item.get("type") == "commandExecution":
+                        self.log.write("exit", str(item.get("exitCode", item.get("status", ""))))
+                    elif item.get("type") == "fileChange":
+                        self.log.write("files", ", ".join(c["path"] for c in item.get("changes", [])))
+                elif event == "error":
+                    if params.get("willRetry") is False:
+                        _check_rejection(params.get("error"))
+                    self.log.write("error", params.get("error", {}).get("message", "Codex error"))
+                elif event == "turn/completed" and params["turn"]["id"] == turn:
+                    final = params["turn"]
+                    if final.get("status") != "completed":
+                        failure = final.get("error") or {}
+                        _check_rejection(failure)
+                        self.log.write("error", failure or final.get("status"))
+                        if isinstance(failure, dict) and failure.get("codexErrorInfo") == "modelNotFound":
+                            raise Error(
+                                "Codex could not use this model. In Team, check the Worker’s model name and "
+                                "account access or clear the field for the Codex default. Then retry this step."
+                            )
+                        raise Error("Codex did not complete this turn. See the session log.")
+                    return text
+        finally:
+            counts.finish()
 
 
 def _worker_access(bound):
@@ -331,7 +377,7 @@ def quota(store):
     return readings
 
 
-def execute(store, run, workspace, log, check, timeout):
+def execute(store, run, workspace, log, check, timeout, metrics):
     cwd, env, directories = workspace
     prior = saved_thread(store, run)
     process = subprocess.Popen(
@@ -369,12 +415,10 @@ def execute(store, run, workspace, log, check, timeout):
         )
         turn = result["turn"]["id"]
         runs.identify(store, run, bound["model"], turn=turn)
-        attempt = {}
         try:
-            return client.answer(thread, turn, time.monotonic() + timeout, attempt), attempt
-        except Rejected as exc:
+            return client.answer(thread, turn, time.monotonic() + timeout, metrics)
+        except Rejected:
             # A second write to an exiting server could mask its decision.
-            exc.metrics = attempt
             raise
         except (Error, KeyboardInterrupt):
             client.send(

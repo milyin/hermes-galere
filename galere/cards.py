@@ -12,6 +12,7 @@ from .store import Error, encode
 
 DEPENDENCY_FIELDS = {"dependencies", "require_closed", "merge_evidence"}
 RUNNABLE = {"work", "delivery", "report_review", "report_apply"}
+STOPS = {"blocked", "stalled", "invalid", "quiet_host"}
 
 
 def tracking(row):
@@ -363,11 +364,7 @@ def board(tx, project):
         )
         if parent["hold"] or (
             parent["phase"] != "closed"
-            and not (
-                can_stack
-                and current(parent).get("stackable")
-                and parent["phase"] not in {"blocked", "invalid", "stalled"}
-            )
+            and not (can_stack and current(parent).get("stackable") and parent["phase"] not in STOPS)
         ):
             child["waiting"].append(parent["id"])
     for edges in children.values():
@@ -403,7 +400,9 @@ def board(tx, project):
                 run=run["id"], run_state=run["state"], run_worker=run["worker"], run_purpose=run["purpose"]
             )
     for row in rows.values():
-        row["stop"] = row["phase"] if row["phase"] in {"blocked", "stalled", "invalid"} else None
+        row["stop"] = row["phase"] if row["phase"] in STOPS else None
+        if row["phase"] == "quiet_host":
+            row["quiet_host"] = tx.option("quiet-host-" + row["id"])
         snap = row.get("snapshot") or {}
         cursor = snap or row.get("selection") or {}
         row["active_pipeline"] = cursor.get("active", row["pipeline"])
@@ -417,12 +416,15 @@ def board(tx, project):
                     "limit": snap["loop_limit"],
                     "path": visits["path"],
                 }
-        row["eligible"] = bool(
-            row["phase"] in RUNNABLE
-            and (not snap or current(row).get("worker"))
-            and not (row["run"] or row["hold"] or row["waiting"])
-        )
+        row["eligible"] = row["phase"] in RUNNABLE and available(row)
     return rows
+
+
+def available(row):
+    return bool(
+        (not row["snapshot"] or current(row).get("worker"))
+        and not (row["run"] or row["hold"] or row["waiting"])
+    )
 
 
 def _closure_requirements(tx, card, required):
@@ -608,6 +610,8 @@ def change(tx, row, **fields):
         key = "rejection-" + row["id"]
         tx.execute("DELETE FROM options WHERE name=?", key)
         forum.resolved(tx, key, "The card left the rejected step.")
+    if row["phase"] == "quiet_host" and "phase" in fields and fields["phase"] != "quiet_host":
+        tx.execute("DELETE FROM options WHERE name=?", "quiet-host-" + row["id"])
     row.update(fields)
     if fields.get("source"):
         _bind_dependencies(tx, row)
@@ -670,6 +674,7 @@ def _restart_review(tx, row, pending):
 
 
 def _reset(tx, row, pending):
+    forget_conflict(tx, row)
     _restart_review(tx, row, pending)
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
@@ -757,6 +762,8 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
             feedback=refs.get("feedback"),
             reason=reason,
         )
+    if "wait" in state or steps.has(state, "delivery", "report"):
+        forget_conflict(tx, row)
     if "wait" in state or steps.has(
         state, "delivery", "report", "review", "proposal", "assessment", "findings"
     ):
@@ -779,12 +786,65 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         ask_approval(tx, row, author)
 
 
-def advance(tx, row, result, *, links=None, reason="", run=None):
+def forget_conflict(tx, row):
+    tx.execute("DELETE FROM options WHERE name=?", "conflict-approval-" + row["id"])
+
+
+def latest_publication(tx, card, generation):
+    latest = tx.one(
+        """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
+           AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','review','report')
+           ORDER BY rowid DESC LIMIT 1""",
+        card,
+        generation,
+    )
+    return latest["metrics"] if latest else {}
+
+
+def conflict_review(tx, row):
+    """Offer the exception only for the republished set and the PR returned by Git."""
+    conflict = tx.option("conflict-approval-" + row["id"])
+    if not conflict:
+        return
+    receipt = latest_publication(tx, row["id"], row["generation"])
+    heads = receipt.get("delivery_heads", {})
+    retry = receipt.get("conflict_retry")
+    if (
+        retry
+        and row["purpose"] == "resend"
+        and retry["run"] == conflict["run"]
+        and retry["pipeline"] == row["snapshot"]["active"]
+        and retry["step"] == row["snapshot"]["state"]
+    ):
+        heads = retry["heads"]
+    pulls = conflict["evidence"]["pulls"]
+    if heads.keys() == pulls.keys() and all(
+        heads[url] == record["head"] or url == conflict["url"] for url, record in pulls.items()
+    ):
+        return dict(conflict, heads=heads)
+
+
+def fresh_publications(tx, row):
+    """After rework, prior reviews and operator comments cannot approve a fix."""
+    tx.set_option(
+        "restart-publications-" + row["id"],
+        dict(generation=row["generation"], pulls=[], existing=[]),
+    )
+
+
+def return_delivery(tx, row, reason):
+    """Follow the decision's revision route without simulating operator feedback."""
+    advance(tx, row, "revise", reason=reason, automatic=True)
+    fresh_publications(tx, row)
+    tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
+
+
+def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False, quiet_host=None):
     """The single routing rule for Workers, operations and verified events."""
     snap = live_position(row, tx.project(row["project"])["config"])
     new = flow.destination(snap, result)
     route = flow.step(snap)["on"][result]
-    if "wait" in flow.step(snap) and result == "revise":
+    if "wait" in flow.step(snap) and result == "revise" and not automatic:
         # A verified operator correction is new input. A stale publication
         # can also send the card backwards without any such intervention.
         loops.reset(tx, row["id"])
@@ -804,6 +864,11 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
                 reason=reason,
             )
         return
+    target = None
+    if route.get("complete"):
+        target = "Complete"
+    elif route.get("wait"):
+        target = "Wait for quiet host" if quiet_host else "Wait for resolution"
     tx.event(
         "pipeline.transition",
         row["project"],
@@ -815,15 +880,21 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
         result=result,
         destination=new["active"],
         state=new["state"],
-        target="Complete" if route.get("complete") else "Wait for resolution" if route.get("wait") else None,
+        target=target,
         generation=row["generation"],
     )
     if route.get("complete"):
         finish(tx, row)
     elif route.get("wait") == "resolution":
         refs = links or row["links"]
-        change(tx, row, phase="blocked", links=refs, reason=reason, failures=0, purpose="task")
-        if refs.get("question"):
+        phase = "quiet_host" if quiet_host else "blocked"
+        change(tx, row, phase=phase, links=refs, reason=reason, failures=0, purpose="task")
+        if quiet_host:
+            # Give the outgoing turn time to release the host before measuring.
+            wait = dict(limits=quiet_host, after=tx.at + 60)
+            tx.set_option("quiet-host-" + row["id"], wait)
+            tx.event("host.wait", row["project"], card=row["id"], run=run, **wait)
+        elif refs.get("question"):
             forum.automatic(
                 tx,
                 "worker-question-" + row["id"],
@@ -1032,6 +1103,8 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         raise Error("Only the operator can resume work after a provider rejection.")
     if action in {"retry", "route", "repair", "release"}:
         loops.reset(tx, row["id"])
+    if action in {"route", "repair"} or (action == "edit" and "links" in data):
+        forget_conflict(tx, row)
     if action == "edit":
         title = data.get("title", row["title"])
         priority = data.get("priority", row["priority"])
@@ -1175,7 +1248,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             raise Error("This card has no active Worker")
         runs.cancel(tx, active, action)
     elif action == "retry":
-        if row["phase"] not in {"blocked", "stalled", "invalid"}:
+        if row["phase"] not in STOPS:
             raise Error("This step is not waiting for a retry")
         change(
             tx,
@@ -1333,7 +1406,15 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, delivery_he
         refs.pop("question", None)
     if node["on"][status].get("wait") == "resolution" and reporting(row):
         refs = {**row["links"], **({"question": refs["question"]} if refs.get("question") else {})}
-    advance(tx, row, status, links=refs, reason=result.get("reason", ""), run=run["id"])
+    advance(
+        tx,
+        row,
+        status,
+        links=refs,
+        reason=result.get("reason", ""),
+        run=run["id"],
+        quiet_host=result.get("quiet_host"),
+    )
     # Follow the configured outcome even when the publication adds more
     # tasks. Only an independent goal review needs all tasks to be finished.
     if assessment and checked == "incomplete" and steps.has(current(row), "findings"):

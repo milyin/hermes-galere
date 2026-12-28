@@ -67,7 +67,7 @@ def repository(name):
     return "https://github.com/" + name + ".git"
 
 
-def _environment(store, folder):
+def git_environment(store, folder):
     env = host.environment(host.home(store), worker=True)
     env.update(
         GIT_CONFIG_GLOBAL="/dev/null",
@@ -80,7 +80,7 @@ def _environment(store, folder):
 def prepare(store, run, access, *, remote=repository, refresh=True):
     folder = directory(store, run)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    env = _environment(store, folder)
+    env = git_environment(store, folder)
     if run["card"]:
         scratch = folder.absolute() / ".tmp"
         if scratch.is_symlink():
@@ -215,15 +215,87 @@ def _checkouts(root, repos):
                 raise Error("Files remain outside the card checkouts. Check every Worker’s .tmp folder.")
 
 
+def evidence_name(run):
+    return ".review-evidence-" + run["request"]
+
+
+def _evidence_inventory(fd):
+    """Count the selected files without opening them or descending into directories."""
+    files = size = 0
+    with os.scandir(fd) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
+            if entry.name.lower() == ".git" or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise Error("Select only individual regular evidence files without links or Git metadata.")
+            files += 1
+            size += info.st_size
+    if not files:
+        raise Error("Remove the empty review evidence folder or add the selected files.")
+    return files, size
+
+
+def _save_evidence(store, run, folder):
+    """Move only this review's selection, before the ordinary whole-card inventory."""
+    root = folder.parent
+    staged = folder / evidence_name(run)
+    saved = root.with_name(root.name + ".evidence-" + run["request"])
+    try:
+        # A collector may have stopped between the atomic rename and the event commit.
+        source = staged if _directory_exists(staged) else saved
+        if source == saved and not _directory_exists(saved):
+            return
+        fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            before = os.fstat(fd)
+            files, size = _evidence_inventory(fd)
+
+            # Serialize collectors only for the move and its receipt. A later Git
+            # failure must not roll back the location of already preserved files.
+            with store.transaction() as tx:
+                if tx.run(run["id"])["handled"] or tx.one(
+                    "SELECT 1 FROM events WHERE card=? AND run=? AND kind='workspace.evidence'",
+                    run["card"],
+                    run["id"],
+                ):
+                    return
+                current = source.lstat()
+                if not os.path.samestat(before, current) or current.st_ctime_ns != before.st_ctime_ns:
+                    raise Error("The review evidence folder changed. Recheck the selection.")
+                if source == staged:
+                    if _directory_exists(saved):
+                        raise Error("Review evidence destination already exists. Keep both copies.")
+                    os.fchmod(fd, 0o700)
+                    staged.rename(saved)
+                tx.event(
+                    "workspace.evidence",
+                    run["project"],
+                    card=run["card"],
+                    run=run["id"],
+                    worker=run["worker"],
+                    folder="cards/" + saved.name,
+                    files=files,
+                    size=size,
+                )
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        raise Error(
+            "Could not save review evidence. Check the selection and scratch directory access."
+        ) from exc
+
+
 def verify_review(store, run, cfg, apps):
     """Check the current card at handoff, outside the scheduler's write transaction."""
-    root = directory(store, run).parent
+    folder = directory(store, run)
+    root = folder.parent
     repos = {r["name"].replace("/", "--"): r["name"] for r in cfg["resources"]}
-    env = _environment(store, root)
+    env = git_environment(store, root)
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
     try:
         if root.parent.parent.is_symlink():
             raise Error("Cannot verify a symbolic link as the project scratch directory.")
+        if not run["handled"]:
+            _save_evidence(store, run, folder)
         repositories = {name for _, name in _checkouts(root, repos)}
         if not repositories:
             return
@@ -337,7 +409,7 @@ def _directory_exists(path):
     except FileNotFoundError:
         return False
     if not stat.S_ISDIR(mode):
-        raise Error("Unexpected restart directory")
+        raise Error("Expected a directory without symbolic links.")
     return True
 
 

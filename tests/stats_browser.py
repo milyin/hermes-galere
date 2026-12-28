@@ -9,6 +9,8 @@ from galere import cards
 from .fake import Forge
 from .usability import run_browser_tasks
 
+IDLE = "Idle international shipping operations and logistics planning for the winter release cycle"
+
 
 def check_limit(chart, y, value):
     line = chart.locator("line")
@@ -34,6 +36,24 @@ def toggle(w, name, *, expand=False):
     expect(button).to_have_attribute("aria-expanded", "true" if expand else "false")
 
 
+def check_headings(timeline, width):
+    buttons = timeline.locator(".gl-fold")
+    expect(buttons).to_have_count(10)
+    for button in buttons.all():
+        arrow = button.locator("svg").bounding_box()
+        title = button.locator("span")
+        box = title.bounding_box()
+        assert arrow["x"] + arrow["width"] <= box["x"]
+        assert abs(arrow["y"] + arrow["height"] / 2 - box["y"] - box["height"] / 2) <= 1
+        assert title.evaluate("e => e.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(e).lineHeight))")
+    long_name = timeline.get_by_role("button", name=IDLE, exact=True)
+    expect(long_name).to_have_attribute("title", IDLE)
+    if width == 320:
+        title = long_name.locator("span")
+        expect(title).to_have_css("text-overflow", "ellipsis")
+        assert title.evaluate("e => e.scrollWidth > e.clientWidth")
+
+
 def compare_projects(w, plan, other_title):
     timeline = w.root.locator(".gl-timeline")
     expect(w.root.get_by_role("checkbox")).to_have_count(0)
@@ -43,8 +63,15 @@ def compare_projects(w, plan, other_title):
     architect = slots.get_by_role("button", name=re.compile("^Inspect lane Worker slots · 2"))
     total = timeline.get_by_text(re.compile("tokens in view$"))
     initial = total.inner_text()
+    sliders = timeline.get_by_role("slider")
+    shared = timeline.locator(".gl-timeline-group").filter(
+        has=w.page.get_by_role("button", name="Shared statistics")
+    )
+    expect(shared.get_by_role("slider")).to_have_count(sliders.count())
+    readings = [slider.get_attribute("aria-valuetext") for slider in sliders.all()]
     for width in (1280, 320):
         w.page.set_viewport_size(dict(width=width, height=700))
+        check_headings(timeline, width)
         toggle(w, "Runs · Portside")
         expect(job).to_have_count(0)
         expect(task).to_be_visible()
@@ -54,11 +81,26 @@ def compare_projects(w, plan, other_title):
         expect(w.button("Tasks · Portside")).to_have_count(0)
         expect(slots).to_have_count(1)
         w.has("Peak 0 · Limit 1")
-        expect(w.button("Runs · Idle")).to_have_attribute("aria-expanded", "true")
+        expect(w.button("Runs · " + IDLE)).to_have_attribute("aria-expanded", "true")
         w.button(other_title).press("Enter")
         expect(w.dialog("Card IDLE-local-1")).to_contain_text(other_title)
         w.close()
         toggle(w, "Installation Staff")
+        expect(total).to_have_text(initial)
+        toggle(w, "Shared statistics")
+        expect(sliders).to_have_count(0)
+        expect(shared.locator('[tabindex="0"]')).to_have_count(0)
+        expect(total).to_have_count(0)
+        expect(w.button(other_title)).to_be_visible()
+        expect(w.button("Portside")).to_have_attribute("aria-expanded", "false")
+        expect(w.button("Installation Staff")).to_have_attribute("aria-expanded", "false")
+        w.audit(f"folded-shared-{width}")
+        toggle(w, "Shared statistics", expand=True)
+        assert [slider.get_attribute("aria-valuetext") for slider in sliders.all()] == readings
+        w.page.keyboard.press("Tab")
+        expect(sliders.first).to_be_focused()
+        w.page.keyboard.press("Shift+Tab")
+        expect(w.button("Shared statistics")).to_be_focused()
         toggle(w, "Installation Staff", expand=True)
         expect(w.root.get_by_role("slider", name="CPU readings")).to_be_visible()
         expect(w.root.get_by_role("slider", name="Codex primary · 5h readings")).to_be_visible()
@@ -141,9 +183,9 @@ def scenarios(w):
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     task.hover()
     expect(task).to_have_attribute(
-        "title", f"{name} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 token usage"
+        "title", f"{name} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 tokens · partial"
     )
-    expect(task).to_have_accessible_description(re.compile("312 token usage"))
+    expect(task).to_have_accessible_description(re.compile("312 tokens · partial"))
     task.click()
     dialog = w.dialog(f"Card {name}")
     expect(dialog).to_contain_text("Collect notes")
@@ -247,7 +289,7 @@ def scenarios(w):
     expect(slots.locator(".run")).to_have_count(3)
     tracks.last.get_by_role("button").press("Enter")
     expect(w.dialog("Architect")).to_contain_text(plan)
-    expect(w.dialog("Architect")).to_contain_text("Unavailable")
+    expect(w.dialog("Architect")).to_contain_text("Pending")
     expect(w.dialog("Architect")).not_to_contain_text("Card disk")
     w.click("View session")
     w.has("Working on the test task")
@@ -345,7 +387,7 @@ def scenarios(w):
     expect(w.root.locator(".gl-lane-name, .gl-slot-tracks")).to_have_count(0)
     toggle(w, "Tasks · Portside", expand=True)
     task.wait_for()
-    expect(task).to_have_attribute("title", re.compile("Token usage unavailable"))
+    expect(task).to_have_attribute("title", re.compile("Tokens pending"))
     expect(slots).to_have_count(0)
     expect(primary).to_be_visible()
     toggle(w, "Runs · Portside", expand=True)
@@ -361,14 +403,14 @@ def scenarios(w):
         "card.create", dict(project=project, title="Discarded", links={"task": "work:discarded"})
     )
     home.service.operator("card.delete", dict(project=project, card=deleted))
-    idle = home.create(name="Idle")
+    idle = home.create(name=IDLE)
     title = "Collect release notes for all projects and verify every delivery link"
     long_card = home.service.operator(
         "card.create", dict(project=idle, title=title, links={"task": "work:release"})
     )
     w.click("Refresh")
     w.field("Interval").select_option("3600")
-    expect(task).to_have_attribute("title", re.compile("624 token usage"))
+    expect(task).to_have_attribute("title", re.compile("624 tokens"))
     expect(lane.locator("p")).to_have_text(
         "accept from review → Delivery decision · No active run · develop / decision"
     )
@@ -386,9 +428,7 @@ def scenarios(w):
     archived = w.root.locator(".gl-task-row .gl-lane-name b")
     expect(archived).to_have_text("Deleted card")
     expect(w.button("Copy card name PORT-local-2")).to_be_visible()
-    expect(archived).to_have_attribute(
-        "title", "PORT-local-2 Deleted card\n0s work\n0s wait\nToken usage unavailable"
-    )
+    expect(archived).to_have_attribute("title", "PORT-local-2 Deleted card\n0s work\n0s wait")
     expect(w.button("Copy card name IDLE-local-1")).to_be_visible()
     long_task = w.button(title)
     expect(long_task).to_have_css("text-overflow", "ellipsis")
@@ -565,7 +605,7 @@ def scenarios(w):
 
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.nav("Projects")
-    w.click("Idle")
+    w.click(IDLE)
     w.tab("Cards")
     card_tree(w, idle, long_card, title)
     queued_transfer(w)
