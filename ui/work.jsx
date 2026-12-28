@@ -991,6 +991,7 @@ export function Cards({ scoped = false }) {
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
   const filterButton = useRef()
+  const filterSearch = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
@@ -1003,6 +1004,11 @@ export function Cards({ scoped = false }) {
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
+  function applyToolbarSearch(value, target = toolbarSearch) {
+    // The action button disappears when the results change.
+    target.current.focus()
+    setBoardQuery(value)
+  }
   function update(patch) {
     const next = { ...view, ...patch }
     setView(next)
@@ -1040,8 +1046,8 @@ export function Cards({ scoped = false }) {
         </div>
         <input
           type="search"
-          size={17}
           ref={toolbarSearch}
+          size={17}
           aria-label="Search all cards"
           placeholder="Search all cards"
           title="Search this board by name, issue number, title, ID or link, ignoring filters"
@@ -1070,11 +1076,12 @@ export function Cards({ scoped = false }) {
           {searching && (
             <div className="gl-row">
               <p>Clear the toolbar search to apply these filters.</p>
-              <Button onClick={() => setBoardQuery('')}>Clear toolbar search</Button>
+              <Button onClick={() => applyToolbarSearch('', filterSearch)}>Clear toolbar search</Button>
             </div>
           )}
           <Input
             type="search"
+            ref={filterSearch}
             label="Search cards"
             placeholder="Name, title, ID or link"
             value={query}
@@ -1211,7 +1218,7 @@ export function Cards({ scoped = false }) {
           <Empty>
             <div className="gl-stack">
               <b>No cards match this search.</b>
-              <Button onClick={() => setBoardQuery('')}>Clear search</Button>
+              <Button onClick={() => applyToolbarSearch('')}>Clear search</Button>
             </div>
           </Empty>
         ) : (
@@ -1219,7 +1226,7 @@ export function Cards({ scoped = false }) {
             <div className="gl-stack">
               <b>No cards match this view.</b>
               {query.trim() && (
-                <Button onClick={() => setBoardQuery(query)}>Search without filters</Button>
+                <Button onClick={() => applyToolbarSearch(query)}>Search without filters</Button>
               )}
               <Button
                 onClick={() => {

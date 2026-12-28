@@ -653,17 +653,18 @@ def test_repeated_confirmation_of_same_delivery_is_not_fresh_human_input(tmp_pat
     assert "develop/merge" in lab.board()[card]["reason"]
 
 
-def test_external_change_to_integrated_heads_refreshes_assessment_budget(tmp_path):
+def test_external_change_to_integrated_heads_preserves_assessment_budget(tmp_path):
     from .test_planning import approve, candidate
 
     lab, parent, _, _ = candidate(tmp_path)
     approve(lab, parent)
     with lab.store.transaction(read=True) as tx:
-        assert loops.read(tx, tx.card(parent))["counts"]["umbrella/assess"] == 1
+        visits = loops.read(tx, tx.card(parent))
+        assert visits["counts"] == {"umbrella/assess": 1, "umbrella/review": 1}
     lab.forge.targets["demo/project"] = "2" * 40
     lab.reconcile_sources()
     with lab.store.transaction(read=True) as tx:
-        assert loops.read(tx, tx.card(parent))["counts"] == {}
+        assert loops.read(tx, tx.card(parent)) == visits
     lab.engine.tick(timers=False)
     assert lab.active("Architect")["card"] == parent
 

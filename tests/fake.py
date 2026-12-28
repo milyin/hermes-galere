@@ -105,10 +105,14 @@ class Forge:
         self.issues = {}
         self.pulls = {}
         self.targets = {"demo/project": HEAD}
+        self.advances = set()
         self.lose_close = False
 
     def heads(self):
         return dict(self.targets)
+
+    def advanced(self, repo, base, head):
+        return (repo, base, head) in self.advances
 
     def open(self, url=ISSUE, author="operator", label="build"):
         assert url not in self.issues

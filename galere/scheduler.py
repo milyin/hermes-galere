@@ -736,6 +736,8 @@ class Scheduler:
         if not repeat:
             return False
         reason, source_run = repeat
+        if cards.tracking(card) and card["reason"]:
+            reason += " " + card["reason"]
         cards.change(tx, card, phase="stalled", reason=reason)
         tx.notice(
             "incident-" + card["id"],
