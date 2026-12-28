@@ -75,7 +75,7 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
                 item.rename(selection / item.name)
         if case == "offline" and status == "accept":
             (tmp_path / "two").rename(tmp_path / "unavailable")
-        return encode(dict(request=run["request"], status=status)), {}
+        return encode(dict(request=run["request"], status=status))
 
     def invoke():
         run = lab.engine.reserve_next(lab.project)

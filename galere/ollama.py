@@ -10,7 +10,7 @@ import time
 from contextlib import ExitStack
 from uuid import uuid4
 
-from . import harness, host, logs, protocol, runs, steps
+from . import harness, host, logs, protocol, runs, steps, usage
 from .store import Error, encode
 
 URL = "http://127.0.0.1:11434"
@@ -322,7 +322,7 @@ def _history(store, run):
     return history
 
 
-def execute(store, run, workspace, log, check, timeout, *, supervisor_abort=None):
+def execute(store, run, workspace, log, check, timeout, metrics, *, supervisor_abort=None):
     def check_turn():
         try:
             check()
@@ -332,7 +332,7 @@ def execute(store, run, workspace, log, check, timeout, *, supervisor_abort=None
             raise
 
     with ExitStack() as on_abort:
-        result = _execute(store, run, workspace, log, check_turn, timeout, on_abort)
+        result = _execute(store, run, workspace, log, check_turn, timeout, metrics, on_abort)
         check()
         # A valid model reply can still be interrupted during publication checks.
         cleanup = on_abort.pop_all()
@@ -341,7 +341,7 @@ def execute(store, run, workspace, log, check, timeout, *, supervisor_abort=None
         return result
 
 
-def _execute(store, run, workspace, log, check, timeout, on_abort):
+def _execute(store, run, workspace, log, check, timeout, metrics, on_abort):
     config = run["config"]
     thread = harness.saved_thread(store, run) or str(uuid4())
     access = (
@@ -353,7 +353,7 @@ def _execute(store, run, workspace, log, check, timeout, on_abort):
     shell = bool(run["project"] and config.get("ollama_shell"))
     backend = access["backend"]
     log.write("progress", f"Using {model} · local Ollama ({backend})")
-    metrics = dict(input=0, output=0, tokens=0, backend=backend)
+    metrics["backend"] = backend
     if _requires_publication(store, run):
         reason = (
             "This step needs publication. Assign a Worker with write access. This Ollama Worker is read-only."
@@ -362,7 +362,8 @@ def _execute(store, run, workspace, log, check, timeout, on_abort):
         protocol.decode(raw, run)
         log.write("progress", "Galère stopped before inference because the Worker cannot publish.")
         log.write("result", raw)
-        return raw, metrics
+        metrics.update(usage.report(input=0, output=0))
+        return raw
     messages = _messages(store, run, workspace, log, shell)
     payload = dict(
         model=model + ":local",
@@ -394,7 +395,13 @@ def _execute(store, run, workspace, log, check, timeout, on_abort):
             )
         if len(encode(messages).encode()) > 6000:
             payload["options"]["num_ctx"] = 8192
-        response = _request(store, check, deadline - time.monotonic(), backend=backend, payload=payload)
+        try:
+            response = _request(store, check, deadline - time.monotonic(), backend=backend, payload=payload)
+        except (Error, KeyboardInterrupt):
+            usage.merge(metrics, usage.report())
+            raise
+        observed = usage.report(input=response.get("prompt_eval_count"), output=response.get("eval_count"))
+        usage.merge(metrics, observed)
         message = response.get("message")
         if (
             response.get("done") is not True
@@ -407,15 +414,12 @@ def _execute(store, run, workspace, log, check, timeout, on_abort):
         ):
             raise Error("Ollama returned an incomplete or unexpected reply. Try a shorter task.")
         for key, field in (
-            ("input", "prompt_eval_count"),
-            ("output", "eval_count"),
             ("prompt_ns", "prompt_eval_duration"),
             ("generation_ns", "eval_duration"),
         ):
             value = response.get(field)
             if type(value) is int and value >= 0:
                 metrics[key] = metrics.get(key, 0) + value
-        metrics["tokens"] = metrics["input"] + metrics["output"]
         if planning_command:
             message = ollama_shell.routine_call(message)
         if message.get("tool_calls"):
@@ -466,5 +470,5 @@ def _execute(store, run, workspace, log, check, timeout, on_abort):
             if not shell and "memory" in result:
                 raise Error("A read-only task cannot update project memory.")
         log.write("assistant", raw)
-        return raw, metrics
+        return raw
     raise Error("Ollama reached the tool call limit. Split the task into smaller steps.")
