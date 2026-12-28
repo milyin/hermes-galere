@@ -221,7 +221,7 @@ A benchmark can run out of quiet time partway through a comparison. For example,
 
 After at least a minute, the scheduler checks CPU load when the card could otherwise start. Each pass takes at most one two-second sample for all such cards. A busy host, unavailable readings or a missing selected CPU keeps the card waiting without a Worker turn. Other work can use the free slot. Pauses, holds, prerequisites and [machine limits](SCHEDULES.md#machine-limits) still apply.
 
-When the sample meets the limits, the same step resumes with its saved session and links. Only one automatically resumed benchmark runs at a time across projects. The host remains shared. The Worker must still check load during the benchmark and discard or repeat any measurements the test rejects.
+When the sample meets the limits, the same step resumes with its saved session and links. Only one automatically resumed benchmark runs at a time across projects. If a launch fails or a reply goes missing, an automatic retry needs a fresh qualifying sample. The Worker receives both the saved instructions for continuing and the latest error. The host remains shared. The Worker must still check load during the benchmark and discard or repeat any measurements the test rejects.
 
 **Retry step** clears the CPU wait if you need to correct a limit or resume manually. Each Worker turn counts toward the [visit limit](PIPELINES.md#stop-repeated-work). CPU checks cost no visits. An ordinary **Blocked** result stays blocked even if its explanation mentions CPU load.
 

@@ -40,7 +40,9 @@ def quiet_host(w, folder):
         quiet_host={"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}},
     )
     home.now += 60
-    with patch("psutil.cpu_percent", return_value=[50, 25, 30, 30, 50, 40, 10, 5]):
+    with patch(
+        "galere.scheduler.logical_cpu_load", return_value=dict(enumerate([50, 25, 30, 30, 50, 40, 10, 5]))
+    ):
         home.engine.dispatch()
     assert not home.pending
     w.click("Refresh")

@@ -6,8 +6,11 @@ import math
 import os
 import re
 import shutil
+import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from random import choices
 
 import psutil
@@ -315,34 +318,74 @@ def measure(path):
     return metrics
 
 
+def _cpu_ticks():
+    """Keep the logical CPU labels from the same snapshot as the counters."""
+    result = {}
+    with (Path(psutil.PROCFS_PATH) / "stat").open("rb") as stream:
+        for line in stream:
+            label, *fields = line.split()
+            if not label.startswith(b"cpu"):
+                break
+            if label == b"cpu":
+                continue
+            # guest and guest_nice already contribute to user and nice.
+            user, nice, system, idle, iowait, irq, softirq, steal = map(int, fields[:8])
+            busy = user + nice + system + irq + softirq + steal
+            result[int(label[3:])] = busy, idle + iowait
+    return result
+
+
+def logical_cpu_load():
+    """Return percentages by ID, or None when only host-wide sampling is supported."""
+    if not sys.platform.startswith("linux"):
+        return None
+    before = _cpu_ticks()
+    time.sleep(2)
+    after = _cpu_ticks()
+    if before.keys() != after.keys():
+        return {}
+    load = {}
+    for cpu, (busy, idle) in after.items():
+        busy -= before[cpu][0]
+        idle -= before[cpu][1]
+        if busy < 0 or idle < 0 or busy + idle == 0:
+            return {}
+        load[cpu] = 100 * busy / (busy + idle)
+    return load
+
+
 @dataclass
 class QuietSample:
     """One on-demand, installation-wide observation per dispatch pass."""
 
     at: float | None = None
-    load: list[float] | None = None
+    busy: float | None = None
+    per_cpu: dict[int, float] | None = None
+    consumed: bool = False
 
     def measure(self, store):
-        # The host can be busy even when Galère itself has no active Workers.
-        # Never sleep with a database transaction open.
+        # Never sleep with a database transaction open. A compact list of
+        # percentages is sufficient only for the sum, never for pinned CPUs.
+        self.at = store.now()
         try:
-            load = psutil.cpu_percent(interval=2, percpu=True)
-            if load and all(0 <= value <= 100 for value in load):
-                self.load = load
+            self.per_cpu = logical_cpu_load()
+            values = (
+                psutil.cpu_percent(interval=2, percpu=True) if self.per_cpu is None else self.per_cpu.values()
+            )
+            if values and all(0 <= value <= 100 for value in values):
+                self.busy = math.fsum(values) / 100
         except (NotImplementedError, OSError, ValueError, TypeError, psutil.Error):
             pass
-        self.at = store.now()
 
     def check(self, limits):
-        if not self.load:
+        if self.busy is None:
             return False, "CPU readings unavailable"
-        busy = math.fsum(self.load)
-        summary = f"{busy / 100:g} busy CPUs"
-        allowed = busy <= 100 * limits["max_busy_cpus"]
+        summary = f"{self.busy:g} busy CPUs"
+        allowed = self.busy <= limits["max_busy_cpus"]
         if selected := limits.get("per_cpu"):
-            if max(selected["ids"]) >= len(self.load):
+            if self.per_cpu is None or any(i not in self.per_cpu for i in selected["ids"]):
                 return False, "Selected CPU unavailable"
-            peak = max(self.load[i] for i in selected["ids"])
+            peak = max(self.per_cpu[i] for i in selected["ids"])
             summary += f", selected CPU peak {peak:g}%"
             allowed = allowed and peak <= selected["max_percent"]
         return allowed, summary
@@ -452,6 +495,15 @@ class _CheckScratch:
         )
 
 
+def _restore_quiet_wait(tx, row, run, error=""):
+    """Return an interrupted workload to admission before its run context expires."""
+    if limits := run["context"].get("quiet_host"):
+        wait = dict(limits=limits, after=tx.at, previous_error=error)
+        tx.set_option("quiet-host-" + row["id"], wait)
+        cards.change(tx, row, phase="quiet_host", reason=run["context"]["reason"])
+        tx.event("host.wait", row["project"], card=row["id"], run=run["id"], limits=limits, after=tx.at)
+
+
 def _retry(tx, row, run, reason):
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
@@ -459,6 +511,7 @@ def _retry(tx, row, run, reason):
         incident(tx, run, "Repeated missing or invalid replies")
     else:
         cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
+        _restore_quiet_wait(tx, row, run, reason)
         tx.event("result.retry", run["project"], card=row["id"], run=run["id"], attempt=failures)
 
 
@@ -679,7 +732,7 @@ class Scheduler:
         if card:
             context["source"] = card["source"]
             if card["purpose"] == "resend" and card["reason"]:
-                context["previous_error"] = card["reason"]
+                context["previous_error"] = card.get("quiet_host", {}).get("previous_error", card["reason"])
             context["evidence"] = card["acceptance"]
             context["dependencies"] = [
                 d["links"]
@@ -911,6 +964,10 @@ class Scheduler:
                         AND json_type(context,'$.pending_check') IS NULL LIMIT 1
                     """):
                         continue
+                    # A failed launch releases its slot synchronously. Its sample
+                    # cannot authorize a resend or a second benchmark in this pass.
+                    if sample.consumed:
+                        continue
                     if sample.at is None:
                         return sample
                     # Discard stale observations after slow launches or lock contention.
@@ -921,6 +978,7 @@ class Scheduler:
                         if wait.get("reading") != reading:
                             tx.set_option("quiet-host-" + card["id"], dict(wait, reading=reading))
                         continue
+                    sample.consumed = True
                     cards.change(tx, card, phase=flow.phase(snap))
                     tx.event("host.resumed", project, card=card["id"], reading=reading)
                 if not card["snapshot"]:
@@ -1180,6 +1238,8 @@ class Scheduler:
             outcome, state = None, "finished"
             if run["cancel"] or (card and (not row or row["generation"] != run["generation"])):
                 reason, state = run["cancel"] or "superseded", "cancelled"
+                if reason in {"park", "take"} and row and row["generation"] == run["generation"]:
+                    _restore_quiet_wait(tx, row, run)
                 if reason == "terminate" and "forum" in run["context"]:
                     forum.finish_turn(tx, run, reason)
                 if reason == "terminate" and row and row["generation"] == run["generation"]:
@@ -1213,6 +1273,7 @@ class Scheduler:
                 outcome = "dialogue"
             elif row and row["hold"]:
                 outcome = "held"
+                _restore_quiet_wait(tx, row, run)
                 if row["hold"] == "controlled":
                     cards.change(tx, row, purpose="resend")
             elif run["kind"] == "merge":
