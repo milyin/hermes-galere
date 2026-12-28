@@ -16,7 +16,7 @@ Open **Cards** to follow a particular task. **Stats → Runs and skips** shows w
 | --- | --- | --- |
 | `develop` | An ordinary issue enters the project. | Review the proposed changes on GitHub. Approve the current PRs or ask for revisions. |
 | `report` | A Worker finishes an investigation without a mergeable delivery and returns `report`. | Discuss the Architect’s proposal on the original issue. Approve the latest plan or explain what to change. |
-| `umbrella` | An open issue has your intake label and `umbrella`. | Read the independent review of the **whole goal**, then explicitly agree to closure or explain the gap on the umbrella issue. |
+| `umbrella` | An open issue has your intake label and `umbrella`. | Read the independent review of the **whole goal**. Close the umbrella as **completed**, approve in a comment or explain the gap. |
 
 **Development** follows `develop → review → decision → merge → close`. The Developer returns `ready` with the proposed delivery. The Reviewer can `decline` it for rework or `accept` it for your decision. After your approval the [merge queue](CARDS.md#merge-queues) waits for prerequisites to close. Galère verifies what landed before closing the task. Documentation and measurement PRs follow the same path.
 
@@ -168,7 +168,7 @@ The preview checks the draft and the JSON Schema. It runs locally without starti
 
 ## Stop repeated work
 
-In **Workflow → Pipelines → Defaults & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
+In **Workflow → Pipelines → Defaults & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. When a target change sends an umbrella back for assessment, its previous visits still count. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
 
 Open the stalled card. Compare the route in **Stats → Runs and skips** with the last replies. **Retry step** starts a fresh count on the captured workflow. If you fixed the workflow itself, use [Restart card](CARDS.md#retry-park-restart-or-delete) to capture the corrected version.
 

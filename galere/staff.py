@@ -146,7 +146,7 @@ COMMANDS = {
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. When destination.wait is proposal, send corrections, rejection or questions to the Architect.",
-        "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.",
+        "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For an umbrella, omit comment if the operator closed it as completed after the latest successful review. Otherwise supply a fresh approval comment, even on a closed issue. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.",
         "close": "card. Verify landing first.",
     },
     "ProjectManager": {

@@ -312,7 +312,8 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
         assert not api.unexpected
 
 
-def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
+@pytest.mark.parametrize("consent", ["comment", "closure"])
+def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch, consent):
     schedules = {"plan": {"agent": "Architect", "assignment": "plan", "cron": "0 8 * * *"}}
     with worker_origin(tmp_path, monkeypatch, schedules=schedules) as (
         lab,
@@ -351,18 +352,33 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
         assert row["plan"]["targets"] == {"demo/project": api.head}
         assert api.forge.issues[ISSUE]["state"] == "open" and not active
         assert not api.merged and not api.unexpected
-        decision = item(
-            "operator",
-            ISSUE + "#issuecomment-3",
-            "I agree to close this whole objective.",
-            updated_at="2026-01-01T04:05:00Z",
-        )
-        api.forge.issues[ISSUE]["comments_log"].append(decision)
-        lab.tool("confirm", card=card, comment=decision["html_url"])
+        if consent == "closure":
+            api.forge.issues[ISSUE].update(
+                state="closed",
+                state_reason="completed",
+                closed_by={"login": "operator"},
+                closed_at="2026-01-01T04:05:00Z",
+            )
+            # Advance main before the first scan of the completed issue.
+            reviewed = api.head
+            api.head = api.git.integrate(reviewed)
+            lab.reconcile_sources()
+            lab.tool("confirm", card=card)
+            assert lab.board()[card]["plan"]["targets"] == {"demo/project": reviewed}
+        else:
+            decision = item(
+                "operator",
+                ISSUE + "#issuecomment-3",
+                "I agree to close this whole objective.",
+                updated_at="2026-01-01T04:05:00Z",
+            )
+            api.forge.issues[ISSUE]["comments_log"].append(decision)
+            lab.tool("confirm", card=card, comment=decision["html_url"])
         lab.tool("close", card=card)
         assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
         assert not api.unexpected and len(calls) == 4
-        assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PATCH"]
+        expected = ["POST", "POST"] + (["PATCH"] if consent == "comment" else [])
+        assert [x[0] for x in api.requests if x[0] != "GET"] == expected
 
 
 @pytest.mark.parametrize("architect", ["codex", "copilot"])

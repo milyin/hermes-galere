@@ -987,6 +987,9 @@ export function Cards({ scoped = false }) {
   const cards = scoped ? state.cards : state.allCards
   const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
   const [query, search] = useState('')
+  const [boardQuery, setBoardQuery] = useState('')
+  const toolbarSearch = useRef()
+  const filterSearch = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
@@ -996,8 +999,13 @@ export function Cards({ scoped = false }) {
     return saved
   })
   const [shortcut, choose] = useState(destination)
-  const { rows, filters, active } = cardBoard(cards, view.filters, shortcut, query)
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
+  function applyToolbarSearch(value, target = toolbarSearch) {
+    // The action button disappears when the results change.
+    target.current.focus()
+    setBoardQuery(value)
+  }
   function update(patch) {
     const next = { ...view, ...patch }
     setView(next)
@@ -1033,9 +1041,24 @@ export function Cards({ scoped = false }) {
           <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
           <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
         </div>
+        <input
+          type="search"
+          ref={toolbarSearch}
+          size={17}
+          aria-label="Search all cards"
+          placeholder="Search all cards"
+          title="Search this board by name, issue number, title, ID or link, ignoring filters"
+          value={boardQuery}
+          onChange={(event) => setBoardQuery(event.target.value)}
+        />
         <ListDialog
           active={active}
-          summary={rows.length + ' of ' + cards.length + ' cards'}
+          summary={
+            <>
+              {rows.length} of {cards.length} cards
+              {searching && <><br />Filters paused</>}
+            </>
+          }
           clear={() => {
             search('')
             selectFacts({ scope: [] })
@@ -1046,8 +1069,15 @@ export function Cards({ scoped = false }) {
             selectFacts(defaultFilters)
           }}
         >
+          {searching && (
+            <div className="gl-row">
+              <p>Clear the toolbar search to apply these filters.</p>
+              <Button onClick={() => applyToolbarSearch('', filterSearch)}>Clear toolbar search</Button>
+            </div>
+          )}
           <Input
             type="search"
+            ref={filterSearch}
             label="Search cards"
             placeholder="Name, title, ID or link"
             value={query}
@@ -1179,10 +1209,20 @@ export function Cards({ scoped = false }) {
             {(scoped || state.projects.length === 1) && <Intake />}
             <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
           </div>
+        ) : searching ? (
+          <Empty>
+            <div className="gl-stack">
+              <b>No cards match this search.</b>
+              <Button onClick={() => applyToolbarSearch('')}>Clear search</Button>
+            </div>
+          </Empty>
         ) : (
           <Empty>
             <div className="gl-stack">
               <b>No cards match this view.</b>
+              {query.trim() && (
+                <Button onClick={() => applyToolbarSearch(query)}>Search without filters</Button>
+              )}
               <Button
                 onClick={() => {
                   search('')
@@ -1589,7 +1629,6 @@ function NextAction({ row, queued, terminal }) {
   const proposer = assigned(row, project.config, 'proposal', 'revise')
   const applying = assigned(row, project.config, 'plan', 'approve')
   const assessor = assigned(row, project.config, 'assessment', 'done')
-  const reviewer = assigned(row, project.config, 'findings')
   const { wait, operation } = row.destination || {}
   const proposing = publishes(node, 'proposal')
   const integrating = operation === 'merge'
@@ -1631,9 +1670,17 @@ function NextAction({ row, queued, terminal }) {
       return 'Reply on the original issue as @' + project.config.operator +
         '. Approve the proposed plan, reject it or explain what to change. Send questions and corrections to ' +
         proposer + ' there. Final approval authorizes the plan updates and closes this investigation once they are recorded.'
-    if (wait === 'objective')
-      return 'Read the plan and the independent review by ' + reviewer +
-        '. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
+    if (wait === 'objective') {
+      const closure = row.objective_closure
+      const operator = '@' + project.config.operator
+      if (closure?.reason)
+        return closure.reason + ' To approve the whole goal, read the latest review and post a fresh approval comment as ' +
+          operator + '. You can leave the issue closed.'
+      if (closure)
+        return '@' + closure.closed_by + ' closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.'
+      return 'Read the latest independent review. To approve the whole goal as ' + operator +
+        ', close the umbrella as completed on GitHub or post an approval comment on the issue.'
+    }
     if (wait === 'delivery')
       return row.source
         ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
@@ -1687,6 +1734,13 @@ function NextAction({ row, queued, terminal }) {
         {operation === 'subtasks' && <Doc topic="planning">Planning and independent review</Doc>}
         {report && <Doc topic="reports">How report decisions work</Doc>}
       </div>
+      {wait === 'objective' && (
+        <div className="gl-row">
+          <Link url={row.source}>Open umbrella issue</Link>
+          <Link url={row.links.report}>Read latest review</Link>
+          <Link url={row.links.plan}>Read plan</Link>
+        </div>
+      )}
       {report && (
         <div className="gl-row">
           <Link url={row.links.report}>Read report</Link>

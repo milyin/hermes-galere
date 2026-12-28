@@ -1,4 +1,4 @@
-const GALERE_BUILD = "28599c5b9e90839c";
+const GALERE_BUILD = "9f434c37d9a3e801";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1870,14 +1870,16 @@ function matchesFacts(row, filters) {
     return !value || value === (read(row) || "-");
   });
 }
-function cardBoard(cards, saved, shortcut, query) {
+function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
   const filters = shortcut === "All" ? allFilters : shortcut ? { ...defaultFilters, project: saved.project } : saved;
   const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match;
   const customFilters = filters.scope.join() !== "open" || filters.hold !== "unparked" || Object.keys(filters).some((k) => !["scope", "hold"].includes(k) && filters[k]);
+  const searching = !!boardQuery.trim();
+  const term = searching ? boardQuery : query;
   const rows = cards.filter(
-    (r) => (!special || special(r)) && matchesFacts(r, filters) && matchesSearch(query, r.name, r.title, r.id, ...Object.values(r.links))
+    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
   ).sort(priorityOrder);
-  return { rows, filters, active: !!(query || special || customFilters) };
+  return { rows, filters, searching, active: !!(query || special || customFilters) };
 }
 
 // projects.jsx
@@ -3427,6 +3429,9 @@ function Cards({ scoped = false }) {
   const cards = scoped ? state.cards : state.allCards;
   const disk = useQuery("workspace_usage", { project: scoped ? state.project.id : "" }, 6e4);
   const [query, search] = useState7("");
+  const [boardQuery, setBoardQuery] = useState7("");
+  const toolbarSearch = useRef5();
+  const filterSearch = useRef5();
   const storageKey = scoped ? "cardFacts." + state.project.id : "cardFacts.all";
   const [view, setView] = useState7(() => {
     const saved = ctx.storage.get(storageKey, defaultView);
@@ -3436,8 +3441,12 @@ function Cards({ scoped = false }) {
     return saved;
   });
   const [shortcut, choose] = useState7(destination);
-  const { rows, filters, active } = cardBoard(cards, view.filters, shortcut, query);
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
+  function applyToolbarSearch(value, target = toolbarSearch) {
+    target.current.focus();
+    setBoardQuery(value);
+  }
   function update(patch) {
     const next = { ...view, ...patch };
     setView(next);
@@ -3464,10 +3473,23 @@ function Cards({ scoped = false }) {
     },
     /* @__PURE__ */ React9.createElement("div", { className: "gl-switch", role: "group", "aria-label": "Cards view" }, /* @__PURE__ */ React9.createElement("button", { "aria-pressed": !tree, onClick: () => update({ tree: false }) }, "List"), /* @__PURE__ */ React9.createElement("button", { "aria-pressed": tree, onClick: () => update({ tree: true }) }, "Tree")),
     /* @__PURE__ */ React9.createElement(
+      "input",
+      {
+        type: "search",
+        ref: toolbarSearch,
+        size: 17,
+        "aria-label": "Search all cards",
+        placeholder: "Search all cards",
+        title: "Search this board by name, issue number, title, ID or link, ignoring filters",
+        value: boardQuery,
+        onChange: (event) => setBoardQuery(event.target.value)
+      }
+    ),
+    /* @__PURE__ */ React9.createElement(
       ListDialog,
       {
         active,
-        summary: rows.length + " of " + cards.length + " cards",
+        summary: /* @__PURE__ */ React9.createElement(React9.Fragment, null, rows.length, " of ", cards.length, " cards", searching && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("br", null), "Filters paused")),
         clear: () => {
           search("");
           selectFacts({ scope: [] });
@@ -3478,10 +3500,12 @@ function Cards({ scoped = false }) {
           selectFacts(defaultFilters);
         }
       },
+      searching && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("p", null, "Clear the toolbar search to apply these filters."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("", filterSearch) }, "Clear toolbar search")),
       /* @__PURE__ */ React9.createElement(
         Input,
         {
           type: "search",
+          ref: filterSearch,
           label: "Search cards",
           placeholder: "Name, title, ID or link",
           value: query,
@@ -3570,7 +3594,7 @@ function Cards({ scoped = false }) {
         { label: "Updated", narrow: true, render: ({ row }) => /* @__PURE__ */ React9.createElement("small", null, format(row.changed, true)) }
       ]
     }
-  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, (scoped || state.projects.length === 1) && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React9.createElement(
+  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, (scoped || state.projects.length === 1) && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(
     Button,
     {
       onClick: () => {
@@ -3856,7 +3880,6 @@ function NextAction({ row, queued, terminal }) {
   const proposer = assigned(row, project.config, "proposal", "revise");
   const applying = assigned(row, project.config, "plan", "approve");
   const assessor = assigned(row, project.config, "assessment", "done");
-  const reviewer = assigned(row, project.config, "findings");
   const { wait, operation } = row.destination || {};
   const proposing = publishes(node, "proposal");
   const integrating = operation === "merge";
@@ -3886,8 +3909,15 @@ function NextAction({ row, queued, terminal }) {
       return "Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with " + step + ".";
     if (wait === "proposal")
       return "Reply on the original issue as @" + project.config.operator + ". Approve the proposed plan, reject it or explain what to change. Send questions and corrections to " + proposer + " there. Final approval authorizes the plan updates and closes this investigation once they are recorded.";
-    if (wait === "objective")
-      return "Read the plan and the independent review by " + reviewer + ". If the entire goal is met, explicitly agree to close the umbrella in an issue comment.";
+    if (wait === "objective") {
+      const closure = row.objective_closure;
+      const operator = "@" + project.config.operator;
+      if (closure?.reason)
+        return closure.reason + " To approve the whole goal, read the latest review and post a fresh approval comment as " + operator + ". You can leave the issue closed.";
+      if (closure)
+        return "@" + closure.closed_by + " closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.";
+      return "Read the latest independent review. To approve the whole goal as " + operator + ", close the umbrella as completed on GitHub or post an approval comment on the issue.";
+    }
     if (wait === "delivery")
       return row.source ? "On GitHub, approve the current pull request or confirm agreement in the linked discussion as @" + project.config.operator + ". The GitHub Manager checks for that decision." : "Review the linked result. A local approval cannot authorize a remote merge.";
     if (operation === "subtasks")
@@ -3909,7 +3939,7 @@ function NextAction({ row, queued, terminal }) {
       return step + " will check the integrated goal, add missing work or submit evidence for independent review.";
     return row.destination?.worker ? "Assigned to " + step + ". Eligible work starts automatically as capacity becomes available." : "Check the current pipeline and its step definition.";
   }
-  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React9.createElement("h4", null, "What happens next"), /* @__PURE__ */ React9.createElement("div", null, advice(), " ", (wait === "delivery" || wait === "objective" || integrating || operation === "close") && /* @__PURE__ */ React9.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), (row.stop || row.hold === "parked" || row.closed) && /* @__PURE__ */ React9.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.waiting.length > 0 && /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "How dependencies work"), operation === "subtasks" && /* @__PURE__ */ React9.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React9.createElement(Doc, { topic: "reports" }, "How report decisions work")), report && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React9.createElement(Link, { url: row.links.proposal }, wait === "proposal" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React9.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React9.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && (wait || operation || row.hold || row.stop || row.run) && !row.closed && /* @__PURE__ */ React9.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React9.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 System."), row.reason && /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, "Last result"), " \xB7 ", row.reason));
+  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React9.createElement("h4", null, "What happens next"), /* @__PURE__ */ React9.createElement("div", null, advice(), " ", (wait === "delivery" || wait === "objective" || integrating || operation === "close") && /* @__PURE__ */ React9.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), (row.stop || row.hold === "parked" || row.closed) && /* @__PURE__ */ React9.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.waiting.length > 0 && /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "How dependencies work"), operation === "subtasks" && /* @__PURE__ */ React9.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React9.createElement(Doc, { topic: "reports" }, "How report decisions work")), wait === "objective" && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.source }, "Open umbrella issue"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read latest review"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.plan }, "Read plan")), report && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React9.createElement(Link, { url: row.links.proposal }, wait === "proposal" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React9.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React9.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && (wait || operation || row.hold || row.stop || row.run) && !row.closed && /* @__PURE__ */ React9.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React9.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 System."), row.reason && /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
 function RestartCard({ row, restart }) {
   const { act, close } = useApp();
@@ -8895,7 +8925,7 @@ function App({ ctx, selection }) {
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry, log: e.log });
   const retryRead = () => {
     announce();
-    if (!blocked.current && root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]') && !setup.checking)
+    if (!blocked.current && root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]'))
       setup.retry();
     reload((n) => n + 1);
   };

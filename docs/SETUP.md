@@ -45,6 +45,8 @@ Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](
 
 **Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete both **Required** rows, configure at least one Worker harness and set up at least one GitHub App. When one harness is ready, the others are optional. A [one-off local task](#how-ollama-runs) only needs Galère, curl and an installed local model. After a change outside Galère, choose **Check again**.
 
+If a check is still running, keep the Prerequisites table open and press [**Refresh** in the header](images/refresh-installed.png) once. This starts a new check. Only the latest result determines whether you can connect a project. Automatic updates skip these checks.
+
 | Item | What Galère checks | What to do if it needs attention |
 |---|---|---|
 | Git | Creates a temporary repository in Galère’s data directory, saves an empty commit and removes the test directory. | [Install Git](https://git-scm.com/downloads) and check disk space and write access. Galère supplies its own commit identity. |

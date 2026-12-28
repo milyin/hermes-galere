@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime
 
-from . import cards, loops, steps
+from . import cards, steps
 from .github import (
     GitHubResponseError,
     Unavailable,
+    actor,
     canonical,
     digest,
     edited,
@@ -154,6 +156,7 @@ def current(manager, row, issue):
     if prior.get("candidate") and latest["revision"] == prior.get("revision"):
         latest.update(
             targets=prior["targets"],
+            branches=prior.get("branches"),
             status="verify",
             candidate=fingerprint(prior["revision"], issue["title"], issue["body"]),
         )
@@ -197,8 +200,23 @@ def outcomes(manager, plan, *, verify=False):
     return states
 
 
-def obstacle(manager, plan, heads):
-    if plan["targets"] != heads:
+def branches(config):
+    return {r["name"]: r["branch"] for r in config["resources"]}
+
+
+def obstacle(manager, plan, heads, *, completed=False):
+    reviewed = plan["targets"]
+    # Older assessments only recorded repository names and commit IDs.
+    if plan.get("branches") and plan["branches"] != branches(manager.cfg):
+        return "The target branches changed. Reassess the current targets."
+    if reviewed != heads and not (
+        completed
+        and reviewed.keys() == heads.keys()
+        and all(
+            sha == heads[name] or manager.gh.advanced(name, sha, heads[name])
+            for name, sha in reviewed.items()
+        )
+    ):
         return "The integrated revision changed. Reassess the current targets."
     for link, status in outcomes(manager, plan).items():
         if status == "deleted":
@@ -241,6 +259,7 @@ def assessment(manager, run, result, original=None):
         return plan
     plan.update(
         targets=heads,
+        branches=branches(manager.cfg),
         status="verify",
         candidate=fingerprint(plan["revision"], issue["title"], issue["body"]),
     )
@@ -251,7 +270,7 @@ def assessment(manager, run, result, original=None):
     return plan
 
 
-def check(manager, row, issue, expected):
+def check(manager, row, issue, expected, *, completed=False):
     """Revalidate the plan and all its evidence before approval and again before closure."""
     try:
         latest = current(manager, row, issue)
@@ -263,10 +282,61 @@ def check(manager, row, issue, expected):
         or latest["url"] != row["links"].get("plan")
     ):
         raise Reassess("The current plan needs a fresh Architect assessment and independent review.")
-    if reason := obstacle(manager, latest, manager.gh.heads()):
+    if reason := obstacle(manager, latest, manager.gh.heads(), completed=completed):
         raise Reassess(reason)
     latest["assessed_at"] = expected["assessed_at"]
     return latest
+
+
+def matches_review(saved, report, plan):
+    """Match the successful review receipt independently of any cached closure observation."""
+    return (
+        report is not None
+        and plan.get("candidate") is not None
+        and saved.get("url") == report["html_url"]
+        and saved.get("digest") == digest(report)
+        and saved.get("candidate") == plan.get("candidate")
+        and edited(report) >= plan["assessed_at"]
+    )
+
+
+def closure(issue, report, operator):
+    """Describe the current closure for the card. Only live GitHub reads can authorize it."""
+    if issue.get("state") != "closed":
+        return None
+    if issue.get("state_reason") == "not_planned":
+        return {"reason": "The umbrella was closed as not planned."}
+    if issue.get("state_reason") != "completed":
+        return {"reason": "GitHub does not show a completed closure."}
+    closer = (issue.get("closed_by") or {}).get("login")
+    if not closer or closer.casefold() != operator:
+        return {"reason": "GitHub does not show a closure by the configured operator."}
+
+    def timestamp(value):
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            raise ValueError
+        return stamp
+
+    try:
+        closed = timestamp(issue.get("closed_at"))
+        reviewed = timestamp(edited(report))
+        if closed < reviewed:
+            return {"reason": "The umbrella was closed before the latest review."}
+        if closed == reviewed:
+            return {"reason": "The closure and latest review happened in the same second."}
+        if any(
+            actor(note) == operator and timestamp(edited(note)) >= closed for note in issue["comments_log"]
+        ):
+            return {"reason": "An operator comment may supersede the closure."}
+    except (TypeError, ValueError):
+        return {"reason": "GitHub timestamps cannot establish the order of the review and closure."}
+    return {
+        "closed_at": issue["closed_at"],
+        "closed_by": closer.casefold(),
+        "state_reason": issue["state_reason"],
+        "reviewed_at": edited(report),
+    }
 
 
 def verify_reply(manager, run, raw):
@@ -282,12 +352,34 @@ def verify_reply(manager, run, raw):
     report = notes.get(result["links"]["report"])
     if not signed_by(report, run["config"], repo) or edited(report) < plan["assessed_at"]:
         raise Error("Publish a current signed objective review on this umbrella.")
-    return {"url": report["html_url"], "digest": digest(report), "candidate": plan["candidate"]}
+    return {
+        "url": report["html_url"],
+        "digest": digest(report),
+        "candidate": plan["candidate"],
+        "closure": closure(issue, report, manager.operator),
+    }
+
+
+def _completed(row, observed, operator):
+    """Only live closure consent can survive a target advance."""
+    if not observed or "reason" in observed:
+        return False
+    if row["phase"] == "approval":
+        return True
+    accepted = row["acceptance"]
+    if not accepted or accepted["operator"] != operator:
+        return False
+    if "closure" in accepted["report"]:
+        return accepted["report"]["closure"] == observed
+    # The operator may have closed the issue after approving by comment.
+    # Keep the review while close rechecks both sources of consent.
+    return bool(accepted.get("comment"))
 
 
 def _sync(manager, row, issue, heads):
     old = row.get("plan", {})
     reason = ""
+    report = observed = None
     try:
         plan = current(manager, row, issue)
     except Error as exc:
@@ -304,18 +396,26 @@ def _sync(manager, row, issue, heads):
         if old.get("candidate") and row["phase"] not in {"tracking", "blocked", "stalled", "invalid"}:
             if old["candidate"] != plan["candidate"]:
                 reason = "The objective or its evidence changed. Assess the current requirements."
-            elif old["candidate"] == plan["candidate"]:
-                reason = obstacle(manager, plan, heads)
+            else:
+                if row["phase"] in {"approval", "verify"}:
+                    url = row["links"].get("report")
+                    report = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
+                    if report:
+                        observed = closure(issue, report, manager.operator)
+                reason = obstacle(manager, plan, heads, completed=_completed(row, observed, manager.operator))
     elif old and not reason:
         reason = "The signed plan is missing. Publish a current assessment."
     with manager.store.transaction("GitHubManager") as tx:
         fresh = tx.card(row["id"], manager.project)
+        manager.check_settings(tx, fresh)
         if (
             fresh["generation"] != row["generation"]
             or fresh["phase"] != row["phase"]
             or fresh["hold"]
             or tx.project(manager.project)["paused"]
             or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"])
+            or fresh["links"] != row["links"]
+            or fresh["acceptance"] != row["acceptance"]
             or cards.plan(tx, fresh) != old
         ):
             return
@@ -333,11 +433,14 @@ def _sync(manager, row, issue, heads):
             return
         if old != plan and not cards.record_plan(tx, fresh, plan, old):
             return
+        if not reason and fresh["phase"] in {"approval", "verify"}:
+            key = "review-" + row["id"]
+            review = tx.option(key, {})
+            if not matches_review(review, report, plan):
+                reason = "The independent review changed. Request another review."
+            elif fresh["phase"] == "approval" and observed != review.get("closure"):
+                tx.set_option(key, {**review, "closure": observed})
         if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):
-            if old.get("candidate") and old.get("targets") != heads:
-                # The Manager observed a new integrated revision. It needs
-                # a fresh assessment even if the previous one used its budget.
-                loops.reset(tx, fresh["id"])
             cards.reconsider(tx, fresh, reason)
 
 
