@@ -286,6 +286,11 @@ def detail(tx, card):
                WHERE card=? AND kind='workspace.saved' ORDER BY seq DESC""",
             card,
         ),
+        "saved_evidence": tx.all(
+            """SELECT seq, at, run, details FROM events
+               WHERE card=? AND kind='workspace.evidence' ORDER BY seq DESC""",
+            card,
+        ),
         "sessions": sessions,
         "terminal": connected,
         "runs": [

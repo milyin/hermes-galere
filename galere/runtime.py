@@ -39,6 +39,7 @@ from . import (
     staff,
     staff_models,
     steps,
+    usage,
     workspace,
 )
 from .config import settings
@@ -64,9 +65,14 @@ def worker_turn(store, run, checkout, log, check, duration, on_abort):
     if not adapter:
         raise Error("Unsupported Worker CLI. Check Workflow → Team.")
     log.write("progress", f"Opening the {harness.NAMES[name]} session")
-    if adapter is ollama:
-        return ollama.execute(store, run, checkout, log, check, duration, supervisor_abort=on_abort)
-    return adapter.execute(store, run, checkout, log, check, duration)
+    attempt = {}
+    try:
+        options = {"supervisor_abort": on_abort} if adapter is ollama else {}
+        return adapter.execute(store, run, checkout, log, check, duration, attempt, **options)
+    finally:
+        # A failed adapter cannot return its observations. Fold each attempt in
+        # here, before validation or another turn can fail.
+        usage.merge(run["metrics"], attempt)
 
 
 def owner_key(pid):
@@ -237,6 +243,18 @@ def _staff_output(child, payload, store, run, log, check):
                         log.write("tool", name)
                     elif item.get("type") == "result":
                         final = item
+                        # Hermes emits one aggregate result. Save it before waiting
+                        # for exit, which can still fail or be interrupted.
+                        tokens = item.get("tokens")
+                        if isinstance(tokens, dict):
+                            run["metrics"].update(
+                                usage.report(
+                                    total=tokens.get("total"),
+                                    input=tokens.get("input"),
+                                    output=tokens.get("output"),
+                                    ambiguous_zero=True,
+                                )
+                            )
     while child.poll() is None:
         check()
         try:
@@ -297,6 +315,7 @@ def _staff(store, run, log, check, *, github_commands=None):
     try:
         final, err = _staff_output(child, prompt.encode(), store, run, log, check)
     finally:
+        run["metrics"].setdefault("token_status", "missing")
         if child.poll() is None:
             harness.shutdown(child)
     if child.returncode or not final or final["exit_code"]:
@@ -306,12 +325,7 @@ def _staff(store, run, log, check, *, github_commands=None):
         log.write("progress", "Proposal received. Review it in the YAML editor.")
     else:
         log.write("assistant", final["text"])
-    metrics = final.get("tokens", {})
-    return final["text"], {
-        "tokens": metrics.get("total", 0),
-        "input": metrics.get("input", 0),
-        "output": metrics.get("output", 0),
-    }
+    return final["text"]
 
 
 def _updates(manager, run, result):
@@ -352,7 +366,7 @@ def _publication(manager, run, result, raw, output, original, check):
                 for name, link in refs.items():
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
-                return {"delivery_heads": manager.check_delivery(run, refs)}
+                return manager.check_delivery(run, refs)
         elif output == "report":
             raise Error("A report discussion needs an external task.")
     elif output == "review":
@@ -454,7 +468,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         apps = apps or Apps()
     report_stage = run["config"].get("report_stage")
     pending = run["context"].get("pending_check", {})
-    raw, metrics, error = pending.get("raw"), pending.get("metrics", {}), ""
+    raw, metrics, error = pending.get("raw"), run["metrics"], ""
     original = pending.get("original")
     deferred = False
     completed = False
@@ -517,14 +531,14 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 manager.reconcile()
                 check()
             with channel.serve(store, run, manager):
-                raw, metrics = _staff(store, run, log, check, github_commands=manager_commands(*auth))
+                raw = _staff(store, run, log, check, github_commands=manager_commands(*auth))
         elif run["kind"] == "staff":
-            raw, metrics = _staff(store, run, log, check)
+            raw = _staff(store, run, log, check)
         elif pending:
             log.write("progress", "Rechecking the saved reply without starting another Worker turn")
         elif local:
             checkout = (None, {}, [])
-            raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
+            raw = worker_turn(store, run, checkout, log, check, duration, on_abort)
         else:
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
@@ -551,7 +565,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
                 original = roadmap.before_assessment(manager, run)
                 check()
-            raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
+            raw = worker_turn(store, run, checkout, log, check, duration, on_abort)
         raw = logs.redact(raw, grants.values())
         if local:
             check()
@@ -597,12 +611,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     run["purpose"] = "resend"
                     if checkout is None:
                         checkout = prepare(store, run, auth)
-                    raw, usage = worker_turn(store, run, checkout, log, check, duration, on_abort)
+                    raw = worker_turn(store, run, checkout, log, check, duration, on_abort)
                     raw = logs.redact(raw, grants.values())
-                    for key, value in usage.items():
-                        metrics[key] = (
-                            metrics.get(key, 0) + value if isinstance(value, (int, float)) else value
-                        )
         if shell:
             check()
         log.write(

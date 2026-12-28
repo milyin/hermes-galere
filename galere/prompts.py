@@ -3,7 +3,7 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from . import VERSION, documents, protocol, steps
+from . import VERSION, documents, protocol, steps, workspace
 from .roadmap import marker
 from .store import encode
 
@@ -77,6 +77,20 @@ def worker(run, memory, directories, *, git_history=None):
         ]
     if template:
         blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"]))
+    positive = [key for key, output in steps.publications(cfg).items() if output in {"review", "findings"}]
+    if positive and run["card"]:
+        blocks.append(
+            "Private review evidence for " + ", ".join(positive) + "\n"
+            "To keep useful unpublished measurements or test results, create "
+            + workspace.evidence_name(run)
+            + " beside your checkouts in your own Worker directory. Move only selected standalone regular "
+            "files there from this card. Include a short note on their source and checksums when useful. "
+            "Never include credentials, source changes, Git metadata, links or subdirectories. "
+            "On collection Galère moves that folder out of scratch before checking cleanliness. "
+            "Clean everything else as usual. On retry inspect any earlier selection still in your directory "
+            "and use the current folder name. Leave uncertain work intact and report a blocker. "
+            "Keep local paths and private data out of publications and replies."
+        )
     if "restart_review" in ctx:
         blocks.append(
             "This card restarted. Recheck the prior deliveries and publish a fresh signed review. "

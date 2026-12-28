@@ -13,7 +13,18 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
-from galere import VERSION, activation, cards, diagnostics, documents, host, runs, staff_models, updates
+from galere import (
+    VERSION,
+    activation,
+    cards,
+    diagnostics,
+    documents,
+    host,
+    runs,
+    staff_models,
+    updates,
+    workspace,
+)
 from galere.manager import Manager
 from galere.prompts import signature
 from galere.store import Error, encode
@@ -22,6 +33,40 @@ from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .usability import browser
+
+
+def review_evidence(w, folder):
+    home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    title = "Measure allocation costs for the new parser"
+    card = home.service.operator(
+        "card.create", dict(project=project, title=title, links={"task": "work:parser"})
+    )
+    home.engine.dispatch()
+    home.finish()
+    home.engine.dispatch()
+    review = home.pending[0]
+    selection = workspace.directory(home.store, review) / workspace.evidence_name(review)
+    selection.mkdir(parents=True)
+    for name in ("timings.csv", "allocations.csv", "README", "SHA256SUMS"):
+        (selection / name).write_bytes(b"x" * 32768)
+    home.finish("accept")
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card " + title)
+    dialog = w.dialog("Card PORT-local-1")
+    dialog.get_by_text("Saved review evidence (1)").click()
+    expect(dialog).to_contain_text("Reviewer · 4 files · 128 KiB")
+    expect(dialog).to_contain_text(f"cards/{card}.evidence-" + review["request"])
+    w.audit("review-evidence")
+    dialog.screenshot(path=folder / "review-evidence.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("review-evidence-phone")
+    assert not w.failures
 
 
 def verification_retry(w, folder):
@@ -585,7 +630,9 @@ def gallery(w, folder):
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
     w.click("Tasks · Portside")
-    capture("stats-navigation", 640, width=668)
+    w.click("Shared statistics")
+    capture("stats-navigation", 790, width=668)
+    w.click("Shared statistics")
     w.click("Tasks · Portside")
     capture("stats")
     w.tab("Usage")
@@ -827,3 +874,5 @@ if __name__ == "__main__":
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        review_evidence(browser(stack, pw, target, Path(tmp)), args.output)

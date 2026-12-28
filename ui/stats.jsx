@@ -499,24 +499,39 @@ function HealthCharts({ stats, projects, limits }) {
   )
 }
 
-function TimelineProject({ project, stats, folded, onFold, lane, track }) {
-  const events = stats.timeline.filter((r) => r.project === project.id)
-  function heading(section = 'project') {
-    const top = section === 'project'
-    const Heading = top ? 'h4' : 'h5'
-    return (
+function TimelineGroup({ name, project, folded, onToggle, children }) {
+  const Heading = project ? 'h5' : 'h4'
+  const label = project ? name + ' · ' + project : name
+  return (
+    <div className={project ? 'gl-timeline-section' : 'gl-timeline-group'}>
       <Heading>
         <button
           type="button"
           className="gl-text-btn gl-fold"
-          aria-label={top ? project.name : section + ' · ' + project.name}
-          aria-expanded={!folded[section]}
-          onClick={() => onFold({ ...folded, [section]: !folded[section] })}
+          aria-label={label}
+          title={label}
+          aria-expanded={!folded}
+          onClick={onToggle}
         >
           <Icon name="right" />
-          <span>{top ? project.name : section}</span>
+          <span className="gl-truncate">{name}</span>
         </button>
       </Heading>
+      {!folded && children()}
+    </div>
+  )
+}
+
+function TimelineProject({ project, stats, folded, onFold, lane, track }) {
+  const events = stats.timeline.filter((r) => r.project === project.id)
+  function toggle(section) {
+    onFold({ ...folded, [section]: !folded[section] })
+  }
+  function section(name, rows) {
+    return (
+      <TimelineGroup name={name} project={project.name} folded={folded[name]} onToggle={() => toggle(name)}>
+        {rows}
+      </TimelineGroup>
     )
   }
   function taskRows() {
@@ -554,19 +569,15 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
     )
   }
   return (
-    <div className="gl-timeline-project">
-      {heading()}
-      {!folded.project && (project.id ? (
+    <TimelineGroup name={project.name} folded={folded.project} onToggle={() => toggle('project')}>
+      {() => project.id ? (
         <>
-          {heading('Tasks')}
-          {!folded.Tasks && taskRows()}
-          {heading('Runs')}
-          {!folded.Runs && runRows()}
-          {heading('Stats')}
-          {!folded.Stats && slotRows()}
+          {section('Tasks', taskRows)}
+          {section('Runs', runRows)}
+          {section('Stats', slotRows)}
         </>
-      ) : runRows())}
-    </div>
+      ) : runRows()}
+    </TimelineGroup>
   )
 }
 
@@ -731,7 +742,8 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
           <p>
             Select a project name on the left to fold or expand it. Within each project, use Tasks for
             cards, Runs for scheduled jobs and Stats for Worker slots. Press Enter or Space to toggle
-            a heading. Folding leaves token totals unchanged. Shared charts stay below the projects.
+            a heading. Use Shared statistics to hide or show token estimates, remaining quota
+            and machine health together. Folding leaves token totals unchanged.
           </p>
           <p>
             Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped
@@ -806,9 +818,19 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
               track={track}
             />
           ))}
-          <TokenChart stats={stats} color={color} />
-          <QuotaCharts stats={stats} />
-          <HealthCharts stats={stats} projects={projects} limits={state.settings} />
+          <TimelineGroup
+            name="Shared statistics"
+            folded={folded.shared}
+            onToggle={() => setFolded({ ...folded, shared: !folded.shared })}
+          >
+            {() => (
+              <>
+                <TokenChart stats={stats} color={color} />
+                <QuotaCharts stats={stats} />
+                <HealthCharts stats={stats} projects={projects} limits={state.settings} />
+              </>
+            )}
+          </TimelineGroup>
         </div>
       </div>
     </Panel>

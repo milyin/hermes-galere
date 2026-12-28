@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import cards, issue_dependencies, reports, roadmap, scheduler, steps
+from . import cards, conflicts, issue_dependencies, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -117,7 +117,8 @@ class Manager:
         """A running Manager may still be reading a previous project configuration."""
         config = tx.project(self.project)["config"]
         if config["operator"].casefold() != self.operator or (
-            cards.tracking(row) and roadmap.branches(config) != roadmap.branches(self.cfg)
+            (cards.tracking(row) or cards.current(row).get("wait") == "delivery")
+            and roadmap.branches(config) != roadmap.branches(self.cfg)
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
@@ -129,6 +130,7 @@ class Manager:
         issue_dependencies.refresh(self)
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
+        conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
 
@@ -303,11 +305,13 @@ class Manager:
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
 
     def check_delivery(self, run, links):
-        """A GitHub mergeability hint cannot distinguish generated and source conflicts."""
+        """Record the signed heads and any consent that predates an unreviewed correction."""
         heads = {}
+        notes = []
         for url in deliveries(self.cfg, links):
             pull = self.gh.pull(url)
             heads[url] = pull["head"]["sha"]
+            notes.extend(pull["comments_log"] + pull["reviews"])
             repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
@@ -316,7 +320,18 @@ class Manager:
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
 
-        return heads
+        # A delivery without a review step has no before_review hook. Pin
+        # the republished set and exclude consent already present at publication.
+        receipt = {"delivery_heads": heads}
+        card = run["card"]
+        if self._excluded_publications(card, run["generation"]) is not None and not self._assigned(
+            self.card(card), "review"
+        ):
+            notes.extend(self.gh.issue(run["context"]["source"])["comments_log"])
+            receipt["prior_consent"] = [
+                n["html_url"] for n in notes if actor(n) == self.operator and n.get("html_url")
+            ]
+        return receipt
 
     def before_review(self, run):
         """Identical signatures can recur. Exclude publications predating this review."""
@@ -370,7 +385,7 @@ class Manager:
         return None
 
     def _check_restart_scope(self, card, generation, urls, *, review=None):
-        """Check the exact PR set at review, confirmation and queue preflight."""
+        """Check the exact PR set and return the publication receipt for direct rework."""
         with self.store.transaction(read=True) as tx:
             baseline = tx.option("restart-publications-" + card, {})
             if generation == 1 and not baseline:
@@ -385,7 +400,7 @@ class Manager:
                 generation,
             )
         receipt = latest["metrics"] if latest else {}
-        if not urls and not receipt.get("reviewed_pulls"):
+        if not urls and not receipt.get("reviewed_pulls") and "prior_consent" not in receipt:
             return
         if review is not None:
             # A previous attempt may have seen more PRs than this Reviewer received.
@@ -393,6 +408,10 @@ class Manager:
             expected = receipt.get("delivery_heads", receipt.get("reviewed_pulls", dispatched))
             if set(urls) != set(dispatched):
                 raise Error("Return only the dispatched PRs or decline to request a new publication.")
+        elif "prior_consent" in receipt and receipt.get("published") == "delivery":
+            if set(urls) != set(receipt["delivery_heads"]):
+                raise InvalidAgreement("The delivery set changed. Request a fresh Developer publication.")
+            return receipt
         elif not baseline and receipt.get("published") != "review":
             # A custom pipeline may have no independent PR review.
             return
@@ -480,10 +499,12 @@ class Manager:
                 raise Error(str(exc)) from exc
         return urls
 
-    def _delivery_evidence(self, row, url, pull, decision, comment):
+    def _delivery_evidence(self, row, url, pull, decision, comment, direct=None):
         repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
         existing = self._excluded_publications(row["id"], row["generation"])
+        if direct and direct["delivery_heads"].get(url) != pull["head"]["sha"]:
+            raise InvalidAgreement("The delivery changed. Request a fresh Developer publication.")
         prior = self._prior_delivery(row, url, pull, row["links"], existing)
         if not prior and (self._assigned(row, "develop") or self._authors(row, "Developer")):
             self._signed(row, "Developer", repo, [pull, *notes])
@@ -491,9 +512,15 @@ class Manager:
         if comment:
             proof = self._self_approval(row, url, pull, head, comment, existing)
         else:
-            if existing is not None or self._assigned(row, "review") or self._authors(row, "Reviewer"):
+            if (
+                (existing is not None and not direct)
+                or self._assigned(row, "review")
+                or self._authors(row, "Reviewer")
+            ):
                 self._signed(row, "Reviewer", repo, new_publications(notes, existing), head=head)
             proof = {"approval": self._approval(pull, decision)}
+        if direct and proof["approval"] in direct["prior_consent"]:
+            raise InvalidAgreement("Obtain fresh operator approval after rework.")
         if existing and proof["approval"] in existing:
             raise InvalidAgreement("Obtain a fresh review and operator approval after restart or rework.")
         return proof
@@ -655,7 +682,7 @@ class Manager:
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
-        self._check_restart_scope(row["id"], row["generation"], urls)
+        direct = self._check_restart_scope(row["id"], row["generation"], urls)
         comment, selected = approval_links(urls, data.get("comment"))
         decision = self._decision(issue, comment)
         accepted = {"comment": comment, "operator": self.operator, "pulls": {}}
@@ -674,7 +701,10 @@ class Manager:
             pull = self.gh.pull(url)
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
-            proof = self._delivery_evidence(row, url, pull, decision, selected.get(url))
+            proof = self._delivery_evidence(row, url, pull, decision, selected.get(url), direct)
+            if reason := conflicts.check(self, row["id"], url, pull):
+                conflicts.revise(self, row, reason)
+                raise InvalidAgreement(reason)
             accepted["pulls"][url] = {
                 "head": pull["head"]["sha"],
                 **proof,
@@ -728,7 +758,7 @@ class Manager:
             raise InvalidAgreement("A delivery repository is no longer configured.") from exc
         if set(urls) != row["acceptance"]["pulls"].keys():
             raise InvalidAgreement("The delivery set changed after approval.")
-        self._check_restart_scope(row["id"], row["generation"], urls)
+        direct = self._check_restart_scope(row["id"], row["generation"], urls)
         issue = self.gh.issue(row["source"])
         self._scope(row, issue, urls)
         decision = self._agreement(row, issue)
@@ -753,7 +783,7 @@ class Manager:
             if pull["head"]["sha"] != record["head"] or pull["state"] != "open" or pull.get("draft"):
                 raise InvalidAgreement("Delivery changed while waiting for integration")
             comment = record["approval"] if "comment_digest" in record else None
-            proof = self._delivery_evidence(row, url, pull, decision, comment)
+            proof = self._delivery_evidence(row, url, pull, decision, comment, direct)
             if not proof.items() <= record.items():
                 raise InvalidAgreement("Approval changed while waiting for integration")
         return pulls
@@ -843,7 +873,7 @@ class Manager:
                 cards.advance(tx, latest, result, reason=reason)
                 return latest
 
-        return scheduler.checked_transition(self.store, self.apps, apply)
+        return scheduler.checked_transition(self.store, self.apps, apply, github=self.gh)
 
     def _check_closing(self, tx, row):
         self.check_settings(tx, row)
