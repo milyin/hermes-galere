@@ -352,7 +352,7 @@ def _publication(manager, run, result, raw, output, original, check):
                 for name, link in refs.items():
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
-                return {"delivery_heads": manager.check_delivery(run, refs)}
+                return manager.check_delivery(run, refs)
         elif output == "report":
             raise Error("A report discussion needs an external task.")
     elif output == "review":
