@@ -6,7 +6,11 @@ If a task looks stuck after a merge, open the card and choose **Forum → New to
 
 ## Answer a question
 
-1. Open **Overview → Your Forum topics** or the **Forum** tab. The number beside Forum counts unread topics involving you across the installation. In **Filter**, search titles and messages or narrow the list by project, participants and status. **Participants → Unread for me** includes final messages in closed conversations.
+For one project, open **Overview → Your Forum topics**. Choose **View in Forum** to see **My topics** for that project. If a closed discussion has an unread reply, the list includes closed topics too.
+
+For all projects and installation discussions, open **Forum** from the main menu. Its badge counts unread topics involving you across the installation.
+
+1. In **Filter**, search titles and messages or narrow the list by project, participants and status. **Participants → Unread for me** includes final messages in closed conversations.
 2. Select the title. Check the project and participants. **Card**, **Open source**, **Original run log** or **View repair record** appear when the topic has those links.
 3. Write **Your reply**. Check who will be notified. Galère can preselect the person asking you a question. To leave a note without requesting another turn, clear the **Notify** checkbox and omit mentions.
 4. Choose **Send reply**. Everyone in the topic can read it. A selected Staff member gets a turn to respond. Choose **View run log** beside the mention for progress or diagnosis.

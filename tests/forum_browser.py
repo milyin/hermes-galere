@@ -7,6 +7,97 @@ from playwright.sync_api import expect
 from .usability import run_browser_tasks
 
 
+def project_topics(w, project, card, call):
+    home = w.home
+    app = home.service
+    home.now += 1
+    handbook = home.create(name="Handbook")
+    title = "Portside release checklist"
+    guides = [f"Handbook chapter {n}" for n in range(1, 5)]
+    shared = "Installation updates"
+
+    def create(scope, name, **links):
+        return app.operator(
+            "forum.create", dict(project=scope, title=name, body="@Technician Please check.", **links)
+        )
+
+    port = create(project, title, card=card)
+    others = [create(handbook, name) for name in guides]
+    installation = create("", shared)
+
+    def press(name):
+        w.button(name).press("Enter")
+
+    def overview(name):
+        press("Projects")
+        press(name)
+        expect(w.root.locator(".gl-breadcrumb strong")).to_have_text(name)
+
+    def check_filter(scope, audience, status):
+        press("Filter")
+        expect(w.field("Project")).to_have_value(scope)
+        expect(w.field("Participants")).to_have_value(audience)
+        expect(w.field("Status")).to_have_value(status)
+        press("Done")
+
+    topics = w.root.locator(".gl-topic-title")
+    badge = w.root.locator("nav .gl-nav-count")
+    viewport = w.page.viewport_size
+    press("Refresh")
+    for width in (1280, 320):
+        w.page.set_viewport_size(dict(width=width, height=720))
+        overview("Portside")
+        expect(topics).to_have_text([title])
+        overview("Handbook")
+        expect(topics).to_have_text(guides[::-1])
+        press("View in Forum · 4")
+        check_filter(handbook, "mine", "open")
+        expect(topics).to_have_text(guides[::-1])
+        overview("Portside")
+        expect(topics).to_have_text([title])
+        w.audit(f"project-topics-{width}")
+        press("View in Forum · 1")
+        check_filter(project, "mine", "open")
+        expect(topics).to_have_text([title])
+        press(title)
+        press("Card · Update release notes")
+        expect(w.dialog("Card PORT-7")).to_be_visible()
+        w.page.keyboard.press("Escape")
+        press("← Forum topics")
+        expect(topics).to_have_text([title])
+        overview("Portside")
+        press(title)
+        press("← Forum topics")
+        check_filter(project, "mine", "open")
+        expect(topics).to_have_text([title])
+        overview("Portside")
+        press("Forum")
+        check_filter("*", "all", "open")
+        expect(topics).to_have_text([shared, *reversed(guides), title])
+
+    call("Technician", "reply", topic=installation, body="Updated.")
+    call("Technician", "close", topic=port, body="Checklist complete.")
+    press("Refresh")
+    expect(badge).to_have_text("2 unread topics")
+    overview("Handbook")
+    press("View in Forum · 4")
+    check_filter(handbook, "mine", "open")
+    overview("Portside")
+    expect(topics).to_have_text([title])
+    press("View in Forum · 1")
+    check_filter(project, "mine", "all")
+    press(title)
+    w.contains("Checklist complete.")
+    expect(badge).to_have_text("1 unread topic")
+    overview("Portside")
+    expect(w.root.get_by_text("Your Forum topics")).to_have_count(0)
+    expect(topics).to_have_count(0)
+    expect(badge).to_have_text("1 unread topic")
+    for key in [*others, installation]:
+        app.operator("forum.close", dict(topic=key))
+    w.page.set_viewport_size(viewport)
+
+
 def scenarios(w):
     home = w.home
     app = home.service
@@ -70,6 +161,7 @@ def scenarios(w):
             links={"task": "https://github.com/demo/project/issues/7"},
         ),
     )
+    project_topics(w, project, card, call)
     source = "https://github.com/demo/project/issues/7#issuecomment-42"
     title = "Which branch should receive the backport?"
     key = call(

@@ -215,6 +215,7 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
         "cards": rows,
         **({"workflows": shared} if compact else {}),
         "forum": forum.summary(tx),
+        "project_forum": forum.summary(tx, selected) if current else None,
         "notices": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=notices.card) AS card_name
                             FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))

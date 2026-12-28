@@ -1,4 +1,4 @@
-const GALERE_BUILD = "dcc170e3177c5827";
+const GALERE_BUILD = "231b3aa14ecf6999";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2539,11 +2539,11 @@ function Forum() {
   const { destination, guard: guard2, project, state } = useApp();
   const [mode, change] = useState6(destination || {});
   const [params, filter] = useState6(() => {
-    const { card, repair, mine } = destination || {};
+    if (destination?.filters) return destination.filters;
+    const { card, repair } = destination || {};
     const which = card ? state.cards.find((c) => c.id === card) : state.repairs.find((r) => r.id === repair);
     return {
       status: card || repair || state.forum.closed_unread ? "all" : "open",
-      mine,
       card,
       repair,
       project: which?.project
@@ -3172,17 +3172,22 @@ function Objectives() {
 function Overview() {
   const { state, project, open, go } = useApp();
   const cards = state.cards;
+  const forum = state.project_forum;
+  const showForum = (topic) => go("Forum", {
+    topic,
+    filters: { mine: true, project: project.id, status: forum.closed_unread ? "all" : "open" }
+  });
   const p = project.config;
   const active = state.active.filter((r) => !r.project || r.project === project.id);
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id);
-  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Heading, { name: p.name, note: /* @__PURE__ */ React9.createElement(Resources, { items: p.resources }) }, /* @__PURE__ */ React9.createElement(Automation, { project }), /* @__PURE__ */ React9.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React9.createElement(ProjectStatus, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-metrics" }, metrics.map((metric) => /* @__PURE__ */ React9.createElement(Metric, { key: metric.label, metric, project, cards }))), state.forum.rows.length > 0 && /* @__PURE__ */ React9.createElement(
+  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Heading, { name: p.name, note: /* @__PURE__ */ React9.createElement(Resources, { items: p.resources }) }, /* @__PURE__ */ React9.createElement(Automation, { project }), /* @__PURE__ */ React9.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React9.createElement(ProjectStatus, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-metrics" }, metrics.map((metric) => /* @__PURE__ */ React9.createElement(Metric, { key: metric.label, metric, project, cards }))), forum.rows.length > 0 && /* @__PURE__ */ React9.createElement(
     Panel,
     {
       name: "Your Forum topics",
-      sub: "Open or unread across all projects",
-      action: /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Forum", { mine: true }) }, "View in Forum \xB7 ", state.forum.open + state.forum.closed_unread)
+      sub: "Open or unread in this project",
+      action: /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => showForum() }, "View in Forum \xB7 ", forum.open + forum.closed_unread)
     },
-    /* @__PURE__ */ React9.createElement(Topics, { rows: state.forum.rows, compact: true })
+    /* @__PURE__ */ React9.createElement(Topics, { rows: forum.rows, compact: true, choose: showForum })
   ), /* @__PURE__ */ React9.createElement(Objectives, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React9.createElement(Decisions, { scoped: true }), /* @__PURE__ */ React9.createElement(
     Panel,
     {
