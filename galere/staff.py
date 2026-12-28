@@ -141,8 +141,8 @@ COMMON = {
 }
 COMMANDS = {
     "GitHubManager": {
-        "intake": "issue URL, optional name before project prefix (defaults to the project’s GitHub rule), priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
-        "dependencies": "card, dependencies (all prerequisite card names, IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
+        "intake": "issue URL, optional name before project prefix (defaults to the project’s GitHub rule), priority integer, authorization (operator comment permalink for external issues), dependencies, require_closed and merge_evidence as below for new or reopened cards.",
+        "dependencies": "card, dependencies (all prerequisite card names, IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Keep untracked issue URLs. For their merge waits supply merge_evidence mapping each issue URL to all its delivery PR URLs. Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. When destination.wait is proposal, send corrections, rejection or questions to the Architect.",
@@ -296,7 +296,10 @@ def execute(service, staff, action, data):
             return tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50")
         if role == "GitHubManager" and tx.project(project)["paused"]:
             raise Error("This project is paused")
-    if role == "GitHubManager" and action in channel.ALLOWED:
+        # Direct chats have no App channel. They can still edit the graph,
+        # with new issue prerequisites pending until the next scan.
+        local_edit = action == "dependencies" and not service.github and not tx.option("manager-" + project)
+    if role == "GitHubManager" and action in channel.ALLOWED and not local_edit:
         return service.manager(project, action, data)
     if action == "configure":
         return service.configure(project, data, role)
@@ -326,7 +329,7 @@ def execute(service, staff, action, data):
             tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
         else:
             if action == "dependencies":
-                fields = dependency_fields(tx, project, data)
+                fields = dependency_fields(tx, project, data, external=role == "GitHubManager")
                 if role == "Technician":
                     return _wait_for_dependencies(tx, project, data["card"], fields)
                 data = {"card": data["card"], **fields}

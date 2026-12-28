@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import cards, reports, roadmap, scheduler, steps
+from . import cards, issue_dependencies, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -16,13 +16,12 @@ from .github import (
     digest,
     edited,
     labels,
+    linked,
     pull_links,
     reference,
     signed_by,
 )
 from .store import Error
-
-URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
 
 
 def evidence(items, url, operator):
@@ -57,11 +56,7 @@ def approval_links(urls, comment):
     return None, selected
 
 
-def linked(body, url):
-    return url.casefold() in {s.casefold() for s in URLS.findall(body or "")}
-
-
-def dependency_fields(tx, project, data):
+def dependency_fields(tx, project, data, *, external=False):
     """Resolve Staff-selected references against this project's current cards under the write lock."""
     fields = {}
     for key in ("dependencies", "require_closed"):
@@ -71,6 +66,8 @@ def dependency_fields(tx, project, data):
                 raise Error(f"{key} must be an array of card names, IDs or GitHub URLs")
             fields[key] = [tx.card_id(v) for v in values]
     urls = {v for values in fields.values() for v in values if v.startswith("https://")}
+    if external and "merge_evidence" in data:
+        fields["merge_evidence"] = data["merge_evidence"]
     if not urls:
         return fields
 
@@ -88,10 +85,16 @@ def dependency_fields(tx, project, data):
         repo, kind, number = reference(cfg, url)
         key = f"https://github.com/{repo['name']}/{kind}/{number}".casefold()
         matches = owners.get(key, set())
+        if not matches and external and kind == "issues":
+            # The card transaction retains the issue URL until a card exists.
+            continue
         if len(matches) != 1:
             raise Error(f"Expected one tracked card for {url}. Check cards and intake first.")
         resolved[url] = next(iter(matches))
-    return {key: [resolved.get(v, v) for v in values] for key, values in fields.items()}
+    for key in ("dependencies", "require_closed"):
+        if key in fields:
+            fields[key] = [resolved.get(v, v) for v in fields[key]]
+    return fields
 
 
 class Manager:
@@ -123,9 +126,18 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             if tx.project(self.project)["paused"]:
                 raise Error("This project is paused")
+        issue_dependencies.refresh(self)
+        with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
+
+    def dependencies(self, data):
+        with self.store.transaction("GitHubManager") as tx:
+            fields = dependency_fields(tx, self.project, data, external=True)
+            card = cards.command(tx, self.project, data["card"], "dependencies", fields)
+        issue_dependencies.refresh(self, card)
+        return card
 
     def intake(self, data):
         url = canonical(self.cfg, data["issue"], "issues")
@@ -156,7 +168,7 @@ class Manager:
                 self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")
             ):
                 raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
-            prerequisites = dependency_fields(tx, self.project, data)
+            prerequisites = dependency_fields(tx, self.project, data, external=True)
             kind = "objective" if UMBRELLA in tags else "task"
             if prev:
                 # The issue was reopened and selected for intake again. Keep one
@@ -177,22 +189,24 @@ class Manager:
                         **prerequisites,
                     },
                 )
-                return cards.command(tx, self.project, card, "restart", reopened=True)
-            created = cards.create(
-                tx,
-                self.store.ident,
-                self.project,
-                {
-                    "title": issue["title"][:250],
-                    "links": {"task": url},
-                    **({"name": data["name"]} if "name" in data else {}),
-                    "priority": data.get("priority", 0),
-                    **prerequisites,
-                },
-                source=url,
-                kind=kind,
-            )
-        if UMBRELLA in tags:
+                created = cards.command(tx, self.project, card, "restart", reopened=True)
+            else:
+                created = cards.create(
+                    tx,
+                    self.store.ident,
+                    self.project,
+                    {
+                        "title": issue["title"][:250],
+                        "links": {"task": url},
+                        **({"name": data["name"]} if "name" in data else {}),
+                        "priority": data.get("priority", 0),
+                        **prerequisites,
+                    },
+                    source=url,
+                    kind=kind,
+                )
+        issue_dependencies.refresh(self, created)
+        if not prev and UMBRELLA in tags:
             roadmap._sync(self, self.card(created), issue, {})
         return created
 
@@ -748,6 +762,8 @@ class Manager:
     def close(self, data):
         with self.store.transaction(read=True) as tx:
             card = tx.card_id(data["card"])
+        issue_dependencies.refresh(self, card)
+        with self.store.transaction(read=True) as tx:
             row = cards.board(tx, self.project).get(card)
             if (
                 not row

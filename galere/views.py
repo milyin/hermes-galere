@@ -81,7 +81,15 @@ def card_views(tx, project):
         # Keep the scheduler's internal phase out of card read models.
         del row["phase"]
         row["unmet"] = [
-            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]} for key in row["waiting"]
+            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]}
+            if key in rows
+            else {
+                "id": key,
+                "name": key.split("github.com/")[1].replace("/issues/", "#"),
+                "title": row["issue_dependencies"][key]["status"],
+                "url": key,
+            }
+            for key in row["waiting"]
         ]
         details = item["details"] or {}
         row["last_outcome"] = details.get("result")

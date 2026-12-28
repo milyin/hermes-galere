@@ -124,7 +124,13 @@ def _entries(tx):
             if row["hold"]:
                 reasons.append("Card " + row["hold"])
             if row["waiting"]:
-                reasons.append("Waiting for " + ", ".join(rows[c]["name"] for c in row["waiting"]))
+                reasons.append(
+                    "Waiting for "
+                    + ", ".join(
+                        rows[c]["name"] if c in rows else c + " · " + row["issue_dependencies"][c]["status"]
+                        for c in row["waiting"]
+                    )
+                )
             if row["stop"]:
                 reasons.append(row["reason"] or row["stop"])
             if tx.one("SELECT 1 FROM cleanup WHERE card=?", row["id"]):

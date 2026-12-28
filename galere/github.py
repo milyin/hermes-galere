@@ -29,6 +29,11 @@ HEADERS = {
     "User-Agent": "hermes-galere",
 }
 LINK = re.compile(r"https://github\.com/([a-zA-Z0-9-]+/[\w.-]+)/(issues|pull)/([1-9]\d*)/?(?:#[\w-]+)?$")
+URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
+
+
+def linked(body, url):
+    return url.casefold() in {s.casefold() for s in URLS.findall(body or "")}
 
 
 def reference(cfg, link, kind=None):
@@ -615,12 +620,12 @@ class GitHub:
                 return result
         raise Error("GitHub result exceeds 10,000 entries. Narrow the intake label.")
 
+    def target(self, repo):
+        return self.api(repo["name"], "branches/" + quote(repo["branch"], safe=""))["commit"]["sha"]
+
     def heads(self):
         """Read the exact integrated target in each repository."""
-        return {
-            r["name"]: self.api(r["name"], "branches/" + quote(r["branch"], safe=""))["commit"]["sha"]
-            for r in self.cfg["resources"]
-        }
+        return {r["name"]: self.target(r) for r in self.cfg["resources"]}
 
     def advanced(self, repo, base, head):
         """Check that the reviewed commit is still integrated after the branch moved."""
@@ -647,9 +652,13 @@ class GitHub:
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
         return record
 
+    def pull_record(self, url):
+        repo, _, number = reference(self.cfg, url, "pull")
+        return self.api(repo["name"], f"pulls/{number}")
+
     def pull(self, url):
         repo, _, number = reference(self.cfg, url, "pull")
-        record = self.api(repo["name"], f"pulls/{number}")
+        record = self.pull_record(url)
         record["reviews"] = self.pages(repo["name"], f"pulls/{number}/reviews")
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
         record["comments_log"].extend(self.pages(repo["name"], f"pulls/{number}/comments"))

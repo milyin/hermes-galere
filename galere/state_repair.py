@@ -3,7 +3,7 @@
 import hashlib
 import sqlite3
 
-from . import activation, cards, forum, logs
+from . import activation, cards, forum, issue_dependencies, logs
 from .safe_text import public
 from .store import Error, encode
 
@@ -69,6 +69,7 @@ def _read(tx, kind, key):
             d["prerequisite"]
             for d in tx.all("SELECT prerequisite FROM dependencies WHERE card=? ORDER BY prerequisite", card)
         ]
+        row["dependencies"].extend(tx.option(issue_dependencies.key(card), {}))
         row["require_closed"] = tx.option("require-closed-" + card, [])
     # Include the expanded workflow, even when only the cursor lives on the card.
     state = {name: row[name] for name in fields}
@@ -124,13 +125,15 @@ def _validate(tx, row, view, changes):
             raise Error("Check the card purpose, failures and generation")
         if changes.get("phase") == "closed":
             item = cards.board(tx, row["project"])[row["id"]]
-            if (
-                item["waiting"]
-                or item["unfinished"]
-                or any(
-                    tx.card(parent, row["project"])["phase"] != "closed" for parent in updated["dependencies"]
-                )
-            ):
+            if item["waiting"] or item["unfinished"]:
+                raise Error("Resolve outstanding prerequisites before closing")
+            for parent in updated["dependencies"]:
+                if parent.startswith("https://"):
+                    edge = item["issue_dependencies"].get(parent)
+                    if edge and (edge["merge"] or parent not in updated["require_closed"]):
+                        continue
+                elif tx.card(parent, row["project"])["phase"] == "closed":
+                    continue
                 raise Error("Resolve outstanding prerequisites before closing")
 
 
@@ -142,7 +145,9 @@ def _review_text(tx, view, change):
             fields = change[side].copy()
             for field in ("dependencies", "require_closed"):
                 if field in fields:
-                    fields[field] = [tx.card(key)["name"] for key in fields[field]]
+                    fields[field] = [
+                        key if key.startswith("https://") else tx.card(key)["name"] for key in fields[field]
+                    ]
             change[side] = fields
     return public(encode(change))
 

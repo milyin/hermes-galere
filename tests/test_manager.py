@@ -567,7 +567,7 @@ def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_c
 def test_manager_does_not_guess_prerequisites_or_partially_admit_an_issue(tmp_path):
     lab = Lab(tmp_path)
     lab.forge.open()
-    for missing in (ISSUE + "2", PR, PR.replace("demo", "elsewhere")):
+    for missing in (ISSUE, ISSUE.replace("demo", "elsewhere"), PR, PR.replace("demo", "elsewhere")):
         with pytest.raises(Error):
             lab.tool("intake", issue=ISSUE, dependencies=[missing])
         assert not lab.board()
@@ -581,6 +581,194 @@ def test_manager_does_not_guess_prerequisites_or_partially_admit_an_issue(tmp_pa
     with pytest.raises(Error, match="one tracked card"):
         lab.tool("dependencies", card=second, dependencies=[PR])
     assert not lab.board()[second]["dependencies"]
+
+
+PAST = "https://github.com/demo/project/issues/926"
+DELIVERY = "https://github.com/demo/project/pull/1097"
+
+
+def adoption(tmp_path):
+    lab = Lab(tmp_path, resources=[dict(type="github_repository", name="demo/project", branch="develop")])
+    lab.forge.open()
+    lab.forge.open(PAST, label="legacy")
+    lab.forge.issues[PAST].update(state="closed", state_reason="completed")
+    lab.forge.pulls[DELIVERY] = item(
+        "legacy", DELIVERY, "Task " + PAST, merged=True, base={"ref": "develop"}, merge_commit_sha=HEAD
+    )
+    return lab
+
+
+def test_completed_before_installation_and_wait_for_merge(tmp_path):
+    lab = adoption(tmp_path)
+    with pytest.raises(Error, match="Only open issues"):
+        lab.tool("intake", issue=PAST)
+    alias = PAST.replace("demo", "DEMO") + "#issuecomment-1"
+    card = lab.tool("intake", issue=ISSUE, dependencies=[alias, PAST], require_closed=[alias])
+    (row,) = lab.tool("cards")
+    assert row["dependencies"] == row["waiting"] == row["require_closed"] == [PAST]
+    assert row["unmet"][0]["url"] == PAST and "delivery PRs" in row["unmet"][0]["title"]
+    lab.engine.tick()
+    assert not lab.pending
+    assert lab.tool("intake", issue=ISSUE, dependencies=[]) == card
+    lab.tool("dependencies", card=card, dependencies=[alias], merge_evidence={alias: [DELIVERY]})
+    lab.boot()
+    lab.reconcile_sources()
+    assert lab.board()[card]["issue_dependencies"][PAST]["commits"] == {DELIVERY: HEAD}
+    lab.engine.tick()
+    run = lab.active("Developer")
+    assert run["card"] == card and run["context"]["dependencies"] == [{"task": PAST, "delivery": DELIVERY}]
+    assert len(lab.board()) == 1 and not [e for e in lab.trace if e["operation"] == "github.writes"]
+
+
+def test_recheck_each_merge_and_current_target(tmp_path, monkeypatch):
+    lab = adoption(tmp_path)
+    lab.forge.pulls[PR] = item(
+        "legacy", PR, PAST, merged=True, base={"ref": "develop"}, merge_commit_sha=HEAD
+    )
+    card = lab.tool(
+        "intake",
+        issue=ISSUE,
+        dependencies=[PAST],
+        require_closed=[PAST],
+        merge_evidence={PAST: [DELIVERY, PR]},
+    )
+    assert lab.board()[card]["eligible"]
+    pull = lab.forge.pulls[PR]
+    for fields, reason in [
+        ({"merged": False}, "Waiting for merge"),
+        ({"merged": True, "base": {"ref": "main"}}, "Waiting for merge"),
+        ({"base": {"ref": "develop"}, "body": PAST + "1"}, "does not reference"),
+        ({"body": PAST, "merge_commit_sha": None}, "confirmed merge commit"),
+        ({"merge_commit_sha": "2" * 40}, "missing from"),
+    ]:
+        pull.update(fields)
+        lab.reconcile_sources()
+        row = lab.board()[card]
+        assert row["waiting"] == [PAST] and not row["eligible"]
+        edge = row["issue_dependencies"][PAST]
+        assert reason in edge["status"] and edge["obstacle"] == PR
+    lab.forge.advances.add(("demo/project", "2" * 40, HEAD))
+    lab.reconcile_sources()
+    assert lab.board()[card]["eligible"]
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    change(lab, lambda cfg: cfg["resources"][0].update(branch="release"))
+    assert lab.board()[card]["waiting"] == [PAST]
+    lab.reconcile_sources()
+    assert "release" in lab.board()[card]["issue_dependencies"][PAST]["status"]
+
+
+def test_lookup_failure_incomplete_closure_and_reopen_block_dispatch(tmp_path):
+    lab = adoption(tmp_path)
+    prior = lab.forge.issues.pop(PAST)
+    card = lab.tool("intake", issue=ISSUE, dependencies=[PAST])
+    assert "lookup failed" in lab.tool("cards")[0]["unmet"][0]["title"]
+    lab.forge.issues[PAST] = prior
+    for reason in ("not_planned", "duplicate", None, "completed"):
+        prior.update(state_reason=reason)
+        lab.reconcile_sources()
+        assert lab.board()[card]["eligible"] == (reason == "completed")
+    prior["state"] = "open"
+    lab.reconcile_sources()
+    assert lab.board()[card]["waiting"] == [PAST]
+    lab.engine.tick()
+    assert not lab.pending
+    with pytest.raises(Error, match="intake label"):
+        lab.tool("intake", issue=PAST)
+    lab.tool("dependencies", card=card, dependencies=[])
+    lab.reconcile_sources()
+    assert not lab.board()[card]["issue_dependencies"] and lab.board()[card]["eligible"]
+
+
+def test_late_intake_replaces_url_in_graph_and_preserves_closure_requirement(tmp_path):
+    lab = adoption(tmp_path)
+    lab.forge.issues[PAST].update(state="open", labels=[dict(name="build")])
+    child = lab.tool("intake", issue=ISSUE, dependencies=[PAST], require_closed=[PAST], priority=17)
+    with pytest.raises(Error, match="cycle"):
+        lab.tool("intake", issue=PAST, dependencies=[ISSUE])
+    assert lab.board()[child]["waiting"] == [PAST]
+    parent = lab.tool("intake", issue=PAST)
+    row = lab.board()[child]
+    assert not row["issue_dependencies"]
+    assert row["waiting"] == row["dependencies"] == row["require_closed"] == [parent]
+    assert lab.board()[parent]["effective"] == 17
+    lab.operator("card.park", card=parent)
+    lab.reconcile_sources()
+    assert lab.board()[child]["waiting"] == [parent]
+
+
+def test_stale_lookup_cannot_restore_removed_dependency(tmp_path, monkeypatch):
+    lab = adoption(tmp_path)
+    card = lab.tool("intake", issue=ISSUE, dependencies=[PAST])
+
+    def remove(url):
+        lab.operator("card.dependencies", card=card, dependencies=[])
+        return {"state": "open"}
+
+    monkeypatch.setattr(lab.forge, "issue_record", remove)
+    lab.reconcile_sources()
+    assert not lab.board()[card]["dependencies"]
+
+
+def test_reject_foreign_or_unselected_evidence(tmp_path):
+    lab = adoption(tmp_path)
+    for evidence in ({ISSUE: [PR]}, {PAST: [PR.replace("demo", "foreign")]}, {PAST: [ISSUE]}):
+        with pytest.raises(Error):
+            lab.tool(
+                "intake", issue=ISSUE, dependencies=[PAST], require_closed=[PAST], merge_evidence=evidence
+            )
+        assert not lab.board()
+
+
+def test_preserve_mixed_requirements_through_edit_and_restart(tmp_path):
+    lab = adoption(tmp_path)
+    parent = lab.create()
+    child = lab.tool("intake", issue=ISSUE, dependencies=[parent, PAST])
+    assert lab.board()[child]["waiting"] == [parent]
+    lab.operator("card.edit", card=child, require_closed=[PAST])
+    lab.operator("card.restart", card=child)
+    row = lab.board()[child]
+    assert set(row["waiting"]) == {PAST, parent} and row["require_closed"] == [PAST]
+    lab.operator("card.delete", card=parent)
+    assert lab.board()[child]["waiting"] == [PAST]
+    lab.tool("dependencies", card=child, dependencies=[PAST], require_closed=[])
+    assert lab.board()[child]["eligible"]
+
+
+def test_reopened_issue_blocks_approved_queue_and_closure(tmp_path):
+    lab = Lab(tmp_path)
+    child = deliver(lab)
+    lab.forge.open(PAST)
+    lab.forge.issues[PAST].update(state="closed", state_reason="completed")
+    lab.tool("dependencies", card=child, dependencies=[PAST])
+    lab.forge.approve()
+    lab.tool("confirm", card=child)
+    lab.forge.issues[PAST]["state"] = "open"
+    lab.reconcile_sources()
+    lab.engine.tick()
+    assert not lab.pending
+    with lab.store.transaction(read=True) as tx:
+        item = queues.view(tx)["queues"][0]["items"][0]
+    assert PAST in item["reasons"][0] and item["position"] is None
+    lab.forge.issues[PAST]["state"] = "closed"
+    lab.reconcile_sources()
+    lab.engine.tick()
+    lab.forge.merge(lab.active("Merge queue"))
+    lab.act("Merge queue")
+    lab.forge.issues[PAST]["state"] = "open"
+    with pytest.raises(Error, match="prerequisites"):
+        lab.tool("close", card=child)
+    assert lab.forge.issues[ISSUE]["state"] == "open" and lab.board()[child]["waiting"] == [PAST]
+
+
+def test_manager_direct_chat_defers_new_issue_checks_until_scan(tmp_path):
+    lab = adoption(tmp_path)
+    child = lab.tool("intake", issue=ISSUE)
+    lab.service.github = None
+    lab.tool("dependencies", card=child, dependencies=[PAST])
+    assert lab.board()[child]["waiting"] == [PAST]
+    lab.service.github = lab.forge
+    lab.reconcile_sources()
+    assert lab.board()[child]["eligible"]
 
 
 def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
