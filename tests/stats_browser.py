@@ -88,6 +88,50 @@ def compare_projects(w, plan, other_title):
         w.close()
 
 
+def inspect_changes(w, name):
+    # The change falls exactly where Developer finishes and Reviewer starts.
+    source = name + " · Collect notes"
+    lane = w.root.get_by_role("button", name=re.compile(f"^Inspect lane {source} · 5 events"))
+    mark = lane.locator(".gl-block.status").first
+    expect(lane.locator(".gl-block.status")).to_have_count(3)
+    expect(mark).to_have_css("width", "2px")
+    summary = "Status change · ready · develop / develop → develop / review · Developer"
+    expect(mark).to_have_attribute("title", re.compile(summary))
+    expect(w.root.locator(".gl-slot-tracks .status")).to_have_count(0)
+    group = w.dialog("Events · " + source)
+    for width in (1280, 320):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        lane.press("Enter")
+        expect(group).to_contain_text("5 events")
+        change = group.get_by_role("button", name=re.compile("Status change · ready"))
+        change.press("Enter")
+        details = w.dialog("Status change")
+        expect(details.locator("dd")).to_have_text(
+            ["ready", "develop / develop", "develop / review", "Developer", "Scheduler", re.compile(".+")]
+        )
+        expect(details).to_contain_text(re.compile(r"\d+:\d+:\d+"))
+        w.audit(f"status-change-{width}")
+        w.page.keyboard.press("Escape")
+        expect(change).to_be_focused()
+        release = group.get_by_role("button", name=re.compile("Card returned to workflow"))
+        release.press("Enter")
+        expect(details.locator("dd")).to_have_text(["Card returned to workflow", "review", "Operator"])
+        w.page.keyboard.press("Escape")
+        expect(release).to_be_focused()
+        reviewer = group.get_by_role("button", name=re.compile("Collect notes · Reviewer"))
+        reviewer.press("Enter")
+        expect(w.dialog("Reviewer")).to_contain_text("Duration")
+        w.page.keyboard.press("Escape")
+        expect(reviewer).to_be_focused()
+        w.page.keyboard.press("Escape")
+        expect(lane).to_be_focused()
+        expect(lane).to_be_in_viewport()
+    lane.locator(".gl-block.status").last.click()
+    expect(group).to_contain_text("5 events")
+    w.page.keyboard.press("Escape")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+
+
 def scenarios(w):
     home = w.home
     home.service.github = Forge(lambda *args, **kw: None)
@@ -114,6 +158,8 @@ def scenarios(w):
     home.now += 60
     assert not home.engine.now(project, "plan")
     home.finish()
+    home.service.operator("card.take", dict(project=project, card=card))
+    home.service.operator("card.release", dict(project=project, card=card))
     home.engine.dispatch()  # Reviewer reuses the Developer's slot at the same instant.
     home.now += 180
     assert [r["worker"] for r in home.pending] == ["Architect", "GitHubManager", "Reviewer"]
@@ -198,6 +244,7 @@ def scenarios(w):
     temperature = w.root.get_by_role("slider", name="CPU temperature readings")
     expect(temperature).to_have_count(0)
     w.audit("timeline")
+    inspect_changes(w, name)
     w.tab("Usage")
     runs = w.root.get_by_role("figure", name="Runs")
     expect(runs.locator("figcaption")).to_have_text("Runs · 4")
@@ -220,8 +267,10 @@ def scenarios(w):
     search = w.field("Find a timeline event")
     for reference in (name.lower(), card):
         search.fill(reference)
-        expect(inspect).to_have_count(2)
-        expect(w.root.locator(".gl-timeline-events b")).to_have_text([f"{name} · Collect notes"] * 2)
+        expect(inspect).to_have_count(5)
+        expect(w.root.locator(".gl-timeline-events b")).to_have_text([f"{name} · Collect notes"] * 5)
+    search.fill("Status change")
+    expect(inspect).to_have_count(3)
     search.fill("zzzz-missing")
     expect(inspect).to_have_count(0)
     w.click("Clear")

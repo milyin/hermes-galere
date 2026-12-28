@@ -186,6 +186,90 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
     check(None, None, {"worker": "Developer"})
 
 
+def status_marks(stats):
+    return [r for r in stats["timeline"] if r["kind"] == "status"]
+
+
+def test_timeline_status_changes_follow_journal_evidence(tmp_path):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+    lab.engine.tick()
+    lab.t = 1045
+    developer = lab.act("Developer")
+    lab.t = 1055
+    reviewer = lab.act("Reviewer", "accept")
+    for at, action in [(1060, "accept"), (1070, "close"), (1080, "restart")]:
+        lab.t = at
+        lab.operator("card." + action, card=card)
+    lab.t = 1085
+
+    for scope in ({}, {"project": lab.project}):
+        stats = lab.service.read("stats", dict(span=900, **scope))
+        changes = status_marks(stats)
+        assert [(r["at"] - lab.epoch, r["initiator"]) for r in changes] == [
+            (1045, "Developer"),
+            (1055, "Reviewer"),
+            (1060, "operator"),
+            (1070, "operator"),
+            (1080, "operator"),
+        ]
+        assert [r["details"].get("result") for r in changes] == [
+            "ready",
+            "accept",
+            "approve_local",
+            "closed",
+            None,
+        ]
+        assert [r["run"] for r in changes[:2]] == [developer["id"], reviewer["id"]]
+        assert changes[0]["actor"] == "scheduler"
+        assert changes[0]["details"]["state"] == "review"
+        assert changes[3]["details"]["target"] == "Complete"
+        assert changes[4]["event"] == "card.restart"
+        assert changes[4]["details"] == {"step": "develop", "generation": 2}
+        assert len(stats["timeline"]) == 7
+        assert sum(r["runs"] for r in stats["usage"]) == 2
+        assert stats["lanes"][0]["working"] == 55
+
+    # Both boundaries count. The current summary still describes generation two.
+    past = lab.service.read("stats", dict(start=lab.epoch + 1055, end=lab.epoch + 1060))
+    assert status_marks(past) == changes[1:3]
+    assert past["lanes"][0]["node"] == "develop" and past["lanes"][0]["last_outcome"] is None
+
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE events SET run='missing' WHERE seq=?", changes[0]["seq"])
+    assert status_marks(lab.service.read("stats", {}))[0]["initiator"] is None
+
+
+def test_timeline_keeps_simultaneous_changes_and_ignores_duplicate_actions(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    lab.operator("card.route", card=card)
+
+    # All three transitions share a timestamp. The route receipt repeats the last one.
+    changes = status_marks(lab.service.read("stats", {}))
+    assert [r["details"]["result"] for r in changes] == ["ready", "accept", "revise"]
+
+    other = lab.service.projects.create(project(name="Other"), paused=False)
+    another = lab.service.operator("card.create", dict(project=other, title="Task", links={"task": "work:X"}))
+    lab.service.operator("card.park", dict(project=other, card=another))
+    lab.t += 2
+    lab.service.operator("card.park", dict(project=other, card=another))
+    lab.service.operator("card.unpark", dict(project=other, card=another))
+    (released,) = status_marks(lab.service.read("stats", dict(span=1)))
+    assert released["event"] == "card.unpark"
+    lab.service.operator("card.edit", dict(project=other, card=another, title="New title"))
+    assert status_marks(lab.service.read("stats", dict(project=lab.project))) == changes
+    assert [r["event"] for r in status_marks(lab.service.read("stats", dict(project=other)))] == [
+        "card.park",
+        "card.unpark",
+    ]
+    assert len(status_marks(lab.service.read("stats", {}))) == 5
+
+
 def test_chat_hold_and_new_prerequisite_preserve_the_pipeline_position(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
@@ -314,7 +398,7 @@ def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):
     assert len(same["lanes"]) == 1 and len(both["lanes"]) == 2 and len(both["samples"]) == 3
     assert same["lanes"][0]["id"] == card
     assert same["lanes"][0]["working"] == 85 and same["lanes"][0]["waiting"] == 25
-    assert [r["kind"] for r in same["timeline"]] == ["refusal", "run", "skip", "run"]
+    assert [r["kind"] for r in same["timeline"]] == ["refusal", "run", "skip", "status", "run"]
     assert same["timeline"][0]["disk_mib"] == 100 and same["timeline"][2]["reason"] == "slots"
     assert same["usage"][0]["cost"] == 0.2 and same["usage"][1]["cost"] is None
     assert same["usage"][0]["tokens"] == 30

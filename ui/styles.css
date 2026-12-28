@@ -1413,6 +1413,19 @@
   margin-left: -5px;
   top: calc(50% - 6px);
 }
+.gl-track .gl-block.status,
+.gl-legend .gl-status {
+  min-width: 2px;
+  width: 2px;
+  border-radius: 0;
+  background: var(--ink);
+}
+.gl-track .gl-block.status {
+  top: calc(50% - 17px);
+  height: 34px;
+  margin-left: -1px;
+  z-index: 1;
+}
 .gl-track .gl-block.skip,
 .gl-legend .gl-skip {
   border-radius: 1px;

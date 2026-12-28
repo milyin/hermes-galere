@@ -348,6 +348,67 @@ def validation_failures(tx, project, start, end):
     return failures
 
 
+def status_changes(tx, project, start, end):
+    """Project historical changes without consulting the card's current workflow."""
+    # Approval and closure always advance the pipeline. Their card.accept and
+    # card.close receipts would only repeat the transition (sometimes several
+    # automatic steps run in that same transaction). Taking control or
+    # parking again is a no-op, even when the first hold predates the window.
+    rows = tx.all(
+        """SELECT e.seq,e.at,e.project,e.card,e.run,e.actor,e.kind,e.details,r.worker
+           FROM events e LEFT JOIN runs r ON r.id=e.run AND r.card=e.card AND r.project=e.project
+           WHERE e.card IS NOT NULL AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
+             AND e.kind IN ('pipeline.transition','pipeline.preflight','pipeline.loop','pipeline.invalid',
+                            'card.restart','card.take','card.release','card.park','card.unpark',
+                            'card.delete','card.retry','card.route','card.repair','card.tracking')
+             AND (e.kind NOT IN ('card.take','card.park') OR e.kind IS NOT (
+                 SELECT h.kind FROM events h WHERE h.card=e.card AND h.seq<e.seq
+                   AND h.kind IN ('card.take','card.release','card.park','card.unpark','card.restart')
+                 ORDER BY h.seq DESC LIMIT 1))
+           ORDER BY e.at,e.seq""",
+        project,
+        project,
+        start,
+        end,
+    )
+    previous = {}
+    for row in rows:
+        event = row.pop("kind")
+        details = row.pop("details")
+        worker = row.pop("worker")
+        card = row["card"]
+        if event == "pipeline.transition":
+            source = (details.get("pipeline"), details.get("step"))
+            destination = (details.get("destination"), details.get("state"))
+            if not details.get("target") and source == destination:
+                continue
+            previous[card] = (row["at"], row["actor"], details.get("generation"), details.get("state"))
+        elif event == "card.route" and previous.get(card) == (
+            row["at"],
+            row["actor"],
+            details.get("generation"),
+            details.get("step"),
+        ):
+            # Returning a decision for revision advances it before recording card.route.
+            continue
+        else:
+            previous.pop(card, None)
+        # A run can finish outside the window. Never infer its Worker from
+        # the current step, the destination Worker or a nearby run.
+        initiator = worker if event == "pipeline.transition" and row["run"] else row["actor"]
+        yield dict(
+            **row,
+            kind="status",
+            event=event,
+            initiator=initiator or None,
+            details={
+                key: details[key]
+                for key in ("pipeline", "step", "result", "destination", "state", "target", "generation")
+                if details.get(key) is not None
+            },
+        )
+
+
 def stats(tx, project="", start=None, end=None):
     start = tx.at - 86400 if start is None else float(start)
     end = tx.at if end is None else float(end)
@@ -386,6 +447,7 @@ def stats(tx, project="", start=None, end=None):
         group["tokens"] += r["metrics"].get("tokens", 0)
         if r["metrics"].get("cost") is not None:
             group["cost"] = (group["cost"] or 0) + r["metrics"]["cost"]
+    timeline.extend(status_changes(tx, project, start, end))
     refusals = tx.all(
         """SELECT * FROM events WHERE kind='admission.refused' AND
                  (?='' OR project=?) AND at BETWEEN ? AND ? ORDER BY at,seq""",

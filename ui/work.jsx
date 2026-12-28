@@ -73,6 +73,7 @@ const activityNames = {
   'plan.cycle': 'Circular subtask link rejected',
   'pipeline.captured': 'Workflow captured',
   'pipeline.transition': 'Pipeline advanced',
+  'pipeline.invalid': 'Invalid pipeline',
   'pipeline.loop': 'Repeated route paused',
   'pipeline.preflight': 'Evidence changed before a turn',
   'pipeline.renamed': 'Pipeline renamed for future starts',
@@ -119,7 +120,7 @@ const activityNames = {
   'project.label': 'Issue labeled',
   'run.terminate': 'Stop requested',
 }
-function eventName({ kind, card }) {
+export function eventName({ kind, card }) {
   if (kind === 'workspace.cleaned' || kind === 'workspace.cleanup_failed') {
     const directory = card ? 'Card scratch directory' : 'Scheduled job directory'
     return directory + (kind === 'workspace.cleaned' ? ' cleaned' : ' cleanup failed')

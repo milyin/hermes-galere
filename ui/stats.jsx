@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Runs } from './runs'
+import { eventName } from './work'
 import { ListTable, SearchFilter, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
 import { cardSummary } from './pipelines'
@@ -258,6 +259,46 @@ function slotTracks(events) {
   return tracks
 }
 
+const eventClock = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+const eventTime = (r) => eventClock.format(r.at * 1000)
+function actorName(actor) {
+  if (!actor) return 'Unknown'
+  return ['operator', 'scheduler', 'supervisor'].includes(actor) ? title(actor) : label(actor)
+}
+
+function statusChange(r) {
+  const { pipeline, step, result, destination, state, target } = r.details
+  const position = (route, node) => [route, node].filter(Boolean).join(' / ')
+  return {
+    change: result || eventName({ kind: r.event, card: r.card }),
+    from: position(pipeline, step),
+    to: target || position(destination, state),
+    initiator: actorName(r.initiator),
+  }
+}
+
+function statusSummary(r) {
+  const { change, from, to, initiator } = statusChange(r)
+  const steps = [from, to].filter(Boolean).join(' → ')
+  return ['Status change', change, steps, initiator].filter(Boolean).join(' · ')
+}
+
+function StatusDetails({ event }) {
+  const { change, from, to, initiator } = statusChange(event)
+  return (
+    <Pairs
+      items={[
+        ['Change', change],
+        ...(from ? [[to ? 'From' : 'Step', from]] : []),
+        ...(to ? [['To', to]] : []),
+        ['Initiated by', initiator],
+        ...(event.actor && event.actor !== event.initiator ? [['Recorded by', actorName(event.actor)]] : []),
+        ...(event.run ? [['Run', event.run]] : []),
+      ]}
+    />
+  )
+}
+
 function TimelineList({ stats, projects, select }) {
   const [q, set] = useState('')
   const [limit, more] = useState(40)
@@ -270,7 +311,9 @@ function TimelineList({ stats, projects, select }) {
       const summary =
         r.kind === 'run'
           ? [label(r.worker), r.result || r.state, age((r.finish || stats.now) - r.start), runUsage(r, stats.disk)].join(' · ')
-          : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
+          : r.kind === 'status'
+            ? statusSummary(r)
+            : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
       return { r, source, project, summary }
     })
     .reverse()
@@ -280,12 +323,12 @@ function TimelineList({ stats, projects, select }) {
   return (
     <Panel
       name="Timeline events"
-      sub="Newest first. Select an event to inspect the run, its session or a reason work did not start."
+      sub="Newest first. Inspect a status change, a run and its session, or a reason work did not start."
       action={
         <div className="gl-row">
           <SearchFilter
             label="Find a timeline event"
-            placeholder="Agent, card or reason"
+            placeholder="Agent, card, change or reason"
             summary={rows.length + ' events'}
             value={q}
             change={(value) => {
@@ -300,14 +343,17 @@ function TimelineList({ stats, projects, select }) {
       <div className="gl-timeline-events">
         {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
           <div key={r.id || r.at + '-' + i} className="gl-line">
-            <time>{format(r.at, true)}</time>
+            <time>{eventTime(r)}</time>
             <div className="gl-grow">
               <b>{source}</b>
               <p>
                 {project} · {summary}
               </p>
             </div>
-            <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
+            <Button
+              aria-label={'Inspect ' + source + ' · ' + summary + ' · ' + eventTime(r)}
+              onClick={() => select(r)}
+            >
               Inspect
             </Button>
           </div>
@@ -629,6 +675,16 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
               Inspect lane {name} · {events.length} {events.length === 1 ? 'event' : 'events'}
             </span>
             {events.map((r, i) => {
+              if (r.kind === 'status') {
+                return (
+                  <span
+                    key={'status-' + r.seq}
+                    className="gl-block status"
+                    title={statusSummary(r) + ' · ' + eventTime(r)}
+                    style={{ left: pct(x(r.at)) }}
+                  />
+                )
+              }
               const run = r.kind === 'run'
               const source = slot && (titlesByCard.get(r.card) || r.job || 'Previous card')
               const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker
@@ -639,7 +695,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
                   ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start) + ' · ' + runUsage(r, stats.disk)
                   : title(r.kind) + ' · ' + reasonLabel(r.reason)) +
                 ' · ' +
-                format(r.at, true)
+                eventTime(r)
               return (
                 <span
                   key={r.id || i}
@@ -721,7 +777,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
   return (
     <Panel
       name="Timeline"
-      sub="Select a block for details, a lane for nearby events or Events to search all runs."
+      sub="Select a block or mark for details. Focus a lane and press Enter to inspect its events."
     >
       <div className="gl-line">
         <Help title="How do I read this timeline?">
@@ -731,6 +787,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
             a heading. Folding leaves token totals unchanged. Shared charts stay below the projects.
           </p>
           <p>
+            Thin lines on a task mark status changes. Inspect one to see what changed and who initiated it.
             Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped
             schedules. Overlapping Workers appear on separate tracks. Folding Tasks or Runs keeps
             their runs in Stats. Staff use no slots.
@@ -757,7 +814,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
       </div>
       {!stats.timeline.length && (
         <div className="gl-line">
-          <p>No runs or skips here yet. Try a longer interval or check the project’s schedules.</p>
+          <p>No events here yet. Try a longer interval or check the project’s schedules.</p>
         </div>
       )}
       <div className="gl-legend">
@@ -770,6 +827,10 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
         <span>
           <i className="gl-stripe" />
           Waiting
+        </span>
+        <span>
+          <i className="gl-status" />
+          Status change
         </span>
         <span>
           <i className="gl-ref" />
@@ -842,18 +903,20 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
           name={
             selected.worker
               ? label(selected.worker)
-              : selected.kind === 'refusal'
-                ? 'Launch refused'
-                : 'Occurrence skipped'
+              : selected.kind === 'status'
+                ? 'Status change'
+                : selected.kind === 'refusal'
+                  ? 'Launch refused'
+                  : 'Occurrence skipped'
           }
           close={() => select()}
         >
           <p>
-            {format(selected.at, true)} ·{' '}
+            {eventTime(selected)} ·{' '}
             {projects.find((p) => p.id === selected.project)?.name || 'Previous project'} ·{' '}
             {cardLabel(stats.lanes.find((c) => c.id === selected.card)) || selected.job || label(selected.worker)}
           </p>
-          {selected.kind !== 'run' && (
+          {(selected.kind === 'refusal' || selected.kind === 'skip') && (
             <div className="gl-advice">
               {skipReason(selected.reason)}{' '}
               {selected.kind === 'refusal'
@@ -897,6 +960,8 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
                   </Button>
                 </div>
               </>
+            ) : selected.kind === 'status' ? (
+              <StatusDetails event={selected} />
             ) : (
               <Pairs
                 items={Object.entries(selected.details || { reason: selected.reason, job: selected.job })

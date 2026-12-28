@@ -621,7 +621,7 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
         for scope in ({}, {"project": lab.project}):
             stats = lab.service.read("stats", scope)
             assert stats["lanes"][0]["working"] == 7
-            (entry,) = stats["timeline"]
+            (entry,) = [r for r in stats["timeline"] if r["kind"] == "run"]
             assert entry["run"] == run["id"] and entry["finish"] == expected["worker_finished"]
             assert entry["metrics"] == expected
             (total,) = stats["usage"]
