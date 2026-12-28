@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 from galere import runs
 from galere.cards import finish
 
-from .usability import run_browser_tasks
+from .usability import hold_reply, run_browser_tasks
 
 
 def compact_navigation(w):
@@ -23,6 +23,126 @@ def compact_navigation(w):
     w.page.set_viewport_size(viewport)
 
 
+def visible_focus(control):
+    expect(control).to_be_focused()
+    expect(control).to_be_in_viewport(ratio=1)
+    assert control.evaluate("el => el.matches(':focus-visible')")
+
+
+def tab_in_filter(keyboard, control):
+    # Firefox also tabs through the scrollable dialog body on small screens.
+    for _ in range(3):
+        keyboard.press("Tab")
+        if control.evaluate("el => el.matches(':focus')"):
+            break
+    visible_focus(control)
+
+
+def recover_card(w, card, project, query, replacement, opener, view):
+    """Continue from Escape without focusing anything through Playwright."""
+    keyboard = w.page.keyboard
+    w.has("No cards match this view.")
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    visible_focus(w.button("Filter"))
+    expect(w.button(view)).to_have_attribute("aria-pressed", "true")
+    if not project:
+        expect(w.root.locator("nav [aria-current]")).to_have_text("Cards")
+        w.audit("card-filter-focus")
+
+    keyboard.press("Enter")
+    search = w.field("Search cards")
+    expect(search).to_have_value(query)
+    if project:
+        expect(w.field("Project")).to_have_value(project)
+    tab_in_filter(keyboard, search)
+    keyboard.press("ControlOrMeta+a")
+    keyboard.type(replacement)
+    keyboard.press("Escape")
+    visible_focus(w.button("Filter"))
+    reopen_card(w, card, opener)
+
+
+def reopen_card(w, card, opener):
+    """Tab from Filter through Columns, New card and the scroll region."""
+    keyboard = w.page.keyboard
+    for _ in range(4):
+        keyboard.press("Tab")
+    visible_focus(opener)
+    keyboard.press("Enter")
+    expect(w.root.get_by_role("dialog")).to_contain_text(card)
+
+
+def phone_edits(w, card, project, name, renamed, title, revised):
+    keyboard = w.page.keyboard
+    w.button("Filter").press("Enter")
+    if project:
+        w.field("Project").select_option(project)
+    w.field("Search cards").fill(name)
+    keyboard.press("Escape")
+    opener = w.button("Open card " + title)
+    opener.press("Enter")
+    expect(w.dialog("Card " + name)).to_contain_text(card)
+    w.button("Edit").press("Enter")
+    w.field("Title").fill(revised)
+    w.button("Save card").press("Enter")
+    w.has("Card updated")
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    updated = w.button("Open card " + revised)
+    visible_focus(updated)
+
+    keyboard.press("Enter")
+    w.button("Edit").press("Enter")
+    w.field("Card name").fill(renamed)
+    keyboard.press("Escape")
+    w.button("Discard changes").press("Enter")
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    visible_focus(updated)
+
+    keyboard.press("Enter")
+    w.button("Edit").press("Enter")
+    expect(w.field("Card name")).to_have_value(name)
+    w.field("Card name").fill(renamed)
+    w.button("Save card").press("Enter")
+    w.has("Card updated")
+    expect(w.dialog("Card " + renamed)).to_contain_text(card)
+    recover_card(w, card, project, name, renamed, updated, "List")
+    keyboard.press("Escape")
+    visible_focus(updated)
+
+
+def toolbar_rename(w, card):
+    """Close details before the refreshed results remove the opener."""
+    keyboard = w.page.keyboard
+    toolbar = w.field("Search all cards")
+    toolbar.fill("HAND-edited")
+    opener = w.button("Open card Draft the guide")
+    opener.press("Enter")
+    w.button("Edit").press("Enter")
+    w.field("Card name").fill("HAND-revised")
+    delayed = hold_reply(w, "overview")
+    w.button("Save card").press("Enter")
+    w.has("Card updated")
+    w.page.wait_for_function("held => held.value", arg=delayed)
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    visible_focus(opener)
+    delayed.evaluate("held => held.release()")
+    w.has("No cards match this search.")
+    visible_focus(toolbar)
+    expect(toolbar).to_have_value("HAND-edited")
+    expect(w.button("List")).to_have_attribute("aria-pressed", "true")
+    keyboard.press("ControlOrMeta+a")
+    keyboard.type("HAND-revised")
+    keyboard.press("Tab")
+    visible_focus(w.button("Filter"))
+    reopen_card(w, card, opener)
+    keyboard.press("Escape")
+    visible_focus(opener)
+
+
 def check_card_search(w, handbook=None):
     """Use the Portside shortcut in List or the saved Handbook filter in Tree."""
     keyboard = w.page.keyboard
@@ -35,11 +155,6 @@ def check_card_search(w, handbook=None):
     other = "PORT-42" if handbook else "HAND-42"
     board = w.root.get_by_role("table", name="Cards")
 
-    def check_focus(control):
-        expect(control).to_be_focused()
-        expect(control).to_be_in_viewport()
-        assert control.evaluate("element => element.matches(':focus-visible')")
-
     def check_saved_view():
         expect(view).to_have_attribute("aria-pressed", "true")
         expect(toolbar).to_have_value("")
@@ -50,7 +165,7 @@ def check_card_search(w, handbook=None):
         w.page.set_viewport_size(dict(width=width, height=height))
         opener.press("Enter")
         if handbook:
-            w.field("Project").select_option(handbook)
+            expect(w.field("Project")).to_have_value(handbook)
         query.fill(saved)
         keyboard.press("Escape")
         expect(opener).to_be_focused()
@@ -76,26 +191,20 @@ def check_card_search(w, handbook=None):
         expect(query).to_have_value(saved)
         if handbook:
             expect(w.field("Project")).to_have_value(handbook)
-        # Firefox also tabs through the scrollable dialog body.
-        clear = w.button("Clear toolbar search")
-        for _ in range(3):
-            keyboard.press("Tab")
-            if clear.evaluate("button => button.matches(':focus')"):
-                break
-        expect(clear).to_be_focused()
+        tab_in_filter(keyboard, w.button("Clear toolbar search"))
         keyboard.press("Enter")
-        check_focus(query)
+        visible_focus(query)
         expect(query).to_have_value(saved)
         expect(dialog).to_contain_text("1 of 2 cards")
         keyboard.press("Escape")
         expect(dialog).to_have_count(0)
-        check_focus(opener)
+        visible_focus(opener)
         check_saved_view()
 
         toolbar.fill("no-such-card")
         w.has("No cards match this search.")
         w.button("Clear search").press("Enter")
-        check_focus(toolbar)
+        visible_focus(toolbar)
         check_saved_view()
 
         opener.press("Enter")
@@ -103,7 +212,7 @@ def check_card_search(w, handbook=None):
         query.fill(other)
         w.button("Done").press("Enter")
         w.button("Search without filters").press("Enter")
-        check_focus(toolbar)
+        visible_focus(toolbar)
         expect(toolbar).to_have_value(other)
         expect(view).to_have_attribute("aria-pressed", "true")
         expect(board).to_contain_text(other)
@@ -219,7 +328,17 @@ def scenarios(w):
     press("Continue")
     expect(w.dialog("New card")).to_contain_text("Handbook")
     w.page.keyboard.press("Escape")
+    press("List")
+    phone_edits(w, cards[second], second, "HAND-42", "HAND-edited", "Write the guide", "Draft the guide")
+    toolbar_rename(w, cards[second])
+    navigate("Projects")
+    press("Open cards · Handbook · 1")
+    phone_edits(w, cards[second], None, "HAND-revised", "HAND-42", "Draft the guide", "Write the guide")
+    navigate("Projects")
+    navigate("Cards")
+    press("Tree")
     check_card_search(w, handbook=second)
+    w.page.set_viewport_size(dict(width=1280, height=860))
     press("Filter")
     w.field("Search cards").fill("Write")
     press("Done")
@@ -230,11 +349,11 @@ def scenarios(w):
     w.field("Title").fill("Publish the guide")
     press("Save card")
     w.has("Card updated")
+    published = w.button("Open card team/guide#42 Publish the guide")
+    recover_card(w, cards[second], second, "Write", "Publish", published, "Tree")
     w.page.keyboard.press("Escape")
-    press("Filter")
-    w.field("Search cards").fill("")
-    press("Done")
-    w.button("Open card team/guide#42 Publish the guide").wait_for()
+    visible_focus(published)
+    w.page.set_viewport_size(dict(width=320, height=610))
     navigate("Stats")
     w.has("Timeline")
     w.has("Machine health · shared")
@@ -260,7 +379,6 @@ def scenarios(w):
     expect(w.field("Project")).to_have_value(first)
     navigate("Cards")
     expect(feature).to_have_count(0)
-    published = w.button("Open card team/guide#42 Publish the guide")
     published.wait_for()
 
     def shortcut(label, *, overview):

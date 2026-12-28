@@ -127,11 +127,19 @@ def scenarios(w, folder=None):
             expected = ["portside/example", "portside/" + private]
             for opener in (title, log):
                 w.nav("Projects")
+                w.page.mouse.move(1, 1)
                 if opener is title:
                     w.button(f"Merging · {name} · {count}").press("Enter")
                 else:
+                    table = w.root.get_by_role("table", name="Projects")
+                    row = table.get_by_role("row").filter(has=w.page.get_by_role("button", name=name, exact=True))
+                    labels = table.locator("th").all_text_contents()[1:-1]
+                    counts = row.locator("button[aria-label]").all_text_contents()
+                    assert len(labels) == len(counts) == 5
                     w.button(name).press("Enter")
                     expect(breadcrumb).to_have_text(name)
+                    expect(w.root.locator(".gl-metrics button > span:first-child")).to_have_text(labels)
+                    expect(w.root.locator(".gl-metrics strong")).to_have_text(counts)
                     w.button(f"Merging {count}").press("Enter")
                 expect(w.root.locator("nav [aria-current]")).to_have_text("Merge Queues")
                 expect(w.field("Project")).to_be_focused()

@@ -255,6 +255,8 @@ The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unenc
 
 See [Talk to Staff in Forum](FORUM.md) for the operator workflow. Both the WebApp and `galere_staff` use the following actions. The server identifies the author. A project profile always uses its own project. Shared Staff can supply a project ID. Staff can list and read only topics they participate in, even with a known topic ID. The operator can browse all topics and join an open discussion before contributing.
 
+The WebApp’s `overview` returns the operator’s installation-wide `forum` summary and a `project_forum` summary for the selected project (null without a project). Each counts `open`, `unread` and `closed_unread` topics involving the operator. Its `rows` include up to five open or unread topics in order of latest activity.
+
 | Read action | Input and result |
 |---|---|
 | `forum.members` | Optional `project`. Returns `you`, available `projects` and `members` with `name` and `ready`. Include a project to address its managers. |

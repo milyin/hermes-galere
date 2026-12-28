@@ -8,7 +8,7 @@ The menu stays the same across the installation.
 
 | Page | What you can do |
 | --- | --- |
-| **Projects** | Compare repository branches, open cards, Worker slots, approvals and blocked work. Select a count to inspect it. Pause or start automation on the same row. |
+| **Projects** | Compare repository branches, open cards, Worker slots, approvals, blocked work and merging cards. Select a count to inspect it. Pause or start automation on the same row. |
 | **Cards** | Search the combined board. Use **Filter → Project** to narrow the list or tree. |
 | [**Merge Queues**](CARDS.md#merge-queues) | Follow approved PRs by repository and destination branch. Pause or resume a shared queue. |
 | **Stats** | Choose a project or compare them all. Inspect the timeline, events, usage, invalid replies, runs and skips, and the event journal. |
@@ -41,7 +41,9 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 ## What needs my attention?
 
-**Your Forum topics** shows open or unread discussions involving you. Select a topic title to read the conversation and reply. A card link takes you directly to the affected task. To involve someone else, [mention them in your reply](FORUM.md#invite-someone).
+**Your Forum topics** shows the five most recently active discussions in this project that involve you and are open or unread. **View in Forum** counts all matching topics and opens **My topics** for this project. The panel disappears when no topics match.
+
+Select a topic title to read the conversation and reply. A card link takes you directly to the affected task. To involve someone else, [mention them in your reply](FORUM.md#invite-someone).
 
 **Needs your decision** on Projects and Overview collects requests from **all projects**. Check the project name above the request. **View card** can switch the selected project.
 

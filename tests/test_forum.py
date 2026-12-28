@@ -269,6 +269,43 @@ def test_coalescing_busy_pressure_and_pause_with_no_input_loss(tmp_path):
     assert len(replies) == 2 and len(set(replies)) == 1
 
 
+def test_overview_scopes_operator_topics_before_counting_and_limiting(tmp_path):
+    lab = Lab(tmp_path)
+    other = lab.service.projects.create(project(name="Handbook"), paused=False)
+    tech = member(lab, "Technician")
+    port = lab.operator("forum.create", body="@Technician Release checklist", card=lab.create())
+    guides = [tech("create", project=other, body=f"@Operator Chapter {n}") for n in range(4)]
+    shared = tech("create", body="@Operator Installation")
+    tech("create", project=lab.project, body="@RepairService Staff only")
+
+    def overview(scope):
+        return lab.service.read("overview", {"project": scope})
+
+    def ids(summary):
+        return [row["id"] for row in summary["rows"]]
+
+    data = overview(lab.project)
+    assert ids(data["forum"]) == [shared, *reversed(guides)]
+    assert data["forum"]["open"] == 6 and data["forum"]["unread"] == 5
+    local = data["project_forum"]
+    assert ids(local) == [port] and local["open"] == 1 and local["unread"] == 0
+    assert ids(overview(other)["project_forum"]) == guides[::-1]
+
+    tech("close", topic=port, body="Done")
+    local = overview(lab.project)["project_forum"]
+    assert ids(local) == [port] and local["open"] == 0
+    assert local["closed_unread"] == local["unread"] == 1
+    lab.operator("forum.seen", topic=port, through=thread(lab, port)["latest"])
+    assert not ids(overview(lab.project)["project_forum"])
+
+    guides.extend(tech("create", project=other, body=f"@Operator Chapter {n}") for n in (4, 5))
+    data = overview(other)
+    local = data["project_forum"]
+    assert local["open"] == local["unread"] == 6 and local["closed_unread"] == 0
+    assert ids(local) == guides[::-1][:5]
+    assert data["forum"]["unread"] == 7
+
+
 def test_closed_topic_keeps_last_message_unread_until_seen_and_cannot_swallow_a_reply(tmp_path):
     lab = Lab(tmp_path)
     key = lab.tool("forum.create", title="Waiting for help", body="@Operator What now?")
