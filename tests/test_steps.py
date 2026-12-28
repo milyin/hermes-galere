@@ -61,7 +61,7 @@ def test_three_short_routes_and_placement_independent_operations():
             assert reply == protocol.preview(cfg, dict(definition=spec))
             assert reply["role_prompt"] == catalog["role_prompts"][cfg["workers"][spec["worker"]]["role"]]
             assert "{{choices}}" not in reply["role_prompt"]
-            assert reply["prompt"] == steps.render(spec["prompt"], reply["contract"])
+            assert reply["prompt"] == steps.render(spec["prompt"], reply["contract"], cfg["prompt_templates"])
             for status, choice in spec["choices"].items():
                 assert choice["prompt"] in reply["prompt"]
                 assert reply["contract"][status]["description"] == choice["prompt"]

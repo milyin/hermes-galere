@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
-from . import steps
+from . import prompt_templates, steps
 from .steps import NAME
 from .store import Error, encode
 
@@ -70,6 +70,7 @@ KINDS = {"merge": "task", "proposal": "report", "objective": "objective", "deliv
 def catalog():
     return {
         "role_prompts": steps.ROLE_PROMPTS,
+        "prompt_slots": prompt_templates.PROJECT,
         "inputs": INPUTS,
         "publications": steps.OUTPUTS,
         "builtins": ["subtasks", "merge", "close"],
@@ -389,6 +390,7 @@ def prepare(cfg, snap, project, version):
         "base_prompts": prompts.instructions(
             cfg, {"common", "github", "plan_format", *(w["role"] for w in team.values())}
         ),
+        "prompt_templates": dict(cfg.get("prompt_templates", {})),
         "prompt_version": prompts.VERSION,
     }
     # The cursor and Git revision are individual to each card. Identical

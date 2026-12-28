@@ -25,6 +25,7 @@ from . import (
     loops,
     merge_help,
     ollama_shell,
+    prompt_templates,
     prompts,
     protocol,
     queues,
@@ -721,6 +722,8 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
+        if not project and staff:
+            context["base_prompts"] = prompts.installation_instructions(name)
         if project:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.
@@ -728,6 +731,18 @@ class Scheduler:
                 k: cfg[k] for k in ("name", "resources", "apps", "operator", "label", "instructions")
             }
             context["project"]["workers"] = {name: {"app": cfg["workers"].get(name, {}).get("app")}}
+            source = snap or cfg
+            context["prompt_templates"] = source.get("prompt_templates", {})
+            if snap and "prompt_templates" not in snap:
+                # A pre-template run still pending at upgrade may have preserved evidence
+                # of the old advice. Never borrow the current project's instructions.
+                if tx.one(
+                    """SELECT 1 FROM runs WHERE card=? AND generation=?
+                              AND json_extract(config,'$.legacy_quiet_host')=1 LIMIT 1""",
+                    card["id"],
+                    card["generation"],
+                ):
+                    context["prompt_templates"] = prompt_templates.legacy(True)
             if staff:
                 context["base_prompts"] = prompts.instructions(cfg, (name, "forum"))
             elif "workers" not in snap:
@@ -1524,6 +1539,8 @@ class Scheduler:
             # The private dialogue is in the expiring log. Retain the identity,
             # configuration revision and structured outcome in long-term history.
             summary = {k: v for k, v in run["config"].items() if k not in ("prompt", "cron_prompt")}
+            if run["card"] and prompt_templates.has_legacy_advice(run["context"]):
+                summary["legacy_quiet_host"] = True
             tx.execute(
                 """UPDATE runs SET handled=1,state=?,finish=?,result=?,message=?,metrics=?,
                        context='{}',config=? WHERE id=?""",

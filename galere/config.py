@@ -21,6 +21,7 @@ from pydantic import (
 
 from . import documents
 from . import pipelines as flow
+from . import prompt_templates as templates
 from . import steps as library
 from .store import Error
 
@@ -284,7 +285,20 @@ def schedule_preview(expression, now):
     return [timer.get_next(float) for _ in range(3)]
 
 
-BASE_KEYS = tuple(documents.defaults("workflow")["base_prompts"])
+# Existing projects own this exact set. Add conditional prose to prompt_templates.
+BASE_KEYS = (
+    "common",
+    "github",
+    "Developer",
+    "Reviewer",
+    "Architect",
+    "Custom",
+    "planning",
+    "plan_format",
+    "GitHubManager",
+    "ProjectManager",
+    "forum",
+)
 
 
 class Project(Document):
@@ -309,6 +323,8 @@ class Project(Document):
     default_pipeline: Name = "develop"
     schedules: dict[Name, Job]
     base_prompts: dict[Name, Prompt]
+    # Absence denotes a version 1 workflow. An explicit empty group is invalid.
+    prompt_templates: dict[Name, Prompt] = Field(default_factory=dict, validate_default=False)
     instructions: Prompt = ""
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
@@ -328,6 +344,18 @@ class Project(Document):
         ):
             raise ValueError("Enter an absolute project scratch directory without .. or leave it empty.")
         return str(path)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        value = handler(self)
+        if not self.prompt_templates:
+            value.pop("prompt_templates", None)
+        return value
+
+    @field_validator("prompt_templates")
+    @classmethod
+    def validate_templates(cls, value):
+        return templates.validate(value)
 
     @field_validator("base_prompts")
     @classmethod

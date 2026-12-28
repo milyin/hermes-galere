@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from galere import cards, prompts, queues, views, workspace
+from galere import cards, prompt_templates, prompts, queues, views, workspace
 from galere import pipelines as flow
 from galere.config import Project
 from galere.scheduler import QuietSample, slots
@@ -981,3 +981,32 @@ def test_interrupted_quiet_run_rechecks_after_operator_release(tmp_path, monkeyp
     lab.engine.dispatch()
     assert lab.active("Developer")["context"]["quiet_host"] == QUIET
     assert not samples
+
+
+def test_schedule_and_staff_take_reservation_text(tmp_path, monkeypatch):
+    lab = Lab(
+        tmp_path,
+        schedules={"job": {"agent": "Developer", "cron": "0 9 * * *"}},
+        prompt_templates={"quiet_host": "Local CPU limits · {{example}}"},
+    )
+    with lab.store.transaction() as tx:
+        schedule = lab.engine._reserve(tx, lab.project, "Developer", job="job")
+        manager = lab.engine._reserve(tx, lab.project, "ProjectManager")
+        tech = lab.engine._reserve(tx, "", "Technician")
+
+    def update(cfg):
+        cfg["prompt_templates"]["quiet_host"] = "Revised CPU limits · {{example}}"
+        cfg["base_prompts"].update(common="Future common", forum="Future forum")
+
+    change(lab, update)
+    monkeypatch.setattr(prompt_templates, "installation", lambda: {"forum": "New installation policy"})
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        schedule, manager, tech = [tx.run(r["id"]) for r in (schedule, manager, tech)]
+    for run in (schedule, manager):
+        assert run["context"]["prompt_templates"] == {"quiet_host": "Local CPU limits · {{example}}"}
+    assert "Future common" not in prompts.worker(schedule, "", [])
+    assert "Future forum" not in prompts.staff(manager)
+    assert "prompt_templates" not in tech["context"]
+    assert "New installation policy" not in prompts.staff(tech)
+    assert prompts.installation_instructions("Technician")["forum"] == "New installation policy"

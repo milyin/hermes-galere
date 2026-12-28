@@ -3,7 +3,7 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from . import VERSION, documents, protocol, steps, workspace
+from . import VERSION, prompt_templates, protocol, steps, workspace
 from .roadmap import marker
 from .store import encode
 
@@ -17,7 +17,9 @@ def installation_instructions(role):
     path = Path(__file__).with_name("prompts") / (role + ".md")
     return {
         role: path.read_text(encoding="utf-8").strip(),
-        "forum": documents.defaults("workflow")["base_prompts"]["forum"],
+        "forum": prompt_templates.render(
+            prompt_templates.installation(), "forum", schema=prompt_templates.INSTALLATION
+        ),
     }
 
 
@@ -76,7 +78,10 @@ def worker(run, memory, directories, *, git_history=None):
             "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
         ]
     if template:
-        blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"]))
+        fragments = ctx.get("prompt_templates")
+        if fragments is None:  # Reserved before the workflow contained these instructions.
+            fragments = prompt_templates.legacy(prompt_templates.has_legacy_advice(ctx))
+        blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"], fragments))
     positive = [key for key, output in steps.publications(cfg).items() if output in {"review", "findings"}]
     if positive and run["card"]:
         blocks.append(
@@ -247,7 +252,7 @@ def staff(run, *, github_commands=None):
         return prompt(ctx["merge"]["case"])
     project = ctx.get("project")
     role = cfg["role"]
-    texts = ctx["base_prompts"] if project else installation_instructions(role)
+    texts = ctx["base_prompts"] if project or "base_prompts" in ctx else installation_instructions(role)
     blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"]]
     if not cfg.get("review"):
         blocks.append(texts["forum"])

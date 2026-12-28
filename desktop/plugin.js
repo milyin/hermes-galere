@@ -1,4 +1,4 @@
-const GALERE_BUILD = "41c8cca3833fb3ae";
+const GALERE_BUILD = "8007759e513fb8dd";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -6349,10 +6349,56 @@ function BasePrompts({ workflow }) {
         rows: 10,
         maxLength: 32e3,
         value: prompts[key],
-        onChange: (text) => workflow.setPrompt(key, text),
+        onChange: (text) => workflow.setPrompt("base_prompts", key, text),
         error: !prompts[key].trim() ? "Write instructions before saving." : void 0
       }
     ))
+  );
+}
+function PromptTemplates({ workflow }) {
+  const { state } = useApp();
+  const templates = workflow.cfg.prompt_templates;
+  const [selected, select] = useState13();
+  if (!templates)
+    return /* @__PURE__ */ React15.createElement(
+      Panel,
+      {
+        name: "Conditional prompts",
+        sub: "This workflow predates conditional prompts. Review the installed template in workflow.yaml to add them."
+      }
+    );
+  const names3 = Object.keys(templates);
+  const key = names3.includes(selected) ? selected : names3[0];
+  const slots = state.catalog.prompt_slots[key].map((slot2) => "{{" + slot2 + "}}");
+  return /* @__PURE__ */ React15.createElement(
+    Panel,
+    {
+      name: "Conditional prompts",
+      sub: "Gal\xE8re adds these instructions only when their conditions apply. Started cards keep the version they received at first dispatch."
+    },
+    /* @__PURE__ */ React15.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React15.createElement(
+      Input,
+      {
+        label: "Template",
+        options: names3.map((name) => [
+          name,
+          name === "quiet_host" ? "Quiet host \xB7 Wait for resolution" : name.replaceAll("_", " ")
+        ]),
+        value: key,
+        onChange: select
+      }
+    ), /* @__PURE__ */ React15.createElement(
+      Input,
+      {
+        label: "Conditional prompt",
+        note: slots.length ? "Keep each slot exactly once \xB7 " + slots.join(", ") : "This template takes no slots.",
+        rows: 6,
+        maxLength: 32e3,
+        value: templates[key],
+        onChange: (text) => workflow.setPrompt("prompt_templates", key, text),
+        error: !templates[key].trim() ? "Write instructions before saving." : void 0
+      }
+    ), key === "quiet_host" && /* @__PURE__ */ React15.createElement("small", null, "Preview the draft in Operations. The example shows CPU limits for an optional automatic retry. Only a choice that requires a reason alone, publishes nothing and waits for resolution can use it."))
   );
 }
 function Team({ workflow, installation = false }) {
@@ -6453,7 +6499,7 @@ function Team({ workflow, installation = false }) {
       sub: /* @__PURE__ */ React15.createElement(React15.Fragment, null, "Starting automation creates these Hermes profiles. Use ", /* @__PURE__ */ React15.createElement(Doc, { topic: "forum" }, "Forum"), " for shared questions or Chat for a direct conversation. Check each profile\u2019s", " ", /* @__PURE__ */ React15.createElement(Doc, { topic: "profiles" }, "model access"), " in Hermes.")
     },
     agents(cfg.staff, true)
-  ), /* @__PURE__ */ React15.createElement(BasePrompts, { workflow }), form, memory && /* @__PURE__ */ React15.createElement(Memory, { name: memory, close: () => view() }));
+  ), /* @__PURE__ */ React15.createElement(BasePrompts, { workflow }), /* @__PURE__ */ React15.createElement(PromptTemplates, { workflow }), form, memory && /* @__PURE__ */ React15.createElement(Memory, { name: memory, close: () => view() }));
 }
 function Cron({ value, onChange, error }) {
   const { read } = useApp();
@@ -6845,7 +6891,8 @@ function Preview({ id: id2 }) {
   const payload = problem ? null : {
     project: project.id,
     definition: definitionOf(d.steps[id2]),
-    worker_config: cfg.workers[d.steps[id2].worker]
+    worker_config: cfg.workers[d.steps[id2].worker],
+    prompt_templates: cfg.prompt_templates ?? null
   };
   const fingerprint = JSON.stringify([payload, cfg.workers[d.steps[id2].worker]?.prompt]);
   useEffect12(() => {
@@ -6863,7 +6910,7 @@ function Preview({ id: id2 }) {
       clearTimeout(handle);
     };
   }, [fingerprint]);
-  return /* @__PURE__ */ React17.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, /* @__PURE__ */ React17.createElement("p", null, "All GitHub cards using this operation receive these instructions.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React17.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React17.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React17.createElement(Problem, null, preview.error) : /* @__PURE__ */ React17.createElement("pre", { tabIndex: 0 }, "Role prompt\n" + preview.goal + "\n\nOperation prompt\n" + preview.prompt));
+  return /* @__PURE__ */ React17.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, /* @__PURE__ */ React17.createElement("p", null, "This draft assumes eligible choices wait for resolution. Check the actual routes in Pipelines.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React17.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React17.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React17.createElement(Problem, null, preview.error) : /* @__PURE__ */ React17.createElement("pre", { tabIndex: 0 }, "Role prompt\n" + preview.goal + "\n\nOperation prompt\n" + preview.prompt));
 }
 function Choices({ id: id2, refs }) {
   const { d, cfg, action, catalog, problem, show } = useDesigner();
@@ -7534,7 +7581,7 @@ function Workflow() {
     dirty,
     revision,
     cfg: tab === "Team" || tab === "Schedules" ? materialize(d, cfg).config : cfg,
-    setPrompt: (key, text) => editor.update({ d, cfg: { ...cfg, base_prompts: { ...cfg.base_prompts, [key]: text } } }),
+    setPrompt: (group, key, text) => editor.update({ d, cfg: { ...cfg, [group]: { ...cfg[group], [key]: text } } }),
     apply: (next) => {
       const { workers, staff, schedules, resources, backup } = next;
       const draft = copy(d);

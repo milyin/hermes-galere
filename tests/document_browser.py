@@ -51,14 +51,20 @@ def workflow(w, history):
     expect(w.button("Save changes")).to_have_count(0)
     w.field("Instructions for").select_option("ProjectManager")
     w.field("Base prompt").fill("Help maintain our local workflow.")
+    w.field("Template").select_option("quiet_host")
+    w.field("Conditional prompt").fill("Our lab limits · {{example}}")
     w.click("Edit Developer")
     w.field("Role prompt").fill("Preserve compatibility across releases.")
     w.click("Apply to draft")
     w.tab("Operations")
     w.click("Operation develop Developer")
     w.field("Operation prompt").fill("Check the migration. {{choices}}")
+    w.click("Preview prompt")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text('Our lab limits · {"max_busy_cpus":1')
+    w.click("Hide preview")
     w.tab("workflow.yaml")
     text = area.input_value()
+    assert "Our lab limits · {{example}}" in text
     assert "Help maintain our local workflow." in text
     assert "Preserve compatibility" in text and "Check the migration." in text
     assert "operator:" not in text and "apps:" not in text
@@ -116,6 +122,7 @@ def workflow(w, history):
     expect(w.button("Save changes")).to_have_count(0)
     w.field("Instructions for").select_option("ProjectManager")
     expect(w.field("Base prompt")).to_have_value("Help maintain our local workflow.")
+    expect(w.field("Conditional prompt")).to_have_value("Our lab limits · {{example}}")
     w.click("Edit Developer")
     expect(w.field("Role prompt")).to_have_value("Preserve compatibility across releases.")
     w.click("Cancel")

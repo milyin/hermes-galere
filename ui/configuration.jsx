@@ -602,9 +602,58 @@ function BasePrompts({ workflow }) {
           rows={10}
           maxLength={32000}
           value={prompts[key]}
-          onChange={(text) => workflow.setPrompt(key, text)}
+          onChange={(text) => workflow.setPrompt('base_prompts', key, text)}
           error={!prompts[key].trim() ? 'Write instructions before saving.' : undefined}
         />
+      </div>
+    </Panel>
+  )
+}
+
+function PromptTemplates({ workflow }) {
+  const { state } = useApp()
+  const templates = workflow.cfg.prompt_templates
+  const [selected, select] = useState()
+  if (!templates)
+    return (
+      <Panel
+        name="Conditional prompts"
+        sub="This workflow predates conditional prompts. Review the installed template in workflow.yaml to add them."
+      />
+    )
+  const names = Object.keys(templates)
+  const key = names.includes(selected) ? selected : names[0]
+  const slots = state.catalog.prompt_slots[key].map((slot) => '{{' + slot + '}}')
+  return (
+    <Panel
+      name="Conditional prompts"
+      sub="Galère adds these instructions only when their conditions apply. Started cards keep the version they received at first dispatch."
+    >
+      <div className="gl-pad gl-stack">
+        <Input
+          label="Template"
+          options={names.map((name) => [
+            name,
+            name === 'quiet_host' ? 'Quiet host · Wait for resolution' : name.replaceAll('_', ' '),
+          ])}
+          value={key}
+          onChange={select}
+        />
+        <Input
+          label="Conditional prompt"
+          note={slots.length ? 'Keep each slot exactly once · ' + slots.join(', ') : 'This template takes no slots.'}
+          rows={6}
+          maxLength={32000}
+          value={templates[key]}
+          onChange={(text) => workflow.setPrompt('prompt_templates', key, text)}
+          error={!templates[key].trim() ? 'Write instructions before saving.' : undefined}
+        />
+        {key === 'quiet_host' && (
+          <small>
+            Preview the draft in Operations. The example shows CPU limits for an optional automatic retry.
+            Only a choice that requires a reason alone, publishes nothing and waits for resolution can use it.
+          </small>
+        )}
       </div>
     </Panel>
   )
@@ -767,6 +816,7 @@ export function Team({ workflow, installation = false }) {
         {agents(cfg.staff, true)}
       </Panel>
       <BasePrompts workflow={workflow} />
+      <PromptTemplates workflow={workflow} />
 
       {form}
       {memory && <Memory name={memory} close={() => view()} />}
