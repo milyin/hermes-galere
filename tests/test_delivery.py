@@ -243,6 +243,7 @@ def worker_origin(tmp_path, monkeypatch, **config):
             lab.service.github = GitHub(
                 lab.tool("configuration")["config"], {"demo/project": "fixture-manager"}, http
             )
+            lab.engine.github = lab.service.github
             lab.engine.apps = Apps()
             yield lab, api, script, calls, lab.engine.apps, checkout
 

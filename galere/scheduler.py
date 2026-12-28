@@ -18,6 +18,7 @@ from croniter import croniter
 
 from . import (
     cards,
+    conflicts,
     forum,
     issue_dependencies,
     logs,
@@ -35,7 +36,7 @@ from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, InvalidFields, Project, Worker, selected_app, settings
 from .forum import incident
-from .github import Apps
+from .github import Apps, GitHub, pull_links
 from .store import Error, encode
 
 
@@ -475,24 +476,35 @@ def complete(
 
 
 @dataclass
-class _CheckScratch:
-    """A request to check one review outside SQLite, never a durable receipt."""
+class _CheckTransition:
+    """One live check outside SQLite, valid only for this transition."""
 
-    review: dict
+    review: dict | None
     project: dict
     root: str
+    delivery: tuple | None
     error: str = ""
+    conflict: str = ""
 
     @classmethod
-    def request(cls, tx, review):
-        return cls(review, tx.project(review["project"]), workspace.card_root(tx, review["card"]))
-
-    def matches(self, tx, review):
-        return (
-            self.review["id"] == review["id"]
-            and self.project["revision"] == tx.project(review["project"])["revision"]
-            and self.root == workspace.card_root(tx, review["card"])
-        )
+    def request(cls, tx, row, review, destination, checked, links=None):
+        refs = row["links"] if links is None else links
+        delivery = None
+        if row["source"] and flow.step(destination).get("wait") == "delivery" and any(pull_links(refs)):
+            delivery = (row["id"], row["generation"], row["source"], refs)
+        if not review and not delivery:
+            return
+        project = tx.project(row["project"])
+        root = workspace.card_root(tx, row["id"])
+        if (
+            checked
+            and (checked.review or {}).get("id") == (review or {}).get("id")
+            and checked.project["revision"] == project["revision"]
+            and checked.root == root
+            and checked.delivery == delivery
+        ):
+            return checked
+        return cls(review, project, root, delivery)
 
 
 def _restore_quiet_wait(tx, row, run, error=""):
@@ -540,27 +552,47 @@ def _review_for(tx, row, destination):
     )
 
 
-def checked_transition(store, apps, apply):
+def checked_transition(store, apps, apply, *, github=None):
     """Run Git outside SQLite, then revalidate the transition in a fresh transaction."""
     checked = None
     while True:
         result = apply(checked)
-        if not isinstance(result, _CheckScratch):
+        if not isinstance(result, _CheckTransition):
             return result
         checked = result
-        try:
-            workspace.verify_review(store, checked.review, checked.project["config"], apps)
-        except Error as exc:
-            checked.error = str(exc)
+        cfg = checked.project["config"]
+        if checked.review:
+            try:
+                workspace.verify_review(store, checked.review, cfg, apps)
+            except Error as exc:
+                checked.error = str(exc)
+                continue
+        if checked.delivery:
+            from .manager import Manager
+
+            card, _, source, links = checked.delivery
+            try:
+                gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
+                manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
+                checked.conflict = conflicts.find(manager, card, source, links)
+            except Error:
+                # An inaccessible PR cannot establish a conflict. The Manager
+                # still has to verify the complete delivery before confirmation.
+                continue
 
 
 def before_approval(tx, store, row, destination, checked, reason=""):
     """Allow an automatic transition, request a live check, or reroute for correction."""
     review = _review_for(tx, row, destination)
-    if not review:
+    request = _CheckTransition.request(tx, row, review, destination, checked)
+    if not request:
         return True
-    if not checked or not checked.matches(tx, review):
-        return _CheckScratch.request(tx, review)
+    if request is not checked:
+        return request
+    if checked.conflict:
+        cards.enter(tx, row, destination)
+        cards.return_delivery(tx, row, checked.conflict)
+        return False
     if not checked.error:
         return True
     reason = f"{reason}\n{checked.error}" if reason else checked.error
@@ -572,12 +604,13 @@ def before_approval(tx, store, row, destination, checked, reason=""):
 
 
 class Scheduler:
-    def __init__(self, store, transport, *, probe=None, memory=None, apps=None):
+    def __init__(self, store, transport, *, probe=None, memory=None, apps=None, github=None):
         self.store = store
         self.transport = transport
         self.probe = probe or (lambda: measure(store.root))
         self.memory = memory
         self.apps = apps or Apps()
+        self.github = github
 
     def sample(self, *, quotas=None):
         value = self.probe()
@@ -854,7 +887,7 @@ class Scheduler:
                 return self._reserve_next(project, checked, sample)
             return result
 
-        return checked_transition(self.store, self.apps, reserve)
+        return checked_transition(self.store, self.apps, reserve, github=self.github)
 
     def _reserve_next(self, project, checked, sample):
         def before_advance(tx, row, result):
@@ -1223,7 +1256,9 @@ class Scheduler:
             self.collect(run["request"])
 
     def collect(self, request):
-        return checked_transition(self.store, self.apps, lambda checked: self._collect(request, checked))
+        return checked_transition(
+            self.store, self.apps, lambda checked: self._collect(request, checked), github=self.github
+        )
 
     def _collect(self, request, checked):
         memory = None
@@ -1293,7 +1328,7 @@ class Scheduler:
                 else:
                     dest = flow.destination(row["snapshot"], result)
                     decision = before_approval(tx, self.store, row, dest, checked, detail)
-                    if isinstance(decision, _CheckScratch):
+                    if isinstance(decision, _CheckTransition):
                         return decision
                     if decision:
                         cards.advance(tx, row, result, reason=detail, run=key)
@@ -1301,12 +1336,7 @@ class Scheduler:
                     if result == "stale":
                         tx.event("approval.invalidated", project, card=card, run=key, reason=detail)
                     elif result == "decline":
-                        # Reuse the restart protocol. In particular, an issue
-                        # comment accepting the first version cannot approve a fix.
-                        tx.set_option(
-                            "restart-publications-" + card,
-                            dict(generation=row["generation"], pulls=[], existing=[]),
-                        )
+                        cards.fresh_publications(tx, row)
                         for target in run["context"]["destinations"]:
                             tx.event(
                                 "merge.returned",
@@ -1335,7 +1365,7 @@ class Scheduler:
                     reason,
                     before_enter=lambda dest: before_approval(tx, self.store, row, dest, checked, reason),
                 )
-                if isinstance(decision, _CheckScratch):
+                if isinstance(decision, _CheckTransition):
                     return decision
                 loops.record(tx, row, run, outcome)
                 tx.event("approval.invalidated", project, card=card, run=key, reason=reason)
@@ -1356,18 +1386,18 @@ class Scheduler:
                                     reply["metrics"].get("published") != publication
                                 ):
                                     raise Error("Missing the publication receipt for this reply.")
-                            review = None
-                            if publication in {"review", "findings"}:
-                                review = run
-                            elif row["snapshot"]:
-                                dest = flow.destination(row["snapshot"], result["status"])
-                                review = _review_for(tx, row, dest)
-                            if review:
-                                if not checked or not checked.matches(tx, review):
-                                    return _CheckScratch.request(tx, review)
-                                if checked.error:
-                                    correction = review
-                                    raise protocol.InvalidReply("/status", checked.error, "evidence")
+                            dest = flow.destination(row["snapshot"], result["status"])
+                            review = (
+                                run if publication in {"review", "findings"} else _review_for(tx, row, dest)
+                            )
+                            pending = _CheckTransition.request(
+                                tx, row, review, dest, checked, result.get("links")
+                            )
+                            if pending and pending is not checked:
+                                return pending
+                            if pending and pending.error:
+                                correction = review
+                                raise protocol.InvalidReply("/status", pending.error, "evidence")
                             if publication in {"proposal", "plan"} and not proof:
                                 raise Error("Missing verified Architect publication")
                             if library.duty(publication) == "assessment" and not assessment:
@@ -1378,6 +1408,8 @@ class Scheduler:
                                 if publication == "findings":
                                     tx.set_option("review-" + card, reply["metrics"]["review"])
                             cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
+                            if pending and pending.conflict:
+                                cards.return_delivery(tx, row, pending.conflict)
                     except Error as exc:
                         tx.execute("ROLLBACK TO apply_reply")
                         result = None
