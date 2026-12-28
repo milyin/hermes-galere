@@ -41,7 +41,9 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 ## What needs my attention?
 
-**Your Forum topics** shows open or unread discussions involving you. Select a topic title to read the conversation and reply. A card link takes you directly to the affected task. To involve someone else, [mention them in your reply](FORUM.md#invite-someone).
+**Your Forum topics** shows the five most recently active discussions in this project that involve you and are open or unread. **View in Forum** counts all matching topics and opens **My topics** for this project. The panel disappears when no topics match.
+
+Select a topic title to read the conversation and reply. A card link takes you directly to the affected task. To involve someone else, [mention them in your reply](FORUM.md#invite-someone).
 
 **Needs your decision** on Projects and Overview collects requests from **all projects**. Check the project name above the request. **View card** can switch the selected project.
 

@@ -596,6 +596,12 @@ function Objectives() {
 export function Overview() {
   const { state, project, open, go } = useApp()
   const cards = state.cards
+  const forum = state.project_forum
+  const showForum = (topic) =>
+    go('Forum', {
+      topic,
+      filters: { mine: true, project: project.id, status: forum.closed_unread ? 'all' : 'open' },
+    })
   const p = project.config
   const active = state.active.filter((r) => !r.project || r.project === project.id)
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id)
@@ -613,17 +619,17 @@ export function Overview() {
           <Metric key={metric.label} metric={metric} project={project} cards={cards} />
         ))}
       </div>
-      {state.forum.rows.length > 0 && (
+      {forum.rows.length > 0 && (
         <Panel
           name="Your Forum topics"
-          sub="Open or unread across all projects"
+          sub="Open or unread in this project"
           action={
-            <Button tone="small" onClick={() => go('Forum', { mine: true })}>
-              View in Forum · {state.forum.open + state.forum.closed_unread}
+            <Button tone="small" onClick={() => showForum()}>
+              View in Forum · {forum.open + forum.closed_unread}
             </Button>
           }
         >
-          <Topics rows={state.forum.rows} compact />
+          <Topics rows={forum.rows} compact choose={showForum} />
         </Panel>
       )}
       <Objectives />
