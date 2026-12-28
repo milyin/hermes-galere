@@ -15,7 +15,7 @@ from galere import copilot, harness, logs, runtime, workspace
 from galere.config import Project
 from galere.store import Error
 
-from .copilot_provider import install, install_for_home
+from .copilot_provider import install, share_package
 from .fake import Lab, project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
@@ -37,7 +37,7 @@ def mixed():
 def test_only_copilot_package_is_shared(tmp_path):
     first, second = tmp_path / "first", tmp_path / "second"
     for home in (first, second):
-        install_for_home(home, 65530)
+        share_package(home)
     cache = Path(".cache/copilot")
     (first / cache / "pkg" / "binary").touch()
     (first / cache / "state").touch()
@@ -55,6 +55,7 @@ def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch):
     monkeypatch.setattr(workspace, "repository", lambda _: original)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    share_package(tmp_path)
     monkeypatch.setenv("COPILOT_HOME", str(tmp_path / ".copilot"))
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
     card = lab.create()
@@ -109,7 +110,7 @@ Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
         return session, run
 
     with endpoint(respond) as (port, calls):
-        install_for_home(tmp_path, port)
+        install(tmp_path / "bin", port)
         monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
         codex_home(tmp_path / ".codex", port)
         dev, first = invoke()
@@ -162,6 +163,7 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monke
     )
     original = repo(tmp_path / "repo")
     monkeypatch.setenv("HOME", str(tmp_path))
+    share_package(tmp_path)
     monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot-home"))
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
     launches = []
@@ -181,7 +183,7 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monke
 
     monkeypatch.setattr(lab, "start", launch)
     with endpoint(respond) as (port, calls):
-        install_for_home(tmp_path, port)
+        install(tmp_path / "bin", port)
         monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
         for index in range(2):
             run_id = lab.engine.now(lab.project, "quality")

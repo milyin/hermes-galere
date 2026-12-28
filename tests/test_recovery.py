@@ -18,7 +18,7 @@ from galere.scheduler import slots
 from galere.service import Service
 from galere.store import Store
 
-from .copilot_provider import install_for_home
+from .copilot_provider import install, share_package
 from .fake import project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
@@ -87,7 +87,8 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
     with endpoint(respond) as (port, calls):
         codex_home(tmp_path / "codex", port)
         if harness == "copilot":
-            install_for_home(tmp_path, port)
+            share_package(tmp_path)
+            install(folder, port)
         subprocess.run([str(launcher), "dispatch"], env=env, cwd=tmp_path, check=True, timeout=15)
         try:
             assert first.wait(25), saved()

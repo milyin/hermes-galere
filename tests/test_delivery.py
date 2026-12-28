@@ -16,7 +16,7 @@ from galere.github import GitHub, Unavailable
 from galere.merge_git import Candidate
 from galere.projects import History
 
-from .copilot_provider import install_for_home
+from .copilot_provider import install, share_package
 from .fake import ISSUE, PR, Lab, item
 from .local_git import local_git
 from .local_github import local_github
@@ -215,7 +215,8 @@ def worker_origin(tmp_path, monkeypatch, **config):
         if "codex" in tools:
             codex_home(home, port)
         if "copilot" in tools:
-            install_for_home(tmp_path, port)
+            share_package(tmp_path)
+            install(tmp_path / "bin", port)
             monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
             monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot"))
         with httpx.Client(
