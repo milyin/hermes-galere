@@ -34,11 +34,49 @@ export const byFact = {
   stop: (r) => r.stop,
 }
 
-function matchesFacts(row, filters) {
+// A saved URL follows intake in every project. An explicit local choice stays on that card.
+function waitingFor(cards, selected) {
+  if (!selected?.startsWith('https://')) return (id) => id === selected
+  const issue = selected.toLowerCase()
+  const local = new Set(cards.filter((row) => row.source?.toLowerCase() === issue).map((row) => row.id))
+  return (id) => local.has(id) || id.toLowerCase() === issue
+}
+
+// A project can still be waiting on GitHub while another has admitted the same issue.
+export function prerequisiteOptions(cards, { project, prerequisite }) {
+  const sources = new Map(cards.map((row) => [row.id, row.source]))
+  const groups = new Map()
+  for (const row of cards) {
+    if (project && row.project !== project) continue
+    for (const p of row.unmet) {
+      const url = p.url || sources.get(p.id)
+      const key = url?.toLowerCase() || p.id
+      if (!groups.has(key)) groups.set(key, { url, waits: new Map() })
+      groups.get(key).waits.set(p.url ? key : p.id, p)
+    }
+  }
+
+  const options = new Map()
+  for (const [key, { url, waits }] of groups) {
+    const saved = url && prerequisite?.toLowerCase() === key
+    if (waits.size === 1) {
+      const [p] = waits.values()
+      options.set(saved ? prerequisite : p.id, p)
+    } else {
+      const issue = saved ? prerequisite : url
+      const name = issue.replace('https://github.com/', '').replace('/issues/', '#')
+      options.set(issue, { name, title: 'All projects' })
+      for (const p of waits.values()) if (!p.url) options.set(p.id, p)
+    }
+  }
+  return options
+}
+
+function matchesFacts(row, filters, matchesWait) {
   if (!filters.scope.includes(row.closed ? 'closed' : 'open')) return false
   if (filters.unmet === 'none' && row.waiting.length) return false
   if (filters.unmet === 'some' && !row.waiting.length) return false
-  if (filters.prerequisite && !row.waiting.includes(filters.prerequisite)) return false
+  if (filters.prerequisite && !row.waiting.some(matchesWait)) return false
   return Object.entries(byFact).every(([key, read]) => {
     const value = filters[key]
     if (key === 'hold' && value === 'unparked') return row.hold !== 'parked'
@@ -50,6 +88,7 @@ function matchesFacts(row, filters) {
 export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
   const filters = shortcut === 'All' ? allFilters
     : shortcut ? { ...defaultFilters, project: saved.project } : saved
+  const matchesWait = waitingFor(cards, filters.prerequisite)
   const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match
   const customFilters = filters.scope.join() !== 'open' || filters.hold !== 'unparked' ||
     Object.keys(filters).some((k) => !['scope', 'hold'].includes(k) && filters[k])
@@ -59,7 +98,7 @@ export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
   const rows = cards
     .filter(
       (r) =>
-        (searching || ((!special || special(r)) && matchesFacts(r, filters))) &&
+        (searching || ((!special || special(r)) && matchesFacts(r, filters, matchesWait))) &&
         matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links)),
     )
     .sort(priorityOrder)

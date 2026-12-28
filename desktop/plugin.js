@@ -1,4 +1,4 @@
-const GALERE_BUILD = "6c0135fc4add5eef";
+const GALERE_BUILD = "ef3077135a1b28f1";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1881,11 +1881,44 @@ var byFact = {
   hold: (r) => r.hold,
   stop: (r) => r.stop
 };
-function matchesFacts(row, filters) {
+function waitingFor(cards, selected) {
+  if (!selected?.startsWith("https://")) return (id2) => id2 === selected;
+  const issue = selected.toLowerCase();
+  const local = new Set(cards.filter((row) => row.source?.toLowerCase() === issue).map((row) => row.id));
+  return (id2) => local.has(id2) || id2.toLowerCase() === issue;
+}
+function prerequisiteOptions(cards, { project, prerequisite }) {
+  const sources = new Map(cards.map((row) => [row.id, row.source]));
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of cards) {
+    if (project && row.project !== project) continue;
+    for (const p of row.unmet) {
+      const url = p.url || sources.get(p.id);
+      const key = url?.toLowerCase() || p.id;
+      if (!groups.has(key)) groups.set(key, { url, waits: /* @__PURE__ */ new Map() });
+      groups.get(key).waits.set(p.url ? key : p.id, p);
+    }
+  }
+  const options = /* @__PURE__ */ new Map();
+  for (const [key, { url, waits }] of groups) {
+    const saved = url && prerequisite?.toLowerCase() === key;
+    if (waits.size === 1) {
+      const [p] = waits.values();
+      options.set(saved ? prerequisite : p.id, p);
+    } else {
+      const issue = saved ? prerequisite : url;
+      const name = issue.replace("https://github.com/", "").replace("/issues/", "#");
+      options.set(issue, { name, title: "All projects" });
+      for (const p of waits.values()) if (!p.url) options.set(p.id, p);
+    }
+  }
+  return options;
+}
+function matchesFacts(row, filters, matchesWait) {
   if (!filters.scope.includes(row.closed ? "closed" : "open")) return false;
   if (filters.unmet === "none" && row.waiting.length) return false;
   if (filters.unmet === "some" && !row.waiting.length) return false;
-  if (filters.prerequisite && !row.waiting.includes(filters.prerequisite)) return false;
+  if (filters.prerequisite && !row.waiting.some(matchesWait)) return false;
   return Object.entries(byFact).every(([key, read]) => {
     const value = filters[key];
     if (key === "hold" && value === "unparked") return row.hold !== "parked";
@@ -1894,12 +1927,13 @@ function matchesFacts(row, filters) {
 }
 function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
   const filters = shortcut === "All" ? allFilters : shortcut ? { ...defaultFilters, project: saved.project } : saved;
+  const matchesWait = waitingFor(cards, filters.prerequisite);
   const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match;
   const customFilters = filters.scope.join() !== "open" || filters.hold !== "unparked" || Object.keys(filters).some((k) => !["scope", "hold"].includes(k) && filters[k]);
   const searching = !!boardQuery.trim();
   const term = searching ? boardQuery : query;
   const rows = cards.filter(
-    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
+    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters, matchesWait)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
   ).sort(priorityOrder);
   return { rows, filters, searching, active: !!(query || special || customFilters) };
 }
@@ -3123,11 +3157,12 @@ function WorkerTerminal({ detail, selected }) {
   if (!sessions.length) return null;
   return /* @__PURE__ */ React9.createElement("div", { className: "gl-terminal" }, /* @__PURE__ */ React9.createElement("h4", null, "Connect in a terminal"), detail.queued.length ? /* @__PURE__ */ React9.createElement("p", null, "Wait for queued messages or discard them before opening a terminal session.") : /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("p", null, "Run the command in a terminal on the ", /* @__PURE__ */ React9.createElement(Doc, { topic: "gateway" }, "computer running Hermes"), ". It holds this card, waits for its current turn to finish and opens the same conversation and local checkouts. The CLI can change files and use the Worker\u2019s GitHub App."), sessions.map((s) => /* @__PURE__ */ React9.createElement(WorkerCommand, { key: s.id, session: s })), /* @__PURE__ */ React9.createElement("p", null, "After exiting the CLI, choose ", /* @__PURE__ */ React9.createElement("b", null, "Return to workflow"), " to resume automation.", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "conversation" }, "Session guide"))));
 }
-function Runs({ runs }) {
+function Runs({ runs, row }) {
   const { state, open, go } = useApp();
   return runs.map((r) => {
-    const card = state.cards.find((c) => c.id === r.card);
-    return /* @__PURE__ */ React9.createElement("div", { className: "gl-line", key: r.id }, /* @__PURE__ */ React9.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React9.createElement("i", { style: { background: paint(r.worker) } }), label(r.worker)), /* @__PURE__ */ React9.createElement("div", { className: "gl-grow gl-truncate" }, r.config?.topic ? /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => go("Forum", { topic: r.config.topic }) }, "Forum topic \xB7 ", id(r.config.topic)) : cardLabel(card) || r.job || r.card_name, /* @__PURE__ */ React9.createElement("p", null, format(r.start), " \xB7 ", age((r.finish || state.now) - r.start), " \xB7", " ", r.awaiting_collection ? "Reply received \xB7 awaiting scheduler" : r.result || r.state)), /* @__PURE__ */ React9.createElement(
+    const card = row || state.cards.find((c) => c.id === r.card);
+    const status = card?.run === r.id && card.run_state === "verifying" ? tagLabel("verifying") : r.result || r.state;
+    return /* @__PURE__ */ React9.createElement("div", { className: "gl-line", key: r.id }, /* @__PURE__ */ React9.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React9.createElement("i", { style: { background: paint(r.worker) } }), label(r.worker)), /* @__PURE__ */ React9.createElement("div", { className: "gl-grow gl-truncate" }, r.config?.topic ? /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => go("Forum", { topic: r.config.topic }) }, "Forum topic \xB7 ", id(r.config.topic)) : cardLabel(card) || r.job || r.card_name, /* @__PURE__ */ React9.createElement("p", null, format(r.start), " \xB7 ", age((r.finish || state.now) - r.start), " \xB7", " ", r.awaiting_collection ? "Reply received \xB7 awaiting scheduler" : status)), /* @__PURE__ */ React9.createElement(
       Button,
       {
         tone: "small",
@@ -3377,9 +3412,9 @@ function FactFilters({ filters, change, cards, scoped }) {
   const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states));
   const steps = !scoped ? names3("steps") : placements.map(([key]) => key);
   const outcomes3 = !scoped ? names3("outcomes") : placements.flatMap(([, node]) => Object.keys(node.on));
-  const prerequisites = new Map(cards.flatMap((r) => r.unmet.map((p) => [p.id, cardLabel(p)])));
+  const prerequisites = prerequisiteOptions(cards, filters);
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
-    prerequisites.set(filters.prerequisite, "No longer waiting");
+    prerequisites.set(filters.prerequisite, null);
   return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
     CardChoices,
     {
@@ -3447,20 +3482,24 @@ function FactFilters({ filters, change, cards, scoped }) {
     ] },
     { key: "prerequisite", label: "Waiting for", options: [
       ["", "Any prerequisite"],
-      ...prerequisites
+      ...Array.from(prerequisites, ([key, p]) => [key, p ? cardLabel(p) : "No longer waiting"])
     ] }
   ] })));
 }
 function Cards({ scoped = false }) {
-  const { state, open, destination, ctx } = useApp();
+  const { state, open, destination, ctx, cardQueries } = useApp();
   const cards = scoped ? state.cards : state.allCards;
   const disk = useQuery("workspace_usage", { project: scoped ? state.project.id : "" }, 6e4);
-  const [query, search] = useState7("");
   const [boardQuery, setBoardQuery] = useState7("");
   const toolbarSearch = useRef5();
   const filterButton = useRef5();
   const filterSearch = useRef5();
   const storageKey = scoped ? "cardFacts." + state.project.id : "cardFacts.all";
+  const [query, setQuery] = useState7(() => destination ? "" : cardQueries.current.get(storageKey) || "");
+  function search(value) {
+    cardQueries.current.set(storageKey, value);
+    setQuery(value);
+  }
   const [view, setView] = useState7(() => {
     const saved = ctx.storage.get(storageKey, defaultView);
     const owner = saved.filters.project;
@@ -3629,7 +3668,7 @@ function Cards({ scoped = false }) {
     Button,
     {
       onClick: () => {
-        search("");
+        setQuery("");
         choose("All");
       }
     },
@@ -4163,7 +4202,7 @@ function CardSheet({ card, target }) {
         sub: row.closed || row.hold === "parked" ? "Available history is read-only." : data.terminal ? "You can still read previous run logs here." : live ? "The card is on hold. Open a session to chat here or open the Worker\u2019s CLI in a terminal." : "View a run without pausing. Take control to freeze this card after the current turn."
       },
       /* @__PURE__ */ React9.createElement(WorkerTerminal, { detail: data }),
-      data.runs.length ? /* @__PURE__ */ React9.createElement(Runs, { runs: data.runs }) : /* @__PURE__ */ React9.createElement(Empty, null, "No Worker has started.")
+      data.runs.length ? /* @__PURE__ */ React9.createElement(Runs, { runs: data.runs, row }) : /* @__PURE__ */ React9.createElement(Empty, null, "No Worker has started.")
     )),
     /* @__PURE__ */ React9.createElement(Panel, { name: "History" }, /* @__PURE__ */ React9.createElement(EventList, { events: data.events }))
   );
@@ -8873,6 +8912,7 @@ function App({ ctx, selection }) {
   const [confirmation, confirm] = useState21();
   const drafts = useRef11(/* @__PURE__ */ new Set());
   const pipelineSelection = useRef11(/* @__PURE__ */ new Map());
+  const cardQueries = useRef11(/* @__PURE__ */ new Map());
   const runFilters = useRef11(/* @__PURE__ */ new Map());
   const writing = useRef11(false);
   const seq = useRef11(0);
@@ -9148,6 +9188,7 @@ function App({ ctx, selection }) {
     project: current,
     destination,
     pipelineSelection,
+    cardQueries,
     runFilters,
     drafts,
     guard: guard2,

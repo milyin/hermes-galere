@@ -43,7 +43,8 @@ import { FilterFields, ListTable, SearchFilter, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
 import { Automation, Decisions, Metric, Resources } from './projects'
 import {
-  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, priorityOrder, shortcuts,
+  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, prerequisiteOptions,
+  priorityOrder, shortcuts,
 } from './card-board.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
@@ -355,10 +356,13 @@ function WorkerTerminal({ detail, selected }) {
   )
 }
 
-function Runs({ runs }) {
+function Runs({ runs, row }) {
   const { state, open, go } = useApp()
   return runs.map((r) => {
-    const card = state.cards.find((c) => c.id === r.card)
+    const card = row || state.cards.find((c) => c.id === r.card)
+    const status = card?.run === r.id && card.run_state === 'verifying'
+      ? tagLabel('verifying')
+      : r.result || r.state
     return (
       <div className="gl-line" key={r.id}>
         <div className="gl-worker">
@@ -375,7 +379,7 @@ function Runs({ runs }) {
           )}
           <p>
             {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
-            {r.awaiting_collection ? 'Reply received · awaiting scheduler' : r.result || r.state}
+            {r.awaiting_collection ? 'Reply received · awaiting scheduler' : status}
           </p>
         </div>
         <Button
@@ -931,9 +935,9 @@ function FactFilters({ filters, change, cards, scoped }) {
   const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
   const steps = !scoped ? names('steps') : placements.map(([key]) => key)
   const outcomes = !scoped ? names('outcomes') : placements.flatMap(([, node]) => Object.keys(node.on))
-  const prerequisites = new Map(cards.flatMap((r) => r.unmet.map((p) => [p.id, cardLabel(p)])))
+  const prerequisites = prerequisiteOptions(cards, filters)
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
-    prerequisites.set(filters.prerequisite, 'No longer waiting')
+    prerequisites.set(filters.prerequisite, null)
   return (
     <>
       <CardChoices
@@ -981,7 +985,8 @@ function FactFilters({ filters, change, cards, scoped }) {
             ['', 'All cards'], ['some', 'One or more'], ['none', 'None'],
           ] },
           { key: 'prerequisite', label: 'Waiting for', options: [
-            ['', 'Any prerequisite'], ...prerequisites,
+            ['', 'Any prerequisite'],
+            ...Array.from(prerequisites, ([key, p]) => [key, p ? cardLabel(p) : 'No longer waiting']),
           ] },
         ]} />
       </div>
@@ -990,15 +995,20 @@ function FactFilters({ filters, change, cards, scoped }) {
 }
 
 export function Cards({ scoped = false }) {
-  const { state, open, destination, ctx } = useApp()
+  const { state, open, destination, ctx, cardQueries } = useApp()
   const cards = scoped ? state.cards : state.allCards
   const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
-  const [query, search] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
   const filterButton = useRef()
   const filterSearch = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
+  // Overview shortcuts start with the whole count. A normal visit resumes this board's query.
+  const [query, setQuery] = useState(() => destination ? '' : cardQueries.current.get(storageKey) || '')
+  function search(value) {
+    cardQueries.current.set(storageKey, value)
+    setQuery(value)
+  }
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
     const owner = saved.filters.project
@@ -1240,7 +1250,7 @@ export function Cards({ scoped = false }) {
               )}
               <Button
                 onClick={() => {
-                  search('')
+                  setQuery('')
                   choose('All')
                 }}
               >
@@ -2168,7 +2178,7 @@ export function CardSheet({ card, target }) {
           }
         >
           <WorkerTerminal detail={data} />
-          {data.runs.length ? <Runs runs={data.runs} /> : <Empty>No Worker has started.</Empty>}
+          {data.runs.length ? <Runs runs={data.runs} row={row} /> : <Empty>No Worker has started.</Empty>}
         </Panel>
       </div>
       <Panel name="History">
