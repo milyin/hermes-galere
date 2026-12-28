@@ -791,7 +791,17 @@ def conflict_review(tx, row):
     conflict = tx.option("conflict-approval-" + row["id"])
     if not conflict:
         return
-    heads = latest_publication(tx, row["id"], row["generation"]).get("delivery_heads", {})
+    receipt = latest_publication(tx, row["id"], row["generation"])
+    heads = receipt.get("delivery_heads", {})
+    retry = receipt.get("conflict_retry")
+    if (
+        retry
+        and row["purpose"] == "resend"
+        and retry["run"] == conflict["run"]
+        and retry["pipeline"] == row["snapshot"]["active"]
+        and retry["step"] == row["snapshot"]["state"]
+    ):
+        heads = retry["heads"]
     pulls = conflict["evidence"]["pulls"]
     if heads.keys() == pulls.keys() and all(
         heads[url] == record["head"] or url == conflict["url"] for url, record in pulls.items()

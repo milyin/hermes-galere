@@ -355,6 +355,34 @@ def _updates(manager, run, result):
     return {"updates": checked, "published_lists": plans}
 
 
+def _review_receipt(run, result, reviews):
+    receipt = {"reviewed_pulls": list(reviews)}
+    conflict = run["context"].get("conflict")
+    if not conflict:
+        return receipt
+    # A later workspace check may return this exact review for correction.
+    receipt["conflict_retry"] = dict(
+        run=conflict["run"],
+        heads=conflict["heads"],
+        pipeline=run["config"]["pipeline"],
+        step=run["config"]["step"],
+    )
+    if not result.get("keep_approval") or conflict["heads"] != {
+        url: note["head"] for url, note in reviews.items()
+    }:
+        return receipt
+    previous = conflict["evidence"]
+    pulls = {}
+    for url, old in previous["pulls"].items():
+        record = dict(old, approved_head=old.get("approved_head", old["head"]), **reviews[url])
+        if "approved_head" in old:
+            prior = {key: old[key] for key in ("head", "review", "review_digest")}
+            record["prior_reviews"] = [*old.get("prior_reviews", []), prior]
+        pulls[url] = record
+    receipt["retained"] = dict(previous, pulls=pulls, conflict_run=conflict["run"], conflict_review=run["id"])
+    return receipt
+
+
 def _publication(manager, run, result, raw, output, original, check):
     """Authenticate the publication and capture administrative facts for the card."""
     ctx = run["context"]
@@ -373,21 +401,7 @@ def _publication(manager, run, result, raw, output, original, check):
         if ctx.get("source"):
             reviews = manager.check_review(run, result.get("links", ctx["links"]))
             if reviews and ctx.get("fresh_review"):
-                receipt = {"reviewed_pulls": list(reviews)}
-                if result.get("keep_approval"):
-                    conflict = ctx["conflict"]
-                    previous = conflict["evidence"]
-                    if conflict["heads"] == {url: note["head"] for url, note in reviews.items()}:
-                        pulls = {
-                            url: dict(
-                                old, approved_head=old.get("approved_head", old["head"]), **reviews[url]
-                            )
-                            for url, old in previous["pulls"].items()
-                        }
-                        receipt["retained"] = dict(
-                            previous, pulls=pulls, conflict_run=conflict["run"], conflict_review=run["id"]
-                        )
-                return receipt
+                return _review_receipt(run, result, reviews)
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
     elif steps.duty(output) == "assessment":

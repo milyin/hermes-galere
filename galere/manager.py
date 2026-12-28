@@ -772,14 +772,23 @@ class Manager:
         notes = pull["comments_log"] + pull["reviews"]
         self._signed(row, "Developer", repo, [pull, *notes])
         existing = self._excluded_publications(row["id"], row["generation"])
+        # Earlier resolutions predate this round's freshness boundary. Check
+        # their pinned publications independently of the new signed assessment.
+        authors = self._authors(row, "Reviewer")
+        for prior in record.get("prior_reviews", []):
+            self._verify_resolution(authors, repo, notes, prior)
+        self._verify_resolution(
+            [reviewer["config"]] if reviewer else authors, repo, new_publications(notes, existing), record
+        )
+
+    def _verify_resolution(self, authors, repo, notes, record):
         signed = [
             n
-            for n in new_publications(notes, existing)
-            if n["html_url"] == record["review"]
+            for n in notes
+            if n.get("html_url") == record["review"]
             and digest(n) == record["review_digest"]
             and actor(n) != self.operator
         ]
-        authors = [reviewer["config"]] if reviewer else self._authors(row, "Reviewer")
         self._find_signed(authors, "Reviewer", repo, signed, head=record["head"])
 
     def preflight(self, row, *, review=None):
