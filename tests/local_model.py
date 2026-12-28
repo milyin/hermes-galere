@@ -48,8 +48,10 @@ def endpoint(respond, *, reports=None):
                 if isinstance(text, str)
                 else text
             )
-            event("response.output_item.done", output_index=0, item=msg)
-            response = dict(id=rid, status="completed", output=[msg])
+            items = msg if isinstance(msg, list) else [msg]
+            for i, item in enumerate(items):
+                event("response.output_item.done", output_index=i, item=item)
+            response = dict(id=rid, status="completed", output=items)
             counts = reports[index - 1] if reports is not None else (1, 1)
             if counts is not None:
                 inputs, outputs = counts

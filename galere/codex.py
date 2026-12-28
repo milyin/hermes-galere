@@ -181,6 +181,11 @@ class Client:
                     continue
                 if params.get("threadId", thread) != thread or params.get("turnId", turn) != turn:
                     continue
+                # The CLI can finish a response with only a rate-limit
+                # update. Separate subsequent tools without counting the
+                # notification itself as a model call.
+                if event == "account/rateLimits/updated" and counts.batch == "tools":
+                    counts.batch = None
                 item = params.get("item", {})
                 if event == "item/started" and item.get("type") == "commandExecution":
                     self.log.write("command", item.get("command", "")[:4000])

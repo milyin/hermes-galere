@@ -136,7 +136,9 @@ A directly reported Copilot call with zero tokens is complete. If an attempt wit
 
 An absent status gives no completeness guarantee, including for historical runs. Keep their saved counts as recorded. For example, an attempt with 40 input and 8 output followed by a retry with only input contributes 48 tokens with `partial` status. Summing the run’s `input` and `output` fields would overstate the reported total. The grouped `usage` rows sum available counts and do not convey completeness.
 
-Copilot’s `copilot_usage` snapshot holds cumulative counters by model. Exclude it from sums. Galère compares consecutive requests from the same session, reconciles the configured model with streamed counts, then adds independent helper counts. If a helper omits usage, the main model’s measured change still counts. A session sum alone cannot fill a known gap between a tool call and its answer. After a gap in request numbers, the snapshot establishes a new baseline so direct chats stay outside the run.
+Copilot’s `copilot_usage` snapshot holds cumulative counters by model. Exclude it from sums. Galère compares consecutive requests from the same session, reconciles the configured model with streamed counts, then adds independent helper counts. If a helper omits usage, the main model’s measured change still counts. A session sum alone cannot fill a known gap between a tool call and its answer. Only comparable counters are subtracted. For example, if the previous snapshot supplied a total and the next one omits it, Galère adds the changes in input and output when both are available.
+
+After a gap in request numbers, the snapshot establishes a new baseline so direct chats stay outside the run. Galère keeps current call records. It can recover the final call from the file when its positive output matches the current assistant message and the cumulative counters support it. An output-only message without a matching report contributes to `output` and leaves the total partial.
 
 ### Preview a configuration edit
 

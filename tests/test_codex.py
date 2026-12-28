@@ -57,8 +57,18 @@ def decline_review(lab, card):
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
-@pytest.mark.parametrize("reports", [[(1, 1), (1, 1)], [(3, 1), None], [None, (3, 1)]])
-def test_real_codex_thread(tmp_path, monkeypatch, reports):
+@pytest.mark.parametrize(
+    "reports,parallel",
+    [
+        ([(1, 1), (1, 1)], False),
+        ([(3, 1), None], False),
+        ([None, (3, 1)], False),
+        ([(3, 1), (3, 1)], True),
+        ([(3, 1)] * 3, False),
+    ]
+    + [([None if i == missing else (3, 1) for i in range(3)], False) for missing in range(3)],
+)
+def test_real_codex_thread(tmp_path, monkeypatch, reports, parallel):
     """A read-only personal profile stays intact across a probe and two real turns."""
     lab = Lab(tmp_path / "store")
     original = repo(tmp_path / "repo")
@@ -72,7 +82,7 @@ def test_real_codex_thread(tmp_path, monkeypatch, reports):
     marker = tmp_path / "outside-checkout"
 
     def respond(request):
-        if len(calls) % 2:
+        if len(calls) < len(reports) or len(calls) == len(reports) + 1:
             # Only touch our temporary home and loopback server. A worker
             # restricted to the checkout or denied networking cannot do both.
             code = (
@@ -81,7 +91,7 @@ def test_real_codex_thread(tmp_path, monkeypatch, reports):
                 f"socket.create_connection(('127.0.0.1',{port}),timeout=3).close(); "
                 f"pathlib.Path({str(marker)!r}).write_text(str(os.getuid()))"
             )
-            return dict(
+            command = dict(
                 type="function_call",
                 id=f"fc_{len(calls)}",
                 name="exec_command",
@@ -89,6 +99,9 @@ def test_real_codex_thread(tmp_path, monkeypatch, reports):
                 call_id=f"ct_{len(calls)}",
                 arguments=json.dumps(dict(cmd=shlex.join([sys.executable, "-c", code]), login=False)),
             )
+            if parallel and len(calls) == 1:
+                return [command, dict(command, id="fc_other", call_id="ct_other")]
+            return command
         return json.dumps(dict(status="ready", request=replies.pop(0)))
 
     with endpoint(respond, reports=[*reports, (1, 1), (1, 1)]) as (port, calls):
@@ -119,7 +132,7 @@ def test_real_codex_thread(tmp_path, monkeypatch, reports):
             marker.unlink()
             assert config.read_text() == personal
             assert run["config"]["model"] == "local-transport-only"
-            assert metrics["tokens"] == 4  # Command and reply. Exclude the earlier turn on resume.
+            assert metrics["tokens"] == (4 if i else sum(sum(r) for r in reports if r))
             assert metrics["token_status"] == ("partial" if i == 0 and None in reports else "complete")
             assert "fixture-grant" not in repr(calls)
             with lab.store.transaction(read=True) as tx:
@@ -128,7 +141,7 @@ def test_real_codex_thread(tmp_path, monkeypatch, reports):
             lab.engine.reconcile()
             if i == 0:
                 decline_review(lab, card)
-        assert threads[0] and threads[0] == threads[1] and len(calls) == 4
+        assert threads[0] and threads[0] == threads[1] and len(calls) == len(reports) + 2
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
