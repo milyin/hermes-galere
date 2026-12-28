@@ -34,11 +34,10 @@ def mixed():
     return workers
 
 
-def test_only_copilot_package_is_shared(tmp_path, monkeypatch):
+def test_only_copilot_package_is_shared(tmp_path):
     first, second = tmp_path / "first", tmp_path / "second"
     for home in (first, second):
-        with monkeypatch.context() as patch:
-            install_for_home(home, 65530, patch)
+        install_for_home(home, 65530)
     cache = Path(".cache/copilot")
     (first / cache / "pkg" / "binary").touch()
     (first / cache / "state").touch()
@@ -110,7 +109,8 @@ Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
         return session, run
 
     with endpoint(respond) as (port, calls):
-        install_for_home(tmp_path, port, monkeypatch)
+        install_for_home(tmp_path, port)
+        monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
         codex_home(tmp_path / ".codex", port)
         dev, first = invoke()
         assert dev["harness"] == "codex" and first["worker"] == "Developer"
@@ -181,7 +181,8 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monke
 
     monkeypatch.setattr(lab, "start", launch)
     with endpoint(respond) as (port, calls):
-        install_for_home(tmp_path, port, monkeypatch)
+        install_for_home(tmp_path, port)
+        monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
         for index in range(2):
             run_id = lab.engine.now(lab.project, "quality")
             lab.engine.reconcile()

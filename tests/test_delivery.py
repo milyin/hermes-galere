@@ -215,7 +215,8 @@ def worker_origin(tmp_path, monkeypatch, **config):
         if "codex" in tools:
             codex_home(home, port)
         if "copilot" in tools:
-            install_for_home(tmp_path, port, monkeypatch)
+            install_for_home(tmp_path, port)
+            monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
             monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot"))
         with httpx.Client(
             verify=ssl.create_default_context(cafile=api.env["SSL_CERT_FILE"]), trust_env=False
