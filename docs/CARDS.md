@@ -70,7 +70,9 @@ If you switch the configured operator account, a previous operator’s closure c
 
 ![The new operator can approve the goal on the closed umbrella](images/umbrella-operator-change.png)
 
-The GitHub Manager verifies the current plan, review, required tasks, target revisions and operator agreement again before closure. Approving a child PR covers only that change. New tasks, changes to the goal or different targets can invalidate earlier evidence. A priority change alone preserves the review.
+The GitHub Manager checks the goal, signed plan, review, required tasks, target branches and operator agreement again before closing the card. Once you close the umbrella as **completed** after a successful review, later merges can advance those branches without another review or approval. The reviewed commits must still be in the branch histories and the goal and required work must still match. A priority change alone preserves the review.
+
+While the umbrella is open, a target change still calls for a fresh assessment. Automatic reassessments count toward the workflow’s visit limit. At the limit, the card pauses and shows the repeated steps and what triggered the return. Check the latest changes before using **Retry step**.
 
 ### Convert a task to an umbrella
 

@@ -146,6 +146,10 @@ class API:
                 return {"name": label} if label in self.labels else None
             if route == "branches/main":
                 return {"name": "main", "commit": {"sha": self.head}}
+            if route.startswith("compare/"):
+                base, head = route.removeprefix("compare/").split("...")
+                common = self.git.git("-C", self.git.name, "merge-base", base, head)
+                return {"status": "ahead" if common == base and head != base else "diverged"}
             if path == "/api/v3/users/operator":
                 return {"type": "User", "login": "operator"}
             if route == "issues":

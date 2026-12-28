@@ -548,11 +548,9 @@ class Manager:
         if cards.tracking(row):
             with self.store.transaction(read=True) as tx:
                 expected = cards.plan(tx, row)
-            plan = roadmap.check(self, row, issue, expected)
-            self._signed(row, "Reviewer", repo, [report])
-            with self.store.transaction(read=True) as tx:
                 actual = tx.option("review-" + row["id"], {})
-            if not roadmap.matches_review(actual, report, plan):
+            self._signed(row, "Reviewer", repo, [report])
+            if not roadmap.matches_review(actual, report, expected):
                 raise InvalidAgreement("The independent review changed. Request another review.")
             if decision:
                 if edited(decision) < edited(report) or comments.index(decision) <= comments.index(report):
@@ -575,6 +573,7 @@ class Manager:
                         closure["reason"] + " Obtain a fresh operator approval comment without reopening."
                     )
                 proof["closure"] = closure
+            plan = roadmap.check(self, row, issue, expected, completed="closure" in proof)
             proof["plan"] = plan["candidate"]
         if row["acceptance"] and row["acceptance"].get("report") != proof:
             raise InvalidAgreement("The accepted report changed")
