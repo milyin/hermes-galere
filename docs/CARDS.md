@@ -208,7 +208,9 @@ When the last wait ends, the results stay empty and **Waiting for** shows **No l
 
 ### Check what needs attention
 
-Select **Blocked or waiting** in **Projects** or **Overview** to see [stalled and blocked cards together](images/stalled-cards.png). **Current step** shows the interruption on each row. Open the card and read **Last result** for the reason, such as a loop that reached the three-visit limit.
+Select **Blocked or waiting** in **Projects** or **Overview** to see [stalled and blocked cards together](images/stalled-cards.png). Choose a reason beneath the total to narrow the list. In this example **Stalled** opens just the card that reached the three-visit limit. **Current step** shows the interruption on each row. Open the card and read **Last result** for details.
+
+![Three open cards with one ready to start, one blocked and one stalled](images/stalled-overview.png)
 
 - With **No active run**, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and [machine limits](SCHEDULES.md#machine-limits).
 - At **Delivery decision**, check the latest revision and [approve or request changes](#approval-and-delivery). At **Proposal decision**, [reply to the Architect](#decide-what-to-do-with-a-report). For **Wait for subtasks** or **Whole goal decision**, open the [umbrella plan](#umbrella-issues).
@@ -270,7 +272,7 @@ For a **manual card without a GitHub issue**, verify the result, choose **Approv
 
 ## Merge queues
 
-Open **Merge Queues** for the installation or select **Merging** in the **Projects** table or a project’s **Overview**. The count includes each of the project’s approved cards at the merge step once if at least one PR targets a current project branch. A card waiting for prerequisites still counts.
+Open **Merge Queues** for the installation or select **Merging** in the **Projects** table or a project’s **Overview**. The count includes each of the project’s approved cards at the merge step once if at least one PR targets a current project branch. A card waiting for prerequisites still counts. A parked entry stays visible in the queue even though **Open cards** excludes it.
 
 Editing project settings does not rewrite the approved targets. In [this example](images/merge-destinations.png), Release switched from `release` to `main`, so its card targeting `release` no longer counts. Combined removed one of two repositories targeted by its card. The other PR still targets `main`, so Combined’s count stays at one.
 

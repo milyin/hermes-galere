@@ -2,31 +2,56 @@ import { matchesSearch } from './search.mjs'
 
 // These predicates drive both project counts and the matching Cards shortcuts.
 export const currentCard = (r) => !r.closed && r.hold !== 'parked'
-const blockedCard = (r) =>
-  currentCard(r) && !r.hold && (r.stop || r.waiting.length > 0 || r.run_state === 'verifying')
-const needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait
 
-// The displayed slot total also includes scheduled jobs without a card.
-const usesSlot = (r) => r.run && r.run_purpose !== 'merge' && r.run_state !== 'verifying'
-const workflowMetrics = [
-  { label: 'Worker slots', slots: true, match: usesSlot },
-  { label: 'Awaiting approval', match: needsApproval, shortcut: 'Decisions' },
-  { label: 'Blocked or waiting', match: blockedCard, shortcut: 'Blocked or waiting' },
-  { label: 'Merging', match: (r) => r.in_project_queue },
-]
+// Each split counts a card once, even if it has several unmet prerequisites.
+// An umbrella has a plan on both the full and compact project boards.
+function dependency(r) {
+  const subtasks = r.destination?.operation === 'subtasks' && r.unfinished.length > 0
+  if (subtasks || r.waiting.length) return r.plan ? 'umbrella' : 'task'
+}
 
-// A merging card can also be waiting. Check membership per card, never subtract counts.
-const otherOpen = (r) => currentCard(r) && !workflowMetrics.some(({ match }) => match(r))
+function intervention(r) {
+  if (r.hold === 'controlled') return r.hold
+  if (r.stop) return r.stop
+  if (r.run_state === 'verifying') return 'verifying'
+  const { wait, operation } = r.destination || {}
+  if (operation === 'merge' && !r.in_project_queue) return 'outsideQueue'
+  if (r.run) return
+  if (wait) return 'Decisions'
+  if (operation === 'close') return 'close'
+  if ((operation === 'subtasks' || operation === 'prerequisites') && !dependency(r)) return 'checks'
+}
+
+function split(label, classify, labels) {
+  return {
+    label, shortcut: label, match: (r) => currentCard(r) && !!classify(r),
+    parts: Object.entries(labels).map(([shortcut, name]) => ({
+      label: name, shortcut, match: (r) => currentCard(r) && classify(r) === shortcut,
+    })),
+  }
+}
+
+// Slot usage also includes scheduled jobs without a card. Merge runs and
+// verification retries do not occupy Worker slots.
+const processing = (r) => currentCard(r) && r.run && r.run_purpose !== 'merge' && r.run_state !== 'verifying'
 export const metrics = [
   { label: 'Open cards', match: currentCard, shortcut: 'Current' },
-  ...workflowMetrics,
-  { label: 'Other open', match: otherOpen, shortcut: 'Other open' },
+  { label: 'Processing', match: processing, shortcut: 'Processing', slots: true },
+  { label: 'Ready to start', match: (r) => currentCard(r) && r.eligible, shortcut: 'Ready to start' },
+  { ...split('Dependencies', dependency, { task: 'Tasks', umbrella: 'Umbrellas' }), showEmpty: true },
+  // The queue also shows parked cards with a hold reason.
+  { label: 'Merging', match: (r) => r.in_project_queue },
+  split('Blocked or waiting', intervention, {
+    blocked: 'Blocked', stalled: 'Stalled', invalid: 'Invalid pipeline', Decisions: 'Awaiting approval',
+    controlled: 'Operator control', quiet_host: 'Waiting for quiet host', verifying: 'Verifying reply',
+    close: 'Awaiting closure', outsideQueue: 'Outside project queue', checks: 'Pending checks',
+  }),
 ]
 
 export const priorityOrder = (a, b) =>
   b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id)
 
-export const shortcuts = metrics.filter((metric) => metric.shortcut)
+export const shortcuts = metrics.flatMap((m) => m.shortcut ? [m, ...(m.parts || [])] : [])
 export const defaultFilters = { scope: ['open'], hold: 'unparked' }
 export const allFilters = { scope: ['open', 'closed'] }
 

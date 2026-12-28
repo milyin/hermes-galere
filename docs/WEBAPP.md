@@ -8,7 +8,7 @@ The menu stays the same across the installation.
 
 | Page | What you can do |
 | --- | --- |
-| **Projects** | Compare repository branches, open cards, Worker slots, approvals, blocked work and merging cards. Select a count to inspect it. Pause or start automation on the same row. |
+| **Projects** | Compare branches, open cards, active Workers, ready work, dependencies, merges and blocks. Select a count to inspect it. Pause or start automation on the same row. |
 | **Cards** | Search the combined board. Use **Filter → Project** to narrow the list or tree. |
 | [**Merge Queues**](CARDS.md#merge-queues) | Follow approved PRs by repository and destination branch. Pause or resume a shared queue. |
 | **Stats** | Choose a project or compare them all. Inspect the timeline, events, usage, invalid replies, runs and skips, and the event journal. |
@@ -59,13 +59,13 @@ Select a topic title to read the conversation and reply. A card link takes you d
 
 ## Where is my task?
 
-In **Projects** or a project’s **Overview**, every card in **Open cards** appears in at least one of the other counts. The counts can overlap. For example, an approved card waiting on a prerequisite can appear in both **Merging** and **Blocked or waiting**.
+In **Projects** or a project’s **Overview**, **Open cards** counts all work except parked and closed cards. Every open card appears in at least one of the next five groups. The counts can overlap. For example, an approved card waiting on a prerequisite appears in both **Merging** and **Dependencies**.
 
-- **Worker slots** opens the [timeline with running tasks expanded](images/running-cards.png). Scheduled jobs can also occupy slots.
-- **Awaiting approval** shows results and plans awaiting your decision.
-- **Blocked or waiting** includes [stalled cards](CARDS.md#check-what-needs-attention), invalid steps, blocked work and waits for prerequisites, a quiet host or reply verification.
+- **Processing** opens the cards with a Worker turn reserved or in progress. **Stats · Worker slots** opens the [timeline with running tasks expanded](images/running-cards.png). Scheduled jobs can occupy slots without a card.
+- **Ready to start** lists cards eligible for a Worker. A paused project, a full set of slots or a machine limit can delay dispatch.
+- **Dependencies** lists cards waiting on other work. Choose **Tasks** for ordinary prerequisites, including issues awaiting intake, or **Umbrellas** for [goals waiting on subtasks](images/planning.png). An umbrella waiting on five subtasks counts once.
 - **Merging** opens the project’s [merge queues](CARDS.md#merge-queues) with each PR’s destination, position and current run.
-- **Other open** lists the remaining cards, such as work ready to start or under operator control.
+- **Blocked or waiting** groups cards by reason. Choose **Stalled** to [inspect repeated steps](CARDS.md#check-what-needs-attention), **Awaiting approval** for decisions, or another reason to see just those cards. **Pending checks** means a local workflow check can advance on a scheduler pass. **Outside project queue** means the approved targets no longer match the project’s branches.
 
 You can also look up a task directly.
 

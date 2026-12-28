@@ -1376,10 +1376,10 @@ def cards_and_sessions(w):
     activity = w.root.locator(".gl-event button").filter(has_text="Propose documentation").first
     assert drag_text(activity, "documentation") == "documentation"
     expect(w.root.get_by_role("dialog")).to_have_count(0)
-    w.click("Blocked or waiting 1")
+    w.click("Tasks 1")
     expect(w.button("Open card Collect notes")).not_to_be_visible()
     w.click("Filter")
-    expect(w.button("Blocked or waiting")).to_have_attribute("aria-pressed", "true")
+    expect(w.button("Tasks")).to_have_attribute("aria-pressed", "true")
     w.click("Restore defaults")
     w.close()
     w.audit("cards")

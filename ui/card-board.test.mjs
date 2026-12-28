@@ -37,55 +37,64 @@ test('card names and permanent IDs find the same row across projects', () => {
   }
 })
 
-test('dashboard shortcuts reproduce each count and leave saved filters untouched', () => {
-  const rows = [...cards, card('queued', 'one')]
-  const saved = Object.freeze({ ...defaultFilters, project: 'two', runner: 'Reviewer' })
-  for (const { match, shortcut } of shortcuts) {
-    const expected = rows.filter((r) => r.project === 'one' && match(r))
-    assert.ok(expected.length)
-    assert.deepEqual(cardBoard(rows, saved, { key: shortcut, project: 'one' }, '').rows, expected)
-  }
-  assert.equal(cardBoard(rows, saved, { key: 'All' }, '').rows.length, rows.length)
-  assert.deepEqual(cardBoard(rows, saved, '', '').rows, [])
-})
-
-test('every open card ID appears in a later project metric even when two metrics overlap', () => {
+test('dashboard counts cover every open ID and shortcuts preserve saved filters across projects', () => {
   const rows = [
     card('loop', 'one', { stop: 'stalled', loop: { limit: 3 } }),
     card('retries', 'one', { stop: 'stalled' }),
     card('invalid', 'one', { stop: 'invalid' }),
     card('blocked', 'one', { stop: 'blocked' }),
-    card('waiting-merge', 'one', { waiting: ['blocked'], in_project_queue: true }),
+    card('quiet', 'one', { stop: 'quiet_host' }),
+    card('waiting-merge', 'one', { waiting: ['blocked', 'loop'], in_project_queue: true }),
     card('merging', 'one', { run: 'm', run_purpose: 'merge', in_project_queue: true }),
     card('decision', 'one', { destination: { wait: 'delivery' } }),
     card('reserved', 'one', { run: 'a', run_state: 'reserved' }),
     card('running', 'one', { run: 'b', run_state: 'running' }),
     card('verifying', 'one', { run: 'c', run_state: 'verifying' }),
-    card('queued', 'one'),
+    card('queued', 'one', { eligible: true }),
     card('controlled', 'one', { hold: 'controlled' }),
     card('closing', 'one', { destination: { operation: 'close' } }),
-    card('old-target', 'one', { run: 'd', run_purpose: 'merge', in_project_queue: false }),
+    card('old-target', 'one', { destination: { operation: 'merge' }, in_project_queue: false }),
+    card('umbrella', 'one', { plan: {}, destination: { operation: 'subtasks' }, unfinished: ['queued'] }),
+    card('settling', 'one', { plan: {}, destination: { operation: 'subtasks' }, unfinished: [] }),
+    card('external', 'one', { waiting: ['https://github.com/demo/project/issues/13'] }),
     card('parked', 'one', { stop: 'stalled', hold: 'parked' }),
     card('closed', 'one', { closed: true }),
     card('elsewhere', 'two', { stop: 'stalled' }),
   ]
   const [open, ...groups] = metrics
+  const saved = Object.freeze({ ...defaultFilters, project: 'two', runner: 'Reviewer' })
   for (const project of ['one', 'two']) {
     const ids = ({ match }) => rows.filter((r) => r.project === project && match(r)).map((r) => r.id)
+    // waiting-merge appears twice. Adding counts could hide a missing card.
     assert.deepEqual(new Set(groups.flatMap(ids)), new Set(ids(open)))
-    for (const metric of groups.filter((m) => m.shortcut)) {
-      const shortcut = { key: metric.shortcut, project }
-      const result = cardBoard(rows, defaultFilters, shortcut, '').rows
-      assert.deepEqual(result.map((r) => r.id), ids(metric).sort())
+    for (const group of groups.filter((m) => m.parts)) {
+      assert.deepEqual(group.parts.flatMap(ids).sort(), ids(group).sort())
+    }
+    for (const metric of shortcuts) {
+      if (project === 'one') assert.ok(ids(metric).length, metric.label)
+      const result = cardBoard(rows, saved, { key: metric.shortcut, project }, '').rows
+      assert.deepEqual(result.map((r) => r.id).sort(), ids(metric).sort())
     }
   }
-  const members = (label) => rows.filter(groups.find((m) => m.label === label).match).map((r) => r.id)
-  assert.deepEqual(members('Blocked or waiting'), [
-    'loop', 'retries', 'invalid', 'blocked', 'waiting-merge', 'verifying', 'elsewhere',
-  ])
-  assert.deepEqual(members('Worker slots'), ['reserved', 'running'])
+  assert.equal(cardBoard(rows, saved, { key: 'All' }, '').rows.length, rows.length)
+  assert.deepEqual(cardBoard(rows, saved, '', '').rows, [])
+  const members = (label) => rows.filter([...metrics, ...shortcuts].find((m) => m.label === label).match)
+    .map((r) => r.id)
+  assert.deepEqual(members('Processing'), ['reserved', 'running'])
+  assert.deepEqual(members('Ready to start'), ['queued'])
+  assert.deepEqual(members('Tasks'), ['waiting-merge', 'external'])
+  assert.deepEqual(members('Umbrellas'), ['umbrella'])
   assert.deepEqual(members('Merging'), ['waiting-merge', 'merging'])
-  assert.deepEqual(members('Other open'), ['queued', 'controlled', 'closing', 'old-target'])
+  assert.deepEqual(members('Blocked or waiting'), [
+    'loop', 'retries', 'invalid', 'blocked', 'quiet', 'decision', 'verifying', 'controlled',
+    'closing', 'old-target', 'settling', 'elsewhere',
+  ])
+  assert.deepEqual(members('Stalled'), ['loop', 'retries', 'elsewhere'])
+})
+
+test('a parked queue entry stays visible in Merging and out of Open cards', () => {
+  const parked = card('held', 'one', { hold: 'parked', in_project_queue: true })
+  assert.deepEqual(metrics.filter((m) => m.match(parked)).map((m) => m.label), ['Merging'])
 })
 
 test('Merging counts waiting cards only when visible in their project queue', () => {
@@ -98,16 +107,16 @@ test('Merging counts waiting cards only when visible in their project queue', ()
   assert.deepEqual(rows.filter(metrics.find((m) => m.label === 'Merging').match), [rows[0]])
 })
 
-test('Blocked or waiting scopes quiet host waits and permanent blocks to the selected project', () => {
+test('operator control takes precedence over a quiet host wait in the breakdown', () => {
   const wait = card('bench', 'one', { stop: 'quiet_host' })
   const held = card('held', 'one', { stop: 'quiet_host', hold: 'controlled' })
   const blocked = cards[2]
   const rows = [wait, held, blocked]
-  const { match, shortcut: key } = metrics.find((m) => m.label === 'Blocked or waiting')
-  assert.deepEqual(rows.filter(match), [wait, blocked])
-  assert.deepEqual(cardBoard(rows, defaultFilters, { key }, '').rows, [blocked, wait])
+  const { match, shortcut: key } = shortcuts.find((m) => m.label === 'Waiting for quiet host')
+  assert.deepEqual(rows.filter(match), [wait])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { key: 'controlled' }, '').rows, [held])
   assert.deepEqual(cardBoard(rows, defaultFilters, { key, project: 'one' }, '').rows, [wait])
-  assert.deepEqual(cardBoard(rows, defaultFilters, { key, project: 'two' }, '').rows, [blocked])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { key, project: 'two' }, '').rows, [])
   const filters = { ...defaultFilters, stop: 'quiet_host', run: '-', hold: '-' }
   assert.deepEqual(cardBoard(rows, filters, '', '').rows, [wait])
 })

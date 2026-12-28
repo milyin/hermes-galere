@@ -81,6 +81,13 @@ def scenarios(w):
     w.contains("2 of 2 open")
     assert w.link("Read plan").fragment == "issuecomment-42"
     w.audit("objectives")
+    expect(w.button("Ready to start 2")).to_be_visible()
+    expect(w.button("Dependencies 1")).to_be_visible()
+    expect(w.button("Tasks 0")).to_be_visible()
+    w.button("Umbrellas 1").press("Enter")
+    expect(rows).to_have_count(2)
+    expect(rows.nth(1)).to_contain_text("Ship the next release")
+    w.nav("Overview")
     w.click("Latest planning log")
     w.contains("Result for Architect")
     w.close()

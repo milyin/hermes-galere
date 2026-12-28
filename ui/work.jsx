@@ -1015,6 +1015,9 @@ export function Cards() {
     if (shortcut) choose({ ...shortcut, query: value })
     else setCardQuery(value)
   }
+  // Keep the original sublink mounted so toggling it off preserves keyboard focus.
+  const visibleShortcuts = shortcuts.filter((m) =>
+    metrics.includes(m) || m.shortcut === 'Decisions' || m.shortcut === destination?.key)
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
@@ -1101,7 +1104,7 @@ export function Cards() {
             onChange={search}
           />
           <div className="gl-row gl-list-shortcuts">
-            {shortcuts.map(({ shortcut: key, label: name }) => (
+            {visibleShortcuts.map(({ shortcut: key, label: name }) => (
               <Button
                 key={key}
                 aria-pressed={shortcut?.key === key}
