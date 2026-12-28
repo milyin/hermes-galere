@@ -59,9 +59,17 @@ Select a topic title to read the conversation and reply. A card link takes you d
 
 ## Where is my task?
 
-For approved PRs, open [Merge Queues](CARDS.md#merge-queues) to check the destination, order and current run. Select **Merging** in **Projects** or **Overview** to see just that project’s destinations.
+In **Projects** or a project’s **Overview**, every card in **Open cards** appears in at least one of the other counts. The counts can overlap. For example, an approved card waiting on a prerequisite can appear in both **Merging** and **Blocked or waiting**.
 
-1. In the **Projects** table or a project’s **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. Each count opens [the matching cards](CARDS.md#find-cards-by-workflow-details) for that project. Choose **Worker slots** in either place to open [the timeline with running tasks expanded](images/running-cards.png).
+- **Worker slots** opens the [timeline with running tasks expanded](images/running-cards.png). Scheduled jobs can also occupy slots.
+- **Awaiting approval** shows results and plans awaiting your decision.
+- **Blocked or waiting** includes [stalled cards](CARDS.md#check-what-needs-attention), invalid steps, blocked work and waits for prerequisites, a quiet host or reply verification.
+- **Merging** opens the project’s [merge queues](CARDS.md#merge-queues) with each PR’s destination, position and current run.
+- **Other open** lists the remaining cards, such as work ready to start or under operator control.
+
+You can also look up a task directly.
+
+1. Select **Open cards** to see [the project’s current work](CARDS.md#find-cards-by-workflow-details).
 2. In **Cards**, use [**Search all cards**](CARDS.md#find-a-card-by-name-or-issue-number) to find a name, issue number, title, ID or link. It ignores filters and includes closed and parked work. Clear the field to restore your view. Use **Filter** to search within that view.
 3. Open a card. Check its [workflow details](CARDS.md#understand-a-cards-status), links and prerequisites. While a card waits to start, **Preview** shows what it would run now. Once work begins, expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. Expand **Instructions** to check the saved Worker, model and prompts. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
 4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Stats → Runs and skips → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.

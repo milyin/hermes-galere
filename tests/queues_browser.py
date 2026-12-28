@@ -34,6 +34,8 @@ def changed_destinations(w, folder=None):
             card = queued_delivery(tx, project, number + 10, urls, dependencies=[parent])
         w.click("Refresh")
         w.nav("Projects")
+        expect(w.button(f"Blocked or waiting · {name} · 1")).to_be_visible()
+        expect(w.button(f"Other open · {name} · 1")).to_be_visible()
         w.click(f"Merging · {name} · 1")
         expect(w.field("Project")).to_have_value(project)
         expect(w.root.locator(".gl-queue-list li")).to_have_count(len(urls))
@@ -208,7 +210,7 @@ def scenarios(w, folder=None):
                     )
                     labels = table.locator("th").all_text_contents()[1:-1]
                     counts = row.locator("button[aria-label]").all_text_contents()
-                    assert len(labels) == len(counts) == 5
+                    assert len(labels) == len(counts) == 6
                     w.button(name).press("Enter")
                     expect(breadcrumb).to_have_text(name)
                     expect(w.root.locator(".gl-metrics button > span:first-child")).to_have_text(labels)

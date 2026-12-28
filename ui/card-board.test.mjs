@@ -38,14 +38,54 @@ test('card names and permanent IDs find the same row across projects', () => {
 })
 
 test('dashboard shortcuts reproduce each count and leave saved filters untouched', () => {
+  const rows = [...cards, card('queued', 'one')]
   const saved = Object.freeze({ ...defaultFilters, project: 'two', runner: 'Reviewer' })
   for (const { match, shortcut } of shortcuts) {
-    const expected = cards.filter((r) => r.project === 'one' && match(r))
+    const expected = rows.filter((r) => r.project === 'one' && match(r))
     assert.ok(expected.length)
-    assert.deepEqual(cardBoard(cards, saved, { key: shortcut, project: 'one' }, '').rows, expected)
+    assert.deepEqual(cardBoard(rows, saved, { key: shortcut, project: 'one' }, '').rows, expected)
   }
-  assert.equal(cardBoard(cards, saved, { key: 'All' }, '').rows.length, cards.length)
-  assert.deepEqual(cardBoard(cards, saved, '', '').rows, [])
+  assert.equal(cardBoard(rows, saved, { key: 'All' }, '').rows.length, rows.length)
+  assert.deepEqual(cardBoard(rows, saved, '', '').rows, [])
+})
+
+test('every open card ID appears in a later project metric even when two metrics overlap', () => {
+  const rows = [
+    card('loop', 'one', { stop: 'stalled', loop: { limit: 3 } }),
+    card('retries', 'one', { stop: 'stalled' }),
+    card('invalid', 'one', { stop: 'invalid' }),
+    card('blocked', 'one', { stop: 'blocked' }),
+    card('waiting-merge', 'one', { waiting: ['blocked'], in_project_queue: true }),
+    card('merging', 'one', { run: 'm', run_purpose: 'merge', in_project_queue: true }),
+    card('decision', 'one', { destination: { wait: 'delivery' } }),
+    card('reserved', 'one', { run: 'a', run_state: 'reserved' }),
+    card('running', 'one', { run: 'b', run_state: 'running' }),
+    card('verifying', 'one', { run: 'c', run_state: 'verifying' }),
+    card('queued', 'one'),
+    card('controlled', 'one', { hold: 'controlled' }),
+    card('closing', 'one', { destination: { operation: 'close' } }),
+    card('old-target', 'one', { run: 'd', run_purpose: 'merge', in_project_queue: false }),
+    card('parked', 'one', { stop: 'stalled', hold: 'parked' }),
+    card('closed', 'one', { closed: true }),
+    card('elsewhere', 'two', { stop: 'stalled' }),
+  ]
+  const [open, ...groups] = metrics
+  for (const project of ['one', 'two']) {
+    const ids = ({ match }) => rows.filter((r) => r.project === project && match(r)).map((r) => r.id)
+    assert.deepEqual(new Set(groups.flatMap(ids)), new Set(ids(open)))
+    for (const metric of groups.filter((m) => m.shortcut)) {
+      const shortcut = { key: metric.shortcut, project }
+      const result = cardBoard(rows, defaultFilters, shortcut, '').rows
+      assert.deepEqual(result.map((r) => r.id), ids(metric).sort())
+    }
+  }
+  const members = (label) => rows.filter(groups.find((m) => m.label === label).match).map((r) => r.id)
+  assert.deepEqual(members('Blocked or waiting'), [
+    'loop', 'retries', 'invalid', 'blocked', 'waiting-merge', 'verifying', 'elsewhere',
+  ])
+  assert.deepEqual(members('Worker slots'), ['reserved', 'running'])
+  assert.deepEqual(members('Merging'), ['waiting-merge', 'merging'])
+  assert.deepEqual(members('Other open'), ['queued', 'controlled', 'closing', 'old-target'])
 })
 
 test('Merging counts waiting cards only when visible in their project queue', () => {

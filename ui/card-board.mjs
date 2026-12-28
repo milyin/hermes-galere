@@ -3,16 +3,24 @@ import { matchesSearch } from './search.mjs'
 // These predicates drive both project counts and the matching Cards shortcuts.
 export const currentCard = (r) => !r.closed && r.hold !== 'parked'
 const blockedCard = (r) =>
-  currentCard(r) && !r.hold &&
-  (r.stop === 'blocked' || r.stop === 'quiet_host' || r.waiting.length > 0 || r.run_state === 'verifying')
+  currentCard(r) && !r.hold && (r.stop || r.waiting.length > 0 || r.run_state === 'verifying')
 const needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait
 
-export const metrics = [
-  { label: 'Open cards', match: currentCard, shortcut: 'Current' },
-  { label: 'Worker slots', slots: true },
+// The displayed slot total also includes scheduled jobs without a card.
+const usesSlot = (r) => r.run && r.run_purpose !== 'merge' && r.run_state !== 'verifying'
+const workflowMetrics = [
+  { label: 'Worker slots', slots: true, match: usesSlot },
   { label: 'Awaiting approval', match: needsApproval, shortcut: 'Decisions' },
   { label: 'Blocked or waiting', match: blockedCard, shortcut: 'Blocked or waiting' },
   { label: 'Merging', match: (r) => r.in_project_queue },
+]
+
+// A merging card can also be waiting. Check membership per card, never subtract counts.
+const otherOpen = (r) => currentCard(r) && !workflowMetrics.some(({ match }) => match(r))
+export const metrics = [
+  { label: 'Open cards', match: currentCard, shortcut: 'Current' },
+  ...workflowMetrics,
+  { label: 'Other open', match: otherOpen, shortcut: 'Other open' },
 ]
 
 export const priorityOrder = (a, b) =>

@@ -208,6 +208,8 @@ When the last wait ends, the results stay empty and **Waiting for** shows **No l
 
 ### Check what needs attention
 
+Select **Blocked or waiting** in **Projects** or **Overview** to see [stalled and blocked cards together](images/stalled-cards.png). **Current step** shows the interruption on each row. Open the card and read **Last result** for the reason, such as a loop that reached the three-visit limit.
+
 - With **No active run**, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and [machine limits](SCHEDULES.md#machine-limits).
 - At **Delivery decision**, check the latest revision and [approve or request changes](#approval-and-delivery). At **Proposal decision**, [reply to the Architect](#decide-what-to-do-with-a-report). For **Wait for subtasks** or **Whole goal decision**, open the [umbrella plan](#umbrella-issues).
 - For [**Verifying reply**](images/verifying-reply.png), open the card and check the run log. Galère saved the reply and freed the Worker slot. During each GitHub retry the card stays in **Overview → Blocked or waiting** and **Cards → Filter → Run state → Verifying reply**. The **Stats → Timeline → Tasks** row shows the same status. Once verification succeeds, the card moves on without another Worker turn.

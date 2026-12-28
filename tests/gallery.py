@@ -89,6 +89,53 @@ def review_evidence(w, folder):
     assert not w.failures
 
 
+def stalled_cards(w, folder):
+    """Stop a real review loop, then find it alongside an ordinary block."""
+    home = w.home
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+
+    def create(title, task):
+        home.service.operator("card.create", dict(project=project, title=title, links={"task": task}))
+
+    create("Handle empty imports", "work:imports")
+    for _ in range(3):
+        home.engine.dispatch()
+        home.finish("ready")
+        home.engine.dispatch()
+        home.finish("decline", reason="Check the empty file case.")
+    home.engine.dispatch()
+    assert not home.pending
+    create("Update the export format", "work:export")
+    home.engine.dispatch()
+    home.finish("blocked", reason="Which date format should we use?")
+    create("Document the new format", "work:guide")
+
+    w.click("Refresh")
+    w.click("Other open · Portside · 1")
+    board = w.root.get_by_role("table", name="Cards")
+    expect(board.locator("tbody tr")).to_have_count(1)
+    expect(board).to_contain_text("Document the new format")
+    w.nav("Overview")
+    expect(w.button("Open cards 3")).to_be_visible()
+    w.click("Blocked or waiting 2")
+    expect(board.locator("tbody tr")).to_have_count(2)
+    expect(board.locator("tr").filter(has_text="Handle empty imports")).to_contain_text("Stalled")
+    expect(board.locator("tr").filter(has_text="Update the export format")).to_contain_text("Blocked")
+    w.page.set_viewport_size(dict(width=1180, height=500))
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("stalled-cards")
+    w.root.screenshot(path=folder / "stalled-cards.png")
+    w.click("Open card Handle empty imports")
+    w.contains("Loop paused after 3 visits to develop/develop")
+    w.close()
+    w.click("Open card Update the export format")
+    w.contains("Which date format should we use?")
+    assert not w.failures
+
+
 def quiet_host(w, folder):
     home = w.home
     ids = random.Random(42)
@@ -947,3 +994,5 @@ if __name__ == "__main__":
         review_evidence(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         quiet_host(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        stalled_cards(browser(stack, pw, target, Path(tmp)), args.output)
