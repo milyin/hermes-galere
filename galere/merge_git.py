@@ -18,6 +18,10 @@ class Rework(Error):
     """The approved change needs a new revision."""
 
 
+class MergeConflict(Rework):
+    """Git needs a manual resolution before the candidate can be tested."""
+
+
 class MissingGenerators(Error):
     """Keep the exact destination attributes for resumption after a settings change."""
 
@@ -211,11 +215,11 @@ class Candidate:
             # Refuse delete/modify, rename and non-regular conflicts.
             stages = self.git("ls-files", "-u", "-z").split(b"\0")[:-1]
             if len(stages) != 3 * len(conflicts) or any(not s.startswith(b"100644 ") for s in stages):
-                raise Rework("Resolve structural conflicts in " + ", ".join(conflicts)[:1200])
+                raise MergeConflict("Resolve structural conflicts in " + ", ".join(conflicts)[:1200])
             attrs = self._attributes(conflicts, index)
             sources = [name for name in conflicts if name not in attrs]
             if sources:
-                raise Rework("Source conflicts in " + ", ".join(sources)[:1200])
+                raise MergeConflict("Source conflicts in " + ", ".join(sources)[:1200])
         return index, attrs
 
     def prepare(self, base, head, number, progress):

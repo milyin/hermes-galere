@@ -1,0 +1,233 @@
+"""Only a fresh independent review can preserve consent across queue conflict resolution."""
+
+import pytest
+
+from galere import prompts, protocol
+from galere.github import InvalidAgreement
+from galere.manager import Manager
+from galere.scheduler import complete
+from galere.store import encode
+
+from .fake import HEAD, ISSUE, PR, Lab, item
+from .queue_fixture import Repo, integration_lab
+from .test_approval_conflicts import pending
+from .test_manager import deliver, operator_comment, republish
+from .test_steps import defaults
+
+FIX = "b" * 40
+
+
+def test_queue_tests_and_lands_only_the_reviewed_resolution(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    original = lab.board()[card]["acceptance"]["pulls"][PR]
+    result, log = run()
+    assert result["result"] == "decline", log
+    assert not lab.board()[card]["acceptance"] and not lab.forge.writes
+    lab.boot()
+    lab.engine.dispatch()
+    repo.git("-C", "src", "switch", "feature")
+    repo.git("-C", "src", "merge", "--no-edit", "-X", "ours", "main")
+    repo.git("-C", "src", "push", repo.url, "feature")
+    repo.head = repo.git("-C", "src", "rev-parse", "HEAD")
+    repo.git("-C", "src", "switch", "main")
+    republish(lab, repo.head)
+    review = lab.active("Reviewer")
+    prompt = prompts.worker(review, "", [])
+    for value in ("keep_approval", original["head"], repo.base, repo.head, PR):
+        assert value in prompt
+    lab.act("Reviewer", "accept", keep_approval=True)
+    retry = lab.active("Reviewer")
+    assert "signed Reviewer" in retry["context"]["previous_error"]
+    lab.forge.report(retry, head=repo.head)
+    lab.reply(retry["request"], "accept", keep_approval=True)
+    lab.engine.reconcile()
+    row = lab.board()[card]
+    assert row["node"] == "merge" and not pending(lab, card)
+    record = row["acceptance"]["pulls"][PR]
+    assert record["approval"] == original["approval"]
+    assert record["approved_head"] == original["head"] != record["head"] == repo.head
+    lab.boot()
+    result, log = run()
+    assert result["result"] == "ready", log
+    assert repo.landed(repo.head) and len(lab.forge.writes) == 1
+    assert lab.tool("close", card=card)
+
+
+def return_conflict(lab):
+    request = lab.active("Merge queue")["request"]
+    lab.pending.pop(request)
+    complete(lab.store, request, metrics=dict(merge_result="decline", conflict=dict(url=PR, base="c" * 40)))
+    lab.engine.tick()
+
+
+def returned(lab, approval="review"):
+    card = deliver(lab)
+    if "Tester" in [run["worker"] for run in lab.pending.values()]:
+        lab.act("Tester")
+    pull = lab.forge.pulls[PR]
+    if approval == "review":
+        lab.forge.approve()
+        comment = None
+    elif approval == "issue":
+        comment = ISSUE + "#issuecomment-42"
+        lab.forge.issues[ISSUE]["comments_log"].append(item("operator", comment, "Approved"))
+    else:
+        comment = operator_comment(pull, PR)["html_url"]
+    lab.tool("confirm", card=card, comment=comment)
+    lab.engine.tick()
+    return_conflict(lab)
+    republish(lab, FIX)
+    lab.forge.report(lab.active("Reviewer"), head=FIX)
+    return card, pull
+
+
+@pytest.mark.parametrize("choice", [{}, {"keep_approval": False}])
+def test_ordinary_acceptance_still_requires_fresh_consent(tmp_path, choice):
+    lab = Lab(tmp_path)
+    card, pull = returned(lab, "issue")
+    lab.act("Reviewer", "accept", **choice)
+    assert pending(lab, card) and not lab.board()[card]["acceptance"]
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card, comment=ISSUE + "#issuecomment-42")
+    lab.forge.approve(head=FIX)
+    lab.tool("confirm", card=card)
+
+
+@pytest.mark.parametrize("approval", ["review", "issue", "own"])
+def test_operator_consent_and_correction_are_independently_rechecked(tmp_path, approval):
+    lab = Lab(tmp_path)
+    card, pull = returned(lab, approval)
+    pull["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
+    lab.act("Reviewer", "accept", keep_approval=True)
+    merge = lab.active("Merge queue")
+    manager = Manager(lab.store, lab.project, lab.forge)
+    row = lab.board()[card]
+    manager.preflight(row)
+    pull["head"]["sha"] = HEAD
+    with pytest.raises(InvalidAgreement):
+        manager.preflight(row)
+    pull["head"]["sha"] = FIX
+    lab.forge.merge(merge, head=FIX)
+    lab.act("Merge queue")
+    if approval == "own":
+        next(n for n in pull["comments_log"] if n["user"]["login"] == "OPERATOR")["body"] = "Wait"
+    elif approval == "issue":
+        lab.forge.issues[ISSUE]["comments_log"][0]["body"] = "Wait"
+    else:
+        pull["reviews"][0]["state"] = "DISMISSED"
+    with pytest.raises(InvalidAgreement):
+        lab.tool("close", card=card)
+    assert lab.forge.issues[ISSUE]["state"] == "open"
+
+
+@pytest.mark.parametrize("change", ["operator", "review", "push", "base", "late_push"])
+def test_stale_review_cannot_carry_approval_into_queue(tmp_path, change):
+    lab = Lab(tmp_path)
+    card, pull = returned(lab)
+    request = lab.active("Reviewer")["request"]
+    if change == "push":
+        pull["head"]["sha"] = "d" * 40
+        lab.forge.report(lab.active("Reviewer"), head="d" * 40)
+    lab.reply(request, "accept", keep_approval=True)
+    if change == "operator":
+        lab.forge.issues[ISSUE]["comments_log"].append(item("operator", ISSUE + "#issuecomment-1", "Wait"))
+    elif change == "review":
+        pull["comments_log"][-1]["body"] += " withdrawn"
+    elif change == "base":
+        pull["base"]["ref"] = "different"
+    elif change == "late_push":
+        pull["head"]["sha"] = "d" * 40
+    lab.engine.tick()
+    assert pending(lab, card) and not lab.board()[card]["acceptance"]
+
+
+def test_failed_checks_cannot_offer_retention_even_if_output_mentions_a_conflict(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    lab.forge.approve()
+    lab.tool("confirm", card=card)
+    lab.engine.tick()
+    lab.act("Merge queue", "decline", reason="Source conflicts in src.txt")
+    republish(lab, FIX)
+    review = lab.active("Reviewer")
+    assert "keep_approval" not in str(protocol.schema(review))
+
+
+def test_only_positive_review_can_preserve_consent_and_decline_ends_the_offer(tmp_path):
+    lab = Lab(tmp_path)
+    card, pull = returned(lab)
+    review = lab.active("Reviewer")
+    for status, value in (("accept", "true"), ("decline", True), ("blocked", True)):
+        with pytest.raises(protocol.InvalidReply):
+            protocol.decode(
+                encode(dict(request=review["request"], status=status, keep_approval=value, reason="test")),
+                review,
+            )
+    lab.act("Reviewer", "decline")
+    republish(lab, FIX)
+    assert "keep_approval" not in str(protocol.schema(lab.active("Reviewer")))
+    lab.forge.report(lab.active("Reviewer"), head=FIX)
+    lab.act("Reviewer", "accept")
+    assert pending(lab, card)
+
+
+@pytest.mark.parametrize("change", ["unchanged", "changed", "omitted"])
+def test_other_deliveries_must_be_unchanged_and_freshly_reviewed(tmp_path, change):
+    lab = Lab(tmp_path)
+    other = PR + "1"
+    card = deliver(lab, (PR, other))
+    lab.forge.approve()
+    lab.forge.approve(url=other)
+    lab.tool("confirm", card=card)
+    lab.engine.tick()
+    return_conflict(lab)
+    lab.forge.pulls[PR]["head"]["sha"] = FIX
+    links = dict(task=ISSUE, delivery=PR)
+    if change != "omitted":
+        links["delivery-2"] = other
+    if change == "changed":
+        lab.forge.pulls[other]["head"]["sha"] = FIX
+    lab.act("Developer", links=links)
+    review = lab.active("Reviewer")
+    if change != "unchanged":
+        assert "keep_approval" not in str(protocol.schema(review))
+        return
+    lab.forge.report(review, head=FIX)
+    lab.act("Reviewer", "accept", keep_approval=True)
+    lab.forge.report(lab.active("Reviewer"), url=other)
+    lab.act("Reviewer", "accept", keep_approval=True)
+    proof = lab.active("Merge queue")["context"]["evidence"]
+    assert {url: record["head"] for url, record in proof["pulls"].items()} == {PR: FIX, other: HEAD}
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_extra_steps_still_run_and_recheck_approval_at_the_decision(tmp_path, automatic):
+    cfg = defaults()
+    cfg["workers"]["Tester"] = {"role": "Custom", "prompt": "Run the benchmark."}
+    cfg["steps"]["test"] = {
+        "worker": "Tester",
+        "prompt": "Test. {{choices}}",
+        "choices": {"ready": {"prompt": "Tests passed."}},
+    }
+    states = cfg["pipelines"]["develop"]["states"]
+    states["review"]["on"]["accept"] = {"to": "test"}
+    states["test"] = {"step": "test", "on": {"ready": {"to": "decision"}}}
+    if automatic:
+        states["test"]["on"]["ready"] = {"to": "check"}
+        states["check"] = {
+            "operation": "prerequisites",
+            "on": {"satisfied": {"to": "decision"}, "pending": {"wait": "event"}},
+        }
+    lab = Lab(tmp_path, **cfg)
+    card, pull = returned(lab)
+    lab.act("Reviewer", "accept", keep_approval=True)
+    assert not lab.board()[card]["acceptance"]
+    lab.boot()
+    if not automatic:
+        pull["reviews"][0]["state"] = "DISMISSED"
+    lab.act("Tester")
+    if automatic:
+        assert lab.active("Merge queue")["context"]["evidence"]["pulls"][PR]["head"] == FIX
+    else:
+        assert pending(lab, card) and not lab.board()[card]["acceptance"]

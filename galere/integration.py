@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from . import cards, host, issue_dependencies, logs, queues
 from .github import GitHubResponseError, InvalidAgreement, Unavailable, cli_environment, reference
-from .merge_git import Candidate, MissingGenerators, Rework
+from .merge_git import Candidate, MergeConflict, MissingGenerators, Rework
 from .store import Error, encode
 
 
@@ -145,6 +145,8 @@ class Integration:
                     guidance = "Reproduce against the destination, update the PR and request fresh review."
                     if landed:
                         guidance += " Resubmit only outstanding PRs. Already merged " + ", ".join(landed)
+                    elif isinstance(exc, MergeConflict):
+                        self.metrics["conflict"] = {"url": url, "base": base}
                     raise Rework(f"{url} at {head} against {name} {branch} {base}. {exc} {guidance}") from exc
                 plan.append(Delivery(url, name, branch, number, head, base, candidate, groups, git))
                 base = candidate

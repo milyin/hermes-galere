@@ -659,6 +659,7 @@ def _restart_review(tx, row, pending):
 
 
 def _reset(tx, row, pending):
+    forget_conflict(tx, row)
     _restart_review(tx, row, pending)
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
@@ -746,6 +747,8 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
             feedback=refs.get("feedback"),
             reason=reason,
         )
+    if "wait" in state or steps.has(state, "delivery", "report"):
+        forget_conflict(tx, row)
     if "wait" in state or steps.has(
         state, "delivery", "report", "review", "proposal", "assessment", "findings"
     ):
@@ -766,6 +769,34 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         if not author and run:
             author = tx.run(run)["worker"]
         ask_approval(tx, row, author)
+
+
+def forget_conflict(tx, row):
+    tx.execute("DELETE FROM options WHERE name=?", "conflict-approval-" + row["id"])
+
+
+def latest_publication(tx, card, generation):
+    latest = tx.one(
+        """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
+           AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','review','report')
+           ORDER BY rowid DESC LIMIT 1""",
+        card,
+        generation,
+    )
+    return latest["metrics"] if latest else {}
+
+
+def conflict_review(tx, row):
+    """Offer the exception only for the republished set and the PR returned by Git."""
+    conflict = tx.option("conflict-approval-" + row["id"])
+    if not conflict:
+        return
+    heads = latest_publication(tx, row["id"], row["generation"]).get("delivery_heads", {})
+    pulls = conflict["evidence"]["pulls"]
+    if heads.keys() == pulls.keys() and all(
+        heads[url] == record["head"] or url == conflict["url"] for url, record in pulls.items()
+    ):
+        return dict(conflict, heads=heads)
 
 
 def fresh_publications(tx, row):
@@ -1033,6 +1064,8 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         raise Error("The operator controls this card")
     if action in {"retry", "route", "repair", "release"}:
         loops.reset(tx, row["id"])
+    if action in {"route", "repair"} or (action == "edit" and "links" in data):
+        forget_conflict(tx, row)
     if action == "edit":
         title = data.get("title", row["title"])
         priority = data.get("priority", row["priority"])
