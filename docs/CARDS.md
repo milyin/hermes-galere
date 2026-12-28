@@ -184,7 +184,7 @@ You can also filter by pipeline, pending decision, automatic check, Worker on th
 
 Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
 
-Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
+Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. **Filter → Search cards** keeps its text when you leave and return to that board in the same WebApp session. The **Search all cards** toolbar and Overview shortcuts apply only to the current visit. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
 
 [View the Columns dialog](images/card-columns.png)
 
@@ -195,6 +195,10 @@ In **Cards → Filter → Waiting for**, choose the repository and issue number,
 When Galère creates `PORT-13`, the selection changes to the card’s name and title. You can refresh or reopen **Cards** and still see `PORT-1` waiting. In **Tree**, select `PORT-13` in the **Filtered open** row to inspect the prerequisite. To look up both repositories’ cards, type `13` in **Search all cards**, then clear it to return to the wait.
 
 ![Waiting for shows PORT-13 while the filtered tree still shows PORT-1 and its prerequisite](images/waiting-for.png)
+
+Two projects can track the same GitHub issue. Set **Project** to see that project’s local card name, or the issue number if intake is still pending. On the combined board, choose `demo/project#13 · All projects` to follow the shared issue. Choose `PORT-13` or `LIBR-13` to see only the cards waiting on that local card.
+
+![The shared issue selected in Filter with PORT-13 and LIBR-13 under their respective dependents](images/waiting-shared.png)
 
 When the last wait ends, the results stay empty and **Waiting for** shows **No longer waiting**. Choose **Any prerequisite** to remove that filter.
 

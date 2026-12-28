@@ -43,7 +43,8 @@ import { FilterFields, ListTable, SearchFilter, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
 import { Automation, Decisions, Metric, Resources } from './projects'
 import {
-  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, priorityOrder, shortcuts,
+  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, prerequisiteOptions,
+  priorityOrder, shortcuts,
 } from './card-board.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
@@ -915,7 +916,7 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
   })
 }
 
-function FactFilters({ filters, change, cards, scoped, waitKey }) {
+function FactFilters({ filters, change, cards, scoped }) {
   const { state, project } = useApp()
   const cfg = project.config
   const boards = Object.values(state.boards || {})
@@ -931,15 +932,9 @@ function FactFilters({ filters, change, cards, scoped, waitKey }) {
   const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
   const steps = !scoped ? names('steps') : placements.map(([key]) => key)
   const outcomes = !scoped ? names('outcomes') : placements.flatMap(([, node]) => Object.keys(node.on))
-  const prerequisites = new Map()
-  for (const row of cards) {
-    for (const p of row.unmet) {
-      const key = waitKey(p.id)
-      if (!p.url || !prerequisites.has(key)) prerequisites.set(key, cardLabel(p))
-    }
-  }
+  const prerequisites = prerequisiteOptions(cards, filters)
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
-    prerequisites.set(filters.prerequisite, 'No longer waiting')
+    prerequisites.set(filters.prerequisite, null)
   return (
     <>
       <CardChoices
@@ -987,7 +982,8 @@ function FactFilters({ filters, change, cards, scoped, waitKey }) {
             ['', 'All cards'], ['some', 'One or more'], ['none', 'None'],
           ] },
           { key: 'prerequisite', label: 'Waiting for', options: [
-            ['', 'Any prerequisite'], ...prerequisites,
+            ['', 'Any prerequisite'],
+            ...Array.from(prerequisites, ([key, p]) => [key, p ? cardLabel(p) : 'No longer waiting']),
           ] },
         ]} />
       </div>
@@ -996,15 +992,20 @@ function FactFilters({ filters, change, cards, scoped, waitKey }) {
 }
 
 export function Cards({ scoped = false }) {
-  const { state, open, destination, ctx } = useApp()
+  const { state, open, destination, ctx, cardQueries } = useApp()
   const cards = scoped ? state.cards : state.allCards
   const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
-  const [query, search] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
   const filterButton = useRef()
   const filterSearch = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
+  // Overview shortcuts start with the whole count. A normal visit resumes this board's query.
+  const [query, setQuery] = useState(() => destination ? '' : cardQueries.current.get(storageKey) || '')
+  function search(value) {
+    cardQueries.current.set(storageKey, value)
+    setQuery(value)
+  }
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
     const owner = saved.filters.project
@@ -1013,7 +1014,7 @@ export function Cards({ scoped = false }) {
     return saved
   })
   const [shortcut, choose] = useState(destination)
-  const { rows, filters, waitKey, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function applyToolbarSearch(value, target = toolbarSearch) {
@@ -1111,7 +1112,7 @@ export function Cards({ scoped = false }) {
             ))}
           </div>
           <p>Combine filters to narrow the list. Changing a filter replaces the shortcut and saves your choices on this device.</p>
-          <FactFilters waitKey={waitKey} filters={filters} change={selectFacts} cards={cards} scoped={scoped} />
+          <FactFilters filters={filters} change={selectFacts} cards={cards} scoped={scoped} />
         </ListDialog>
         <ListDialog
           name="Columns"
@@ -1246,7 +1247,7 @@ export function Cards({ scoped = false }) {
               )}
               <Button
                 onClick={() => {
-                  search('')
+                  setQuery('')
                   choose('All')
                 }}
               >

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cardBoard, defaultFilters, metrics } from './card-board.mjs'
+import { cardBoard, defaultFilters, metrics, prerequisiteOptions } from './card-board.mjs'
 
 const card = (id, project, extra = {}) => ({
   id, project, title: 'Release notes', links: { task: 'work:' + id }, waiting: [], effective: 0,
@@ -86,4 +86,29 @@ test('a saved issue wait follows intake even when its local card is filtered out
   assert.deepEqual(board(rows, saved, '').rows, [bound, sibling])
   assert.deepEqual(board([other, unrelated, parent, { ...bound, waiting: [] }]).rows, [])
   assert.deepEqual(board(rows, { ...saved, prerequisite: other.id }).rows, [unrelated])
+})
+
+test('a shared issue keeps its project-specific names and each local wait remains selectable', () => {
+  const url = 'https://github.com/demo/project/issues/13'
+  const saved = { ...defaultFilters, prerequisite: url }
+  const port = card('port', 'one', { source: url, name: 'PORT-13', unmet: [] })
+  const library = card('library', 'two', { source: url.replace('demo', 'Demo'), name: 'LIBR-13', unmet: [] })
+  const external = { url, id: url, name: 'demo/project#13' }
+  const child = (project, wait) => card(project, project, { waiting: [wait.id], unmet: [wait] })
+  const one = child('one', port)
+  for (const wait of [external, library]) {
+    const two = child('two', wait)
+    const rows = [two, one, port]
+    if (wait === library) rows.push(library)
+    const options = (project) => prerequisiteOptions(rows, { ...saved, project })
+    assert.deepEqual([...options('one')], [[url, port]])
+    assert.deepEqual([...options('two')], [[url, wait]])
+    const combined = options('')
+    assert.deepEqual(combined.get(url), { name: 'demo/project#13', title: 'All projects' })
+    assert.equal(combined.get(port.id), port)
+    assert.equal(combined.has(library.id), wait === library)
+    assert.deepEqual(cardBoard(rows, saved, '', '').rows, [one, two])
+    assert.deepEqual(cardBoard(rows, { ...saved, prerequisite: port.id }, '', '').rows, [one])
+    assert.deepEqual(cardBoard(rows, { ...saved, project: 'two' }, '', '').rows, [two])
+  }
 })
