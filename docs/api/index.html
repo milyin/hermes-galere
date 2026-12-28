@@ -237,7 +237,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>detail</code></td>
-<td><code>card</code>. Card workflow details, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card scratch directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+<td><code>card</code>. Card workflow details, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card scratch directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>saved_evidence</code> lists <a href="/hermes-galere/docs/cards/#saved-review-evidence">local review evidence</a> across the same history, newest first. Each entry contains <code>seq</code>, <code>at</code>, <code>run</code> and <code>details</code> with <code>worker</code>, relative <code>folder</code>, <code>files</code> count and <code>size</code> in bytes. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
 <tr>
 <td><code>session</code></td>
