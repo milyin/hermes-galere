@@ -1,4 +1,4 @@
-const GALERE_BUILD = "9d5b3e9d01024978";
+const GALERE_BUILD = "c0f00b7f2c29ce54";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -145,6 +145,7 @@ var tags = {
   reserved: ["Reserved", "blue"],
   controlled: ["Operator control", "amber"],
   blocked: ["Blocked", "amber"],
+  quiet_host: ["Waiting for quiet host", "amber"],
   stalled: ["Stalled", "red"],
   invalid: ["Invalid pipeline", "red"],
   parked: ["Parked", "dim"],
@@ -1865,7 +1866,7 @@ import React6, { useState as useState5 } from "react";
 
 // card-board.mjs
 var currentCard = (r) => !r.closed && r.hold !== "parked";
-var blockedCard = (r) => currentCard(r) && !r.hold && (r.stop === "blocked" || r.waiting.length > 0 || r.run_state === "verifying");
+var blockedCard = (r) => currentCard(r) && !r.hold && (r.stop === "blocked" || r.stop === "quiet_host" || r.waiting.length > 0 || r.run_state === "verifying");
 var needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait;
 var metrics = [
   { label: "Open cards", match: currentCard, shortcut: "Current" },
@@ -3540,7 +3541,7 @@ function FactFilters({ filters, change, cards }) {
     { key: "stop", label: "Step interruption", options: [
       ["", "All steps"],
       ["-", "None"],
-      ...choices2("stop", ["blocked", "invalid", "stalled"], tagLabel)
+      ...choices2("stop", ["blocked", "quiet_host", "invalid", "stalled"], tagLabel)
     ] },
     { key: "unmet", label: "Unmet prerequisites", options: [
       ["", "All cards"],
@@ -4029,6 +4030,11 @@ function NextAction({ row, queued, terminal }) {
       return "This step cannot run. Check its evidence and Worker instructions. The Technician can repair the route, or you can select a valid pipeline and restart.";
     if (row.stop === "stalled")
       return row.loop ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Inspect the repeated route and latest replies. After resolving the cause, choose Retry step to reset the count. If you edited the workflow, use Restart card to apply it.", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "loops" }, "Visit limits")) : "Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.";
+    if (row.quiet_host) {
+      const { limits: limits2, reading } = row.quiet_host;
+      const selected = limits2.per_cpu;
+      return /* @__PURE__ */ React9.createElement(React9.Fragment, null, "The Worker slot is free. Gal\xE8re checks CPU use for two seconds before resuming ", step, ".", " ", "Host limit \xB7 ", limits2.max_busy_cpus, " busy ", limits2.max_busy_cpus === 1 ? "CPU" : "CPUs", ".", selected && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " Logical CPUs ", selected.ids.join(", "), " \xB7 at most ", selected.max_percent, "% each."), reading && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " Last sample \xB7 ", reading, "."), " ", "Retry step skips this wait. The benchmark still has to verify its own conditions.");
+    }
     if (row.stop === "blocked")
       return "Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with " + step + ".";
     if (wait === "proposal")

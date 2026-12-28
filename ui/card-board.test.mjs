@@ -58,6 +58,20 @@ test('Merging counts waiting cards only when visible in their project queue', ()
   assert.deepEqual(rows.filter(metrics.find((m) => m.label === 'Merging').match), [rows[0]])
 })
 
+test('Blocked or waiting scopes quiet host waits and permanent blocks to the selected project', () => {
+  const wait = card('bench', 'one', { stop: 'quiet_host' })
+  const held = card('held', 'one', { stop: 'quiet_host', hold: 'controlled' })
+  const blocked = cards[2]
+  const rows = [wait, held, blocked]
+  const { match, shortcut: key } = metrics.find((m) => m.label === 'Blocked or waiting')
+  assert.deepEqual(rows.filter(match), [wait, blocked])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { key }, '').rows, [blocked, wait])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { key, project: 'one' }, '').rows, [wait])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { key, project: 'two' }, '').rows, [blocked])
+  const filters = { ...defaultFilters, stop: 'quiet_host', run: '-', hold: '-' }
+  assert.deepEqual(cardBoard(rows, filters, '', '').rows, [wait])
+})
+
 test('saved replies stay in Blocked or waiting and only the verifying run filter', () => {
   const rows = ['reserved', 'running', 'verifying'].map((run_state) =>
     card(run_state, 'one', { run: 'run-' + run_state, run_state, run_worker: 'Developer' }))

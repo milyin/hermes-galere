@@ -195,6 +195,8 @@ def _schema(run):
     required = list(properties)
     if run["card"]:
         properties["links"] = {"type": "object", "additionalProperties": {"type": "string"}}
+        if any(spec.get("quiet_host") for spec in run["context"]["contract"].values()):
+            properties["quiet_host"] = protocol.quiet_host_schema()
     return dict(type="object", properties=properties, required=required, additionalProperties=False)
 
 

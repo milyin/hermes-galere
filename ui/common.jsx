@@ -87,6 +87,7 @@ const tags = {
   reserved: ['Reserved', 'blue'],
   controlled: ['Operator control', 'amber'],
   blocked: ['Blocked', 'amber'],
+  quiet_host: ['Waiting for quiet host', 'amber'],
   stalled: ['Stalled', 'red'],
   invalid: ['Invalid pipeline', 'red'],
   parked: ['Parked', 'dim'],

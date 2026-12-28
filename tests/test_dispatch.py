@@ -1,20 +1,22 @@
 """A card owns a complete workflow starting with its first admitted job."""
 
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from types import SimpleNamespace
 
 import pytest
 
 from galere import cards, prompts, queues, views, workspace
 from galere import pipelines as flow
 from galere.config import Project
-from galere.scheduler import slots
+from galere.scheduler import QuietSample, slots
 from galere.store import Error, encode
 
 from .fake import ISSUE, PR, Lab, project, queued_delivery
 from .queue_fixture import REPO, SECOND, TARGET, resource
 from .test_cards import change
-from .test_manager import OTHER
+from .test_manager import OTHER, intake
 from .test_planning import objective
 
 
@@ -676,3 +678,306 @@ def test_merge_commands_require_operator_or_repair_service(tmp_path, actor):
     lab.service.verify_changes(lab.project, old, new, "operator")
     lab.service.verify_changes(lab.project, old, new, "RepairService")
     assert "merge" not in old["resources"][0]
+
+
+QUIET = {"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}}
+
+
+def fake_load(monkeypatch, read):
+    monkeypatch.setattr("galere.scheduler.logical_cpu_load", lambda: dict(enumerate(read())))
+
+
+def test_quiet_host_wait_rechecks_load_after_reboot_and_continues_partial_delivery(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, slots=1)
+    card = intake(lab)
+    first = lab.active("Developer")
+    assert '"quiet_host"' in lab.trace[-1]["prompt"]
+    lab.forge.publish(first)
+    refs = dict(task=ISSUE, delivery=PR)
+    reason = "8 of 32 pairs accepted. Continue at the next block."
+    samples = []
+
+    fake_load(monkeypatch, lambda: samples.pop(0))
+    lab.act("Developer", "blocked", links=refs, reason=reason, quiet_host=QUIET)
+    lab.boot()
+    row = lab.board()[card]
+    assert not row["eligible"] and row["stop"] == "quiet_host" and row["links"] == refs
+    assert lab.service.read("overview", {})["global_used"] == 0
+    assert not lab.pending
+    lab.t += 59
+    lab.engine.dispatch()
+    # Too busy overall, too busy on just one sibling, missing readings,
+    # CPU offline, then one complete sample right at both limits.
+    samples.extend([[20, 0, 40, 50, 0, 0], [1, 0, 0, 0, 0, 10.1], [], [0, 0], [20, 10, 20, 20, 20, 10]])
+    for _ in range(4):
+        lab.t += 60
+        lab.engine.dispatch()
+        assert lab.board()[card]["quiet_host"]["reading"]
+        assert not lab.pending
+    lab.t += 60
+    lab.engine.dispatch()
+    resumed = lab.active("Developer")
+    assert not samples
+    assert resumed["session"] == first["session"] and resumed["request"] != first["request"]
+    assert resumed["context"]["links"] == refs and resumed["context"]["reason"] == reason
+    assert resumed["config"]["graph_revision"] == first["config"]["graph_revision"]
+    assert "Keep all original measurement and acceptance criteria" in lab.trace[-1]["prompt"]
+    lab.engine.tick(timers=False)
+    assert len([e for e in lab.trace if e["operation"] == "worker.request"]) == 2
+    lab.act("Developer", links=refs)
+    assert lab.active("Reviewer")["context"]["links"] == refs
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.option("quiet-host-" + card)
+        assert [
+            r["kind"] for r in tx.all("SELECT kind FROM events WHERE kind LIKE 'host.%' ORDER BY seq")
+        ] == ["host.wait", "host.resumed"]
+
+
+def test_quiet_check_yields_to_other_work_and_revalidates_holds_and_capacity(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, slots=1)
+    card = lab.create(priority=10)
+    lab.engine.dispatch()
+    lab.act("Developer", "blocked", quiet_host=QUIET)
+    lab.t += 60
+    other = lab.create(title="Independent")
+
+    def unavailable():
+        raise OSError("no counters")
+
+    fake_load(monkeypatch, unavailable)
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == other
+    assert lab.board()[card]["quiet_host"]["reading"] == "CPU readings unavailable"
+    lab.operator("card.dependencies", card=card, dependencies=[other])
+    lab.act("Developer", "blocked", reason="Busy host. Manual block.")
+    assert not lab.pending
+    lab.operator("card.dependencies", card=card, dependencies=[])
+    lab.metrics["available_mib"] = 0
+
+    def take_control():
+        # This second writer also verifies that the probe holds no SQLite lock.
+        lab.operator("card.take", card=card)
+        return [0] * 8
+
+    fake_load(monkeypatch, take_control)
+    lab.engine.dispatch()
+    assert not lab.board()[card]["hold"]
+    lab.metrics["available_mib"] = 8192
+    lab.engine.dispatch()
+    assert lab.board()[card]["hold"] == "controlled" and not lab.pending
+    lab.operator("card.release", card=card)
+    fake_load(monkeypatch, lambda: [0] * 8)
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == card
+    assert lab.board()[other]["stop"] == "blocked"
+
+
+def test_one_sample_per_pass_and_one_quiet_resumption_at_a_time(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, slots=2)
+    first, second = lab.create(priority=10), lab.create(title="Second")
+    lab.engine.dispatch()
+    for request in list(lab.pending):
+        lab.reply(request, "blocked", quiet_host={"max_busy_cpus": 0.5})
+    lab.engine.tick(timers=False)
+    lab.t += 60
+    samples = [[26, 25], [25, 25], [25, 25]]
+    fake_load(monkeypatch, lambda: samples.pop(0))
+    lab.engine.dispatch()
+    assert not lab.pending and len(samples) == 2
+    lab.t += 60
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == first
+    lab.boot()
+    lab.engine.tick(timers=False)
+    assert len(samples) == 1
+    lab.act("Developer", "blocked")
+    assert lab.active("Developer")["card"] == second and not samples
+
+
+def test_quiet_returns_count_toward_visit_limit_but_busy_samples_do_not(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, loop_limit=2)
+    card = lab.create()
+    lab.engine.dispatch()
+    lab.act("Developer", "blocked", quiet_host=QUIET)
+    fake_load(monkeypatch, lambda: [0] * 8)
+    lab.t += 60
+    lab.engine.dispatch()
+    lab.act("Developer", "blocked", quiet_host=QUIET)
+    lab.t += 60
+    lab.engine.dispatch()
+    assert lab.board()[card]["stop"] == "stalled"
+    assert lab.board()[card]["loop"]["limit"] == 2
+    assert not lab.pending
+
+
+@pytest.mark.parametrize("action", ["retry", "restart", "delete"])
+def test_operator_can_clear_quiet_wait(tmp_path, action):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.dispatch()
+    lab.act("Developer", "blocked", quiet_host=QUIET)
+    lab.operator("card." + action, card=card)
+    workspace.clean(lab.store)
+    lab.engine.dispatch()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.option("quiet-host-" + card)
+    if action == "delete":
+        assert not lab.pending
+    else:
+        assert "quiet_host" not in lab.active("Developer")["context"]
+
+
+def test_parallel_projects_cannot_claim_the_same_quiet_interval(tmp_path, monkeypatch):
+    from threading import Barrier
+
+    lab = Lab(tmp_path)
+    other = lab.service.projects.create(project(name="Another"), paused=False)
+    projects = (lab.project, other)
+    for project_id in projects:
+        lab.service.operator(
+            "card.create", dict(project=project_id, title="Benchmark", links={"task": "work:t"})
+        )
+    lab.engine.dispatch()
+    for request in list(lab.pending):
+        lab.reply(request, "blocked", quiet_host=QUIET)
+    lab.engine.tick(timers=False)
+    lab.t += 60
+    both_sampling = Barrier(2, timeout=5)
+
+    def quiet():
+        both_sampling.wait()
+        return [0] * 8
+
+    fake_load(monkeypatch, quiet)
+    with ThreadPoolExecutor(2) as pool:
+        reserved = list(pool.map(lab.engine.reserve_next, projects))
+    assert sum(bool(r) for r in reserved) == 1
+    with lab.store.transaction(read=True) as tx:
+        assert slots(tx) == 1
+        assert sum(bool(next(iter(cards.board(tx, p).values())).get("quiet_host")) for p in projects) == 1
+
+
+def test_lost_quiet_reply_needs_fresh_load_and_preserves_continuation(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.dispatch()
+    reason = "Continue with block five."
+    lab.act("Developer", "blocked", quiet_host=QUIET, reason=reason)
+    samples = [[0] * 8, [50] * 8, [0] * 8]
+    fake_load(monkeypatch, lambda: samples.pop(0))
+    lab.t += 60
+    lab.engine.dispatch()
+    lost = lab.active("Developer")
+    del lab.pending[lost["request"]]
+    lab.engine.tick(timers=False)
+    assert not lab.pending and len(samples) == 1
+    assert lab.board()[card]["stop"] == "quiet_host"
+    lab.boot()
+    lab.t += 60
+    lab.engine.tick(timers=False)
+    retry = lab.active("Developer")
+    assert retry["purpose"] == "resend" and retry["session"] == lost["session"]
+    assert retry["context"]["quiet_host"] == QUIET
+    assert retry["context"]["reason"] == reason
+    error = retry["context"]["previous_error"]
+    assert "Process exited" in error
+    assert reason in lab.trace[-1]["prompt"] and error in lab.trace[-1]["prompt"]
+    assert not samples
+
+
+def test_failed_quiet_launch_consumes_sample_and_retry_excludes_second_waiter(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, slots=2)
+    first, second = lab.create(priority=10), lab.create(title="Second")
+    lab.engine.dispatch()
+    for request in list(lab.pending):
+        lab.reply(request, "blocked", quiet_host=QUIET)
+    lab.engine.tick(timers=False)
+    lab.t += 60
+    samples = [[0] * 8, [0] * 8, [0] * 8]
+    fake_load(monkeypatch, lambda: samples.pop(0))
+    start = lab.start
+
+    def fail_once(run):
+        monkeypatch.setattr(lab, "start", start)
+        raise OSError("Launch interrupted")
+
+    monkeypatch.setattr(lab, "start", fail_once)
+    lab.engine.dispatch()
+    assert not lab.pending and len(samples) == 2
+    assert all(row["stop"] == "quiet_host" for row in lab.board().values())
+    lab.t += 60
+    lab.engine.dispatch()
+    retry = lab.active("Developer")
+    assert retry["card"] == first and retry["purpose"] == "resend"
+    assert retry["context"]["quiet_host"] == QUIET
+    assert "Launch interrupted" in retry["context"]["previous_error"]
+    assert lab.board()[second]["stop"] == "quiet_host" and len(samples) == 1
+    lab.act("Developer")
+    assert lab.active("Developer")["card"] == second and not samples
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux CPU counters")
+def test_quiet_sample_uses_logical_ids_across_offline_cpu(tmp_path, monkeypatch):
+    monkeypatch.setattr("psutil.PROCFS_PATH", str(tmp_path))
+
+    def counters(ticks, offline=4):
+        lines = ["cpu  0 0 0 0 0 0 0 0 0 0"]
+        for cpu in range(8):
+            if cpu == offline:
+                continue
+            busy = ticks if cpu == 5 else 0
+            lines.append(f"cpu{cpu} {busy} 0 0 {ticks - busy} 0 0 0 0 0 0")
+        (tmp_path / "stat").write_text("\n".join(lines) + "\n")
+
+    counters(100)
+
+    def interval(seconds):
+        assert seconds == 2
+        counters(300)
+
+    monkeypatch.setattr("time.sleep", interval)
+    sample = QuietSample()
+    sample.measure(SimpleNamespace(now=lambda: 60))
+    assert sample.check({"max_busy_cpus": 1})[0]
+    assert not sample.check(QUIET)[0]
+    assert not sample.check(dict(QUIET, per_cpu={"ids": [4], "max_percent": 10}))[0]
+    assert sample.check(dict(QUIET, per_cpu={"ids": [6], "max_percent": 10}))[0]
+
+    # Replacing one CPU with another keeps the count but invalidates the interval.
+    monkeypatch.setattr("time.sleep", lambda seconds: counters(500, offline=3))
+    changed = QuietSample()
+    changed.measure(SimpleNamespace(now=lambda: 120))
+    assert not changed.check({"max_busy_cpus": 1})[0]
+    assert not changed.check(QUIET)[0]
+
+
+def test_quiet_sample_without_cpu_ids_only_allows_host_wide_work(monkeypatch):
+    monkeypatch.setattr("galere.scheduler.logical_cpu_load", lambda: None)
+    monkeypatch.setattr("psutil.cpu_percent", lambda **kw: [5] * 8)
+    sample = QuietSample()
+    sample.measure(SimpleNamespace(now=lambda: 60))
+    assert sample.check({"max_busy_cpus": 1})[0]
+    assert not sample.check(QUIET)[0]
+
+
+@pytest.mark.parametrize("hold, resume", [("take", "release"), ("park", "unpark")])
+def test_interrupted_quiet_run_rechecks_after_operator_release(tmp_path, monkeypatch, hold, resume):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.dispatch()
+    lab.act("Developer", "blocked", quiet_host=QUIET)
+    samples = [[0] * 8, [50] * 8, [0] * 8]
+    fake_load(monkeypatch, lambda: samples.pop(0))
+    lab.t += 60
+    lab.engine.dispatch()
+    lab.operator("card." + hold, card=card)
+    if hold == "take":
+        lab.reply(lab.active("Developer")["request"])
+    lab.engine.tick(timers=False)
+    workspace.clean(lab.store)
+    lab.operator("card." + resume, card=card)
+    lab.engine.dispatch()
+    assert not lab.pending and len(samples) == 1
+    lab.engine.dispatch()
+    assert lab.active("Developer")["context"]["quiet_host"] == QUIET
+    assert not samples

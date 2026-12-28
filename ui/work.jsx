@@ -977,7 +977,7 @@ function FactFilters({ filters, change, cards }) {
             ['controlled', 'Operator control'], ['parked', 'Parked'],
           ] },
           { key: 'stop', label: 'Step interruption', options: [
-            ['', 'All steps'], ['-', 'None'], ...choices('stop', ['blocked', 'invalid', 'stalled'], tagLabel),
+            ['', 'All steps'], ['-', 'None'], ...choices('stop', ['blocked', 'quiet_host', 'invalid', 'stalled'], tagLabel),
           ] },
           { key: 'unmet', label: 'Unmet prerequisites', options: [
             ['', 'All cards'], ['some', 'One or more'], ['none', 'None'],
@@ -1680,6 +1680,19 @@ function NextAction({ row, queued, terminal }) {
           <Doc topic="loops">Visit limits</Doc>
         </>
       ) : 'Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.'
+    if (row.quiet_host) {
+      const { limits, reading } = row.quiet_host
+      const selected = limits.per_cpu
+      return (
+        <>
+          The Worker slot is free. Galère checks CPU use for two seconds before resuming {step}.
+          {' '}Host limit · {limits.max_busy_cpus} busy {limits.max_busy_cpus === 1 ? 'CPU' : 'CPUs'}.
+          {selected && <> Logical CPUs {selected.ids.join(', ')} · at most {selected.max_percent}% each.</>}
+          {reading && <> Last sample · {reading}.</>}
+          {' '}Retry step skips this wait. The benchmark still has to verify its own conditions.
+        </>
+      )
+    }
     if (row.stop === 'blocked')
       return 'Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with ' + step + '.'
     if (wait === 'proposal')
