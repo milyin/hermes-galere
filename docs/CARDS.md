@@ -285,6 +285,16 @@ The reading uses allocated space, skips symbolic link targets and counts hard li
 
 A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. [Retention limits](SCHEDULES.md#history-and-retention) apply.
 
+### Saved review evidence
+
+A Reviewer who finds unpublished benchmark timings in the Developer’s temporary files can keep them for you. Galère moves the selected files outside the active card directory and checks the whole card for [remaining files and unpublished commits](CONFIGURATION.md#project-scratch-directory). The evidence remains available even if another check sends the review back for correction.
+
+Open the card and expand **Saved review evidence**. Match the review date, Worker, file count and size. On the gateway, open the displayed folder under the project scratch directory used for that review. The default is `work` in Galère’s plugin data. The card shows the relative location without exposing file names or contents.
+
+![Card showing four saved benchmark files and their recovery folder](images/review-evidence.png)
+
+These files stay local. They survive parking, restart and closure, and use space separately from **Card disk now**. Copy anything you need before deleting the card. Remove the saved folder manually when safe. The entry records the original save and remains in history after you remove the files.
+
 ## Talk to a Worker
 
 Use **Cards → open a card → Sessions and runs ↓**. Choose the Worker that did the work you want to discuss. Reading a log or copying a command leaves the card running. A private conversation can change files and GitHub, but it never counts as delivery approval. Keep lasting decisions on the issue.
