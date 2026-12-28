@@ -617,19 +617,18 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
                 assert saved["handled"]
                 assert saved["context"] == {} and REPORT not in encode(saved)
                 assert not tx.one("SELECT 1 FROM completions WHERE request=?", run["request"])
-        if state == "reserved":
-            # Stats currently skips reservations. Check both scopes again after collection.
-            return
         for scope in ({}, {"project": lab.project}):
             stats = lab.service.read("stats", scope)
             assert stats["lanes"][0]["working"] == 7
-            (entry,) = stats["timeline"]
+            (entry,) = [row for row in stats["timeline"] if row["kind"] == "run"]
             assert entry["run"] == run["id"] and entry["finish"] == expected["worker_finished"]
             assert entry["metrics"] == expected
             (total,) = stats["usage"]
             assert total["runs"] == 1 and total["seconds"] == 7
-            if "tokens" in usage:
-                assert total["tokens"] == usage["tokens"]
+            assert total["tokens"] == usage.get("tokens")
+            assert total["token_status"] == expected["token_status"]
+            after = lab.service.read("stats", dict(scope, start=entry["finish"], end=lab.now()))
+            assert not after["usage"] and after["lanes"][0]["working"] == 0
 
     monkeypatch.setattr(runtime.codex, "execute", execute)
     monkeypatch.setattr(runtime, "GitHub", lambda *_args: lab.forge)
@@ -673,8 +672,10 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(
             lab.engine.reconcile()
             with lab.store.transaction(read=True) as tx:
                 assert runtime.Processes(lab.store).observe(tx.run(run["id"])) == "starting"
+            check_usage("reserved")
             lab.t += 121
             lab.engine.reconcile()
+            check_usage("verifying")
         elif interrupt == "launch":
             monkeypatch.setattr(lab, "start", lambda r: (_ for _ in ()).throw(OSError("offline")))
             lab.engine.reconcile()

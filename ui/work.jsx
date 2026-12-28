@@ -46,6 +46,7 @@ import {
   allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, prerequisiteOptions,
   priorityOrder, shortcuts,
 } from './card-board.mjs'
+import { tokenReport, tokenText } from './token-usage.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
 import { Topics } from './forum'
@@ -2304,7 +2305,7 @@ export function Session({ run, card, info }) {
                 ['Revision', cfg.version],
                 ['Identity', Object.values(cfg.identity || {}).join(', ') || 'Hermes profile'],
                 ['Session', session?.thread || meta.session],
-                ['Tokens', meta.metrics?.tokens],
+                ['Tokens', tokenText(tokenReport(meta))],
                 ['Card disk now', card ? cardDisk(disk, card) : null],
               ].filter(([, v]) => v != null)}
             />

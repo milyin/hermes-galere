@@ -21,7 +21,27 @@ from galere.store import Error, encode
 from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
+from .token_stats_browser import forum_turns, standalone
 from .usability import browser
+
+
+def token_lanes(w, folder):
+    forum_turns(w)
+    w.home.now += 1800
+    standalone(w, 42)
+    w.home.now += 3600
+    w.click("Refresh")
+    w.has("≈ 1,200 tokens in view")
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("token-lanes")
+    w.page.set_viewport_size(dict(width=1280, height=1500))
+    timeline = w.root.locator(".gl-timeline")
+    box = timeline.bounding_box()
+    chart = timeline.locator(".gl-axis-row").filter(has_text="Estimated tokens").bounding_box()
+    box["height"] = chart["y"] + chart["height"] - box["y"]
+    w.page.screenshot(path=folder / "token-lanes.png", clip=box)
+    assert not w.failures
 
 
 def verification_retry(w, folder):
@@ -582,12 +602,12 @@ def gallery(w, folder):
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
     w.click("Tasks · Portside")
-    capture("stats-navigation", 640, width=668)
+    capture("stats-navigation", 728, width=668)
     w.click("Tasks · Portside")
     capture("stats")
     w.tab("Usage")
     w.root.get_by_role("figure", name="Tokens").wait_for()
-    capture("agent-usage", 842, width=1000)
+    capture("agent-usage", 882, width=1000)
     w.tab("Events")
     w.click("Filter")
     w.field("Find a timeline event").fill("zzzz-missing")
@@ -817,3 +837,5 @@ if __name__ == "__main__":
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        token_lanes(browser(stack, pw, target, Path(tmp)), args.output)

@@ -3,7 +3,7 @@ import { Runs } from './runs'
 import { ListTable, SearchFilter, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
 import { cardSummary } from './pipelines'
-import { tokenUsage } from './token-usage.mjs'
+import { incompleteTokens, laneTokens, tokenReport, tokenText, tokenUsage } from './token-usage.mjs'
 import {
   Button,
   CardRef,
@@ -76,20 +76,14 @@ const readings = [
 ]
 
 function runUsage(run, disk) {
-  const usage = run.metrics?.tokens == null ? 'Tokens unavailable' : count(run.metrics.tokens) + ' tokens'
+  const usage = tokenText(tokenReport(run), ' tokens')
   return run.card ? usage + ' · Card disk now ' + cardDisk(disk, run.card) : usage
 }
 
-function taskHint(card, events, disk) {
-  let tokens = null
-  for (const event of events) {
-    if (event.kind === 'run' && event.metrics?.tokens != null) {
-      tokens = (tokens ?? 0) + event.metrics.tokens
-    }
-  }
+function taskHint(card, report, disk) {
   const lines = [card.name + ' ' + card.title, age(card.working) + ' work', age(card.waiting) + ' wait']
   if (!card.deleted) lines.push(cardDisk(disk, card.id) + ' disk usage')
-  lines.push(tokens == null ? 'Token usage unavailable' : count(tokens) + ' token usage')
+  if (report) lines.push(tokenText(report, ' tokens'))
   return lines.join('\n')
 }
 
@@ -258,6 +252,10 @@ function slotTracks(events) {
   return tracks
 }
 
+function standaloneRun(r) {
+  return r.kind === 'run' && !r.project && r.agent_type === 'worker' && !r.card && !r.job
+}
+
 function TimelineList({ stats, projects, select }) {
   const [q, set] = useState('')
   const [limit, more] = useState(40)
@@ -265,11 +263,13 @@ function TimelineList({ stats, projects, select }) {
   const projectNames = new Map(projects.map((p) => [p.id, p.name]))
   const rows = stats.timeline
     .map((r) => {
-      const source = cardLabel(cards.get(r.card)) || r.job || label(r.worker) || 'Installation'
-      const project = projectNames.get(r.project) || 'Previous project'
+      const source = standaloneRun(r)
+        ? 'Standalone Ollama'
+        : cardLabel(cards.get(r.card)) || r.job || label(r.worker) || 'Installation'
+      const project = r.project ? projectNames.get(r.project) || 'Previous project' : 'Installation'
       const summary =
         r.kind === 'run'
-          ? [label(r.worker), r.result || r.state, age((r.finish || stats.now) - r.start), runUsage(r, stats.disk)].join(' · ')
+          ? [label(r.worker), r.result || r.state, age((r.finish ?? stats.now) - r.start), runUsage(r, stats.disk)].join(' · ')
           : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
       return { r, source, project, summary }
     })
@@ -338,6 +338,7 @@ function interval(seconds) {
 
 function TokenChart({ stats, color }) {
   const { points, series, width } = tokenUsage(stats)
+  const gap = incompleteTokens(stats.usage) ? ' · incomplete' : ''
   const max = Math.max(1, ...points.map(([, total]) => total))
   const baseline = new Float64Array(points.length)
   const areas = []
@@ -355,12 +356,12 @@ function TokenChart({ stats, color }) {
   }
   const amount = (n) => count(Math.round(n * 10) / 10)
   function describe(i) {
-    if (!points.length) return 'No token reports'
-    if (i < 0) return '≈ ' + amount(points.reduce((sum, p) => sum + p[1], 0)) + ' tokens in view'
+    if (!points.length) return 'No token totals' + gap
+    if (i < 0) return '≈ ' + amount(points.reduce((sum, p) => sum + p[1], 0)) + ' tokens in view' + gap
     const parts = [...series]
       .filter(([, values]) => values[i] > 0)
       .map(([agent, values]) => label(agent) + ' ' + amount(values[i]))
-    return [amount(points[i][1]) + ' tokens', ...parts].join(' · ')
+    return [amount(points[i][1]) + ' tokens', ...parts].join(' · ') + gap
   }
   return (
     <Chart
@@ -533,7 +534,10 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
         ? <p>No scheduled runs in this interval.</p>
         : <p>No installation Staff activity in this interval.</p>
     }
-    return [...jobs].map((name) => lane(events.filter((r) => r.job === name), name))
+    return [...jobs].map((name) => {
+      const rows = events.filter((r) => r.job === name)
+      return lane(rows, name, null, rows.some((r) => r.config?.topic) ? null : 'Schedule')
+    })
   }
   function slotRows() {
     const slots = slotTracks(events)
@@ -542,6 +546,11 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
         <div>
           <b>Worker slots</b>
           <p>Peak {slots.length} · Limit {project.slots}</p>
+          {slots.map((runs, i) => (
+            <small key={i}>
+              {slots.length > 1 && 'Track ' + (i + 1) + ' · '}{tokenText(laneTokens(runs), ' tokens')}
+            </small>
+          ))}
         </div>
         <div className="gl-slot-tracks">
           {slots.map((runs, i) => track('Worker slots · ' + (i + 1), runs, { slot: true }))}
@@ -584,6 +593,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
   const { open, state } = useApp()
   const colors = agentColors(stats.usage)
   const color = (agent) => colors.get(agent)
+  const standalone = stats.timeline.filter(standaloneRun)
   const titlesByCard = new Map(stats.lanes.map((c) => [c.id, cardLabel(c)]))
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
@@ -607,7 +617,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
       e.detail === 0
         ? events
         : events.filter((r) => {
-            const end = r.kind === 'run' ? r.finish || stats.now : r.at
+            const end = r.kind === 'run' ? r.finish ?? stats.now : r.at
             return time + radius >= r.at && time - radius <= end
           })
     const choices = near.length ? near : events
@@ -632,29 +642,30 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
               const run = r.kind === 'run'
               const source = slot && (titlesByCard.get(r.card) || r.job || 'Previous card')
               const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker
-              const measured = run && r.metrics?.tokens != null
+              const report = run && tokenReport(r)
+              const measured = report && report.tokens != null
               const text =
                 (source ? source + ' · ' : '') +
                 (run
-                  ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start) + ' · ' + runUsage(r, stats.disk)
+                  ? label(r.worker) + ' · ' + age((r.finish ?? stats.now) - r.start) + ' · ' + runUsage(r, stats.disk)
                   : title(r.kind) + ' · ' + reasonLabel(r.reason)) +
                 ' · ' +
                 format(r.at, true)
               return (
                 <span
                   key={r.id || i}
-                  className={'gl-block ' + r.kind + (r.finish ? '' : ' live') + (measured ? ' measured' : '')}
+                  className={'gl-block ' + r.kind + (r.finish != null ? '' : ' live') + (measured ? ' measured' : '')}
                   title={text}
                   style={
                     run
-                      ? { ...position(r.start, r.finish || stats.now), '--agent': color(r.worker) }
+                      ? { ...position(r.start, r.finish ?? stats.now), '--agent': color(r.worker) }
                       : { left: pct(x(r.at)) }
                   }
                 >
                   {run && (
                     <>
                       <span>
-                        {measured && count(r.metrics.tokens) + ' tokens · '}
+                        {measured && tokenText(report, ' tokens') + ' · '}
                         {label(r.worker)}
                         {source && ' · ' + source}
                         {r.card && ' · Disk now ' + cardDisk(stats.disk, r.card)}
@@ -662,7 +673,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
                       <span className="gl-short-role">
                         {measured ? (
                           <>
-                            {shortCount.format(r.metrics.tokens)}
+                            {shortCount.format(report.tokens)}{report.token_status !== 'complete' && '?'}
                             <b> {short}</b>
                           </>
                         ) : (
@@ -679,8 +690,9 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
       </div>
     )
   }
-  function lane(events, name, card) {
-    const hint = card && taskHint(card, events, stats.disk)
+  function lane(events, name, card, source = 'Schedule') {
+    const report = laneTokens(events)
+    const hint = card && taskHint(card, report, stats.disk)
     const progress = card && !card.deleted && cardSummary(card, state.catalog)
     return (
       <div className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'} key={card ? card.id : 'job-' + name}>
@@ -710,9 +722,10 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
           ) : (
             <>
               <b title={name}>{name}</b>
-              <p>Schedule</p>
+              {source && <p>{source}</p>}
             </>
           )}
+          {report && <small>{tokenText(report, ' tokens')}</small>}
         </div>
         {track(cardLabel(card) || name, events, { card })}
       </div>
@@ -742,6 +755,8 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
             card scratch directory across all Workers, even when viewing an earlier run.
           </p>
           <p>
+            Lane counts include whole overlapping runs. Press Enter on a lane to inspect each turn.
+            A question mark flags an incomplete or uncertain count in a short block.
             Token areas estimate consumption by spreading each reported total evenly over its run.
             Colors stack when agents overlap. Runs without reports are omitted. Codex percentages
             show the quota left in each account window.
@@ -803,6 +818,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
               track={track}
             />
           ))}
+          {!!standalone.length && lane(standalone, 'Standalone Ollama', null, 'Installation')}
           <TokenChart stats={stats} color={color} />
           <QuotaCharts stats={stats} />
           <HealthCharts stats={stats} projects={projects} limits={state.settings} />
@@ -850,8 +866,12 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
         >
           <p>
             {format(selected.at, true)} ·{' '}
-            {projects.find((p) => p.id === selected.project)?.name || 'Previous project'} ·{' '}
-            {cardLabel(stats.lanes.find((c) => c.id === selected.card)) || selected.job || label(selected.worker)}
+            {standaloneRun(selected) ? 'Installation · Standalone Ollama' : (
+              <>
+                {projects.find((p) => p.id === selected.project)?.name || 'Previous project'} ·{' '}
+                {cardLabel(stats.lanes.find((c) => c.id === selected.card)) || selected.job || label(selected.worker)}
+              </>
+            )}
           </p>
           {selected.kind !== 'run' && (
             <div className="gl-advice">
@@ -868,8 +888,8 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
                   items={[
                     ['Run', selected.id],
                     ['Outcome', selected.result || selected.message || selected.state],
-                    ['Duration', age((selected.finish || stats.now) - selected.start)],
-                    ['Tokens', selected.metrics?.tokens == null ? 'Unavailable' : count(selected.metrics.tokens)],
+                    ['Duration', age((selected.finish ?? stats.now) - selected.start)],
+                    ['Tokens', tokenText(tokenReport(selected))],
                     ...(selected.card ? [['Card disk now', cardDisk(disk, selected.card)]] : []),
                     ['Purpose', title(selected.purpose)],
                     ['Model', selected.config.model || 'Default'],
@@ -957,6 +977,7 @@ function UsagePie({ usage, colors, metric, name, formatValue }) {
     <figure aria-label={name}>
       <figcaption>
         {name} · {formatValue(total)}
+        {metric === 'tokens' && incompleteTokens(usage) && ' · incomplete'}
       </figcaption>
       <div
         className="gl-pie"
@@ -971,6 +992,7 @@ function UsagePie({ usage, colors, metric, name, formatValue }) {
 function Usage({ stats }) {
   const { state } = useApp()
   const colors = agentColors(stats.usage)
+  const incomplete = incompleteTokens(stats.usage)
   const skipped = stats.occurrences.filter((x) => x.outcome === 'skipped')
   const pn = (p) => projectName(state, p)
   return (
@@ -979,6 +1001,12 @@ function Usage({ stats }) {
         name="Agent usage"
         sub="Charts combine agents with the same name across projects. Working time counts only the selected interval. Tokens and costs include available reports for entire runs that overlap it. A dash means cost was unavailable."
       >
+        {incomplete && (
+          <div className="gl-token-warning gl-advice" role="status">
+            <b>Token totals and shares are incomplete.</b> Only available counts are included.
+            Check Events for missing, partial, unknown or pending reports.
+          </div>
+        )}
         {!!stats.usage.length && (
           <div className="gl-usage-pies">
             {usageMetrics.map(([metric, name, formatValue]) => (
@@ -1002,15 +1030,15 @@ function Usage({ stats }) {
             { label: 'Agent', render: (x) => <><b>{label(x.worker)}</b><p>{pn(x.project)}</p></> },
             ...usageMetrics.map(([metric, label, formatValue]) => ({
               label,
-              render: (row) => formatValue(row[metric]),
+              render: (row) => metric === 'tokens' ? tokenText(row) : formatValue(row[metric]),
             })),
           ]}
         />
         {stats.usage.length ? (
           <div className="gl-line">
             <p>
-              Rework counts requests for changes. A resend is a retry after a missing or invalid response. A
-              zero token count can mean the agent reported no usage data.
+              Rework counts requests for changes. A resend is a retry after a missing or invalid response. An
+              unmarked zero is a measured count.
             </p>
           </div>
         ) : (
