@@ -27,7 +27,7 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 
 **`card`** starts empty with no Staff jobs. `operator.create` submits one ordinary card with an opaque work link using the operator API. A new eligible card or a successful handoff wakes the scheduler. Supply periodic wakes explicitly in this fixture. A refusal must leave the card available for the next wake. No background retry is due before the wake in the memory case.
 
-**`github`** adds one simulated repository, an operator, a collaborator, one App and a GitHub Manager job due every 60 seconds. It starts with no issues or PRs. The project selects the default pipeline for label `build`. The Merger step requires operator agreement. Identifiers `I`, `P` and `h1` refer to synthetic records in this fixture. The adapter translates them to ordinary project links and revision identifiers.
+**`github`** adds one simulated repository, an operator, a collaborator, one App and a GitHub Manager job due every 60 seconds. It starts with no issues or PRs. The project selects the default pipeline for label `build`. The built-in merge check requires operator agreement. Identifiers `I`, `P` and `h1` refer to synthetic records in this fixture. The adapter translates them to ordinary project links and revision identifiers.
 
 **`forum`** extends `github` with a managed Project Manager, Technician and Repair Service. The [Forum handoff](forum-handoff.yaml) starts with a reviewed PR. The Manager asks the operator about approval, invites the Technician and receives the final answer after a restart. Each Staff request runs with its own registered identity. Only the later source approval allows the merge.
 
@@ -50,13 +50,14 @@ To test a change made during work, send `operator.workflow` with the changed `wo
 | `operator.workflow` | Merge the supplied fields into the current workflow. Use `operations` for definitions and a matching `"on"` destination at every use of a new result. |
 | `host.memory`, `health.sample`, `scheduler.wake` | Change the probe's `available_mib`, request a periodic measurement, or notify the scheduler. Only Galère can decide admission. |
 | `gateway.crash`, `gateway.start` | Drop the running gateway without graceful cleanup, or boot a fresh instance. The simulated harness keeps its own time and result storage. |
+| `merge.start`, `merge.finish` | Observe a native queue reservation, then deliver its successful completion after the simulated forge write. No Worker or model session is created. |
 | `worker.reply` | Deliver either `raw` bytes unchanged or a fixture-encoded valid result for the specified request. A reply can include replacement links and a `reason`. Exercise a missing field by leaving it out. Omitted links keep the current links. `blocked` includes a synthetic diagnostic. |
 | `worker.redeliver` | Deliver the saved completion again with the same identity, without running a Worker. |
 | `github.open`, `github.approve` | A person opens an issue or approves a specific PR revision under the supplied account. |
 | `github.label`, `operator.track` | Apply a source label and explicitly convert an existing card through the operator API. |
 | `github.comment` | Post `text` at a positive comment `number` on `issue`. Supply a live `request` for a signed Worker comment or `actor` for an operator or collaborator. In comment text, `{A}` expands to issue A and `{I#1}` to the first comment on I. Named result links accept the same identifiers without braces. |
 | `github.plan` | A scheduled Architect publishes a signed tracking comment with a priority and an ordered array of child issue references. |
-| `github.publish`, `github.report`, `github.merge` | The Worker with the referenced request acts in the simulated repository under the identity it actually received. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates. |
+| `github.publish`, `github.report`, `github.merge` | The Worker or queue run acts in the simulated repository under the identity it received. Only an active queue run can merge. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates. |
 | `operator.reply` | In the Forum fixture, post a `body` on a `topic` as the operator. Address a profile with an @mention. |
 | `staff.post` | In the Forum fixture, use a pending Staff `request` and a `body`. Supply a `title` and optional `card` to open a topic during a Manager scan. In a turn requested by a mention, the actor reads and replies to the assigned topic. Use `close: true` for a final note. The next scheduler wake can deliver new mentions. |
 | `staff.reply` | Supply scripted model responses to the active Manager turn. Require the registered tools to execute and check their returns. |

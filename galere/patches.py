@@ -9,7 +9,6 @@ never a stash, Git hook or a branch that Hermes would have to merge.
 
 from __future__ import annotations
 
-import json
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -122,10 +121,7 @@ def recover(store):
         if ref not in (before, after) or index not in (old, new):
             raise Error("The checkout changed during repair recovery. All edits were preserved.")
         if index == new:
-            if pending["legacy"]:
-                _git(root, "read-tree", old)
-            else:
-                _git(root, "read-tree", "-m", "-u", new, old)
+            _git(root, "read-tree", "-m", "-u", new, old)
         if ref == after:
             _git(root, "update-ref", "refs/replace/" + base, before or ZERO, after)
     else:
@@ -136,19 +132,15 @@ def recover(store):
 
 
 @contextmanager
-def _activate(store, key, active, before, actor, *, legacy=False):
+def _activate(store, key, active, before, actor):
     root, base, after = host.PACKAGE, active["base"], active["revision"]
     with store.transaction(actor) as tx:
         if tx.option("patch-switch"):
             raise Error("An earlier repair is still being recovered.")
-        tx.set_option("patch-switch", dict(key=key, base=base, before=before, after=after, legacy=legacy))
+        tx.set_option("patch-switch", dict(key=key, base=base, before=before, after=after))
     try:
-        # A two-tree checkout refuses to overwrite edits. A legacy repair
-        # already has the desired files and needs only the matching index.
-        if legacy:
-            _git(root, "read-tree", after)
-        else:
-            _git(root, "read-tree", "-m", "-u", _tree(before or base), _tree(after))
+        # A two-tree checkout refuses to overwrite edits.
+        _git(root, "read-tree", "-m", "-u", _tree(before or base), _tree(after))
         _git(root, "update-ref", "refs/replace/" + base, after, before or ZERO)
         if not activation._verify_files(active["build"], root) or _git(root, "status", "--porcelain"):
             raise Error("The installed repair failed verification. Restored the previous build.")
@@ -188,75 +180,3 @@ def retire(active):
     base, revision = active["base"], active["revision"]
     if head() != base and replacement(base) == revision:
         _git(host.PACKAGE, "update-ref", "-d", "refs/replace/" + base, revision)
-
-
-def adopt_legacy(store):
-    """Recognize the exact old in-place patch, including newly created files.
-
-    Leave every working file alone. Only the index and a local ref change,
-    and only after comparing the *whole* checkout with the recorded result.
-    The caller holds repairs.lock and the native installer lock.
-    """
-    from . import repairs
-
-    root = host.PACKAGE
-    base = _checkout()
-    if replacement(base) or _git(root, "diff", "--cached", "--name-only"):
-        return False
-    with store.transaction(read=True) as tx:
-        rows = tx.all(
-            """SELECT * FROM repairs r WHERE status IN ('proposed','retained') AND version=?
-            AND json_extract(details,'$.repository') IS NULL
-            AND json_extract(details,'$.applied_build') IS NOT NULL
-            ORDER BY coalesce((SELECT max(e.at) FROM events e WHERE e.kind='repair.installed'
-                                AND json_extract(e.details,'$.repair')=r.id),created),r.rowid""",
-            VERSION,
-        )
-    if not rows:
-        return False
-    # A previous installation could have applied several patches in sequence.
-    # Reconstruct the recorded build chain on a temporary index only.
-    try:
-        manifest = _git(root, "--no-replace-objects", "show", base + ":dashboard/manifest.json")
-        build = json.loads(manifest)["build"]
-    except (ValueError, KeyError, TypeError):
-        return False
-    revision = base
-    chain = []
-    for row in rows:
-        if row["details"].get("build") != build:
-            continue
-        try:
-            _, patch = repairs.saved_patch(store, row)
-            updated, commit = _stage(base, revision, patch, row["id"])
-        except (Error, OSError, KeyError):
-            continue
-        if updated != row["details"]["applied_build"]:
-            continue
-        build, revision = updated, commit
-        chain.append(row)
-    if not chain or build != activation.LOADED_BUILD:
-        return False
-    with tempfile.TemporaryDirectory() as temp:
-        index = Path(temp) / "index"
-        _git(root, "read-tree", revision, index=index)
-        if _git(root, "diff", "--name-only", index=index) or _git(
-            root, "ls-files", "--others", "--exclude-standard", index=index
-        ):
-            return False
-    _require_current(root)
-    if head() != base or _git(root, "diff", "--cached", "--name-only"):
-        return False
-    active = dict(base=base, revision=revision, build=build, repairs=[r["id"] for r in chain])
-    with _activate(store, chain[-1]["id"], active, "", "RepairService", legacy=True) as tx:
-        for row in chain:
-            repairs.transition(
-                tx,
-                row,
-                "applied",
-                "Migrated the exact previously installed patch.",
-                base_revision=base,
-                local_revision=revision,
-                build=row["details"]["applied_build"],
-            )
-    return True

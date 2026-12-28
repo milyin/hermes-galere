@@ -126,7 +126,9 @@ def layout(w):
     setup(w, 840, 470)
     example(
         w.home,
-        extra_repositories=[dict(name="b" * 34 + "/" + "k" * 93, branch="release/" + "l" * 140)],
+        extra_resources=[
+            dict(type="github_repository", name="b" * 34 + "/" + "k" * 93, branch="release/" + "l" * 140)
+        ],
         label="xyz" * 15,
     )
     project = w.home.overview()["project"]

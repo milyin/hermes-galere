@@ -15,13 +15,13 @@ from pydantic import (
     StringConstraints,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
 from . import documents
 from . import pipelines as flow
 from . import steps as library
-from .resources import project_fields
 from .store import Error
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
@@ -143,8 +143,29 @@ class Repository(Document):
         return value
 
 
+# Only saved project settings authorize local commands. Attributes select a
+# configured generator by name and are never interpreted as shell commands.
+Command = Annotated[
+    list[Annotated[str, StringConstraints(min_length=1, max_length=4096, pattern=r"^[^\x00]+$")]],
+    Field(min_length=1, max_length=64),
+]
+
+
+class MergePolicy(Document):
+    generators: dict[Name, Command] = Field(default_factory=dict, max_length=32)
+    checks: list[Command] = Field(default_factory=list, max_length=32)
+
+
 class GitHubRepository(Repository):
     type: Literal["github_repository"]
+    merge: MergePolicy | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        value = handler(self)
+        if self.merge is None:
+            value.pop("merge", None)
+        return value
 
 
 class BackupSource(Repository):
@@ -181,7 +202,7 @@ class Worker(Agent):
     harness: Literal["codex", "copilot", "ollama"] = "codex"
     ollama_shell: bool = False
     effort: Effort | Literal["max"] = "high"
-    role: Literal["Developer", "Reviewer", "Merger", "Architect", "Custom"] = "Custom"
+    role: Literal["Developer", "Reviewer", "Architect", "Custom"] = "Custom"
     app: Name | None = None
 
     # Keep snapshot order stable because it contributes to the workflow revision.
@@ -323,14 +344,15 @@ class Project(Document):
     def seed_workflow(cls, value):
         if not isinstance(value, dict):
             return value
-        value = project_fields(value)
         if not {"pipelines", "steps"}.intersection(value):
             return {**documents.seed(), **value}
         return value
 
     @model_validator(mode="after")
     def cross_check(self):
-        if set(self.staff) != {"GitHubManager", "ProjectManager"} or set(self.workers) & STAFF:
+        if set(self.staff) != {"GitHubManager", "ProjectManager"} or set(self.workers) & (
+            STAFF | {"MergeQueue"}
+        ):
             raise ValueError("Reserve Staff names and configure both project profiles")
         if len({r.name.lower() for r in self.resources}) != len(self.resources):
             raise ValueError("Repository names must be distinct")
@@ -339,7 +361,7 @@ class Project(Document):
         for r in self.resources + ([self.backup] if self.backup else []):
             if r.app not in self.apps or set(r.identities.values()) - self.apps.keys():
                 raise ValueError(f"{r.name} references an unknown App")
-            if r.identities.keys() - self.workers.keys() - self.staff.keys():
+            if r.identities.keys() - self.workers.keys() - self.staff.keys() - {"MergeQueue"}:
                 raise ValueError(f"{r.name} references an unknown identity")
         for worker in self.workers.values():
             if worker.app and worker.app not in self.apps:
@@ -356,20 +378,13 @@ class Project(Document):
             library.check_choice(preset, "Preset " + name)
         for name, step in self.steps.items():
             library.check_definition(name, step, self.workers)
-        flow.validate(self.pipelines, self.steps, self.workers)
+        flow.validate(self.pipelines, self.steps)
         for job in self.schedules.values():
             if job.agent != "GitHubManager" and job.agent not in self.workers:
                 raise ValueError("Schedules can run project Workers and the GitHub Manager")
             if job.assignment == "plan" and job.agent not in self.workers:
                 raise ValueError("Choose a Worker to assess project plans.")
-            if job.agent in self.workers and self.workers[job.agent].role == "Merger":
-                raise ValueError("A Merger needs an approved card")
         return self
-
-
-def can_assign(worker, step):
-    """Keep the integration capability exclusive to approved delivery."""
-    return bool(worker) and ((worker.get("role") == "Merger") == library.has(step, "integration"))
 
 
 class Settings(Document):
@@ -399,11 +414,10 @@ class Settings(Document):
 
 
 def settings(tx):
-    # Apply new defaults to previously saved installations, including the operator's edit base.
     return Settings.parse(tx.option("settings", {}))
 
 
 def selected_app(cfg, repo, agent):
-    worker_app = cfg["workers"].get(agent, {}).get("app")
+    worker_app = cfg.get("workers", {}).get(agent, {}).get("app")
     alias = repo["identities"].get(agent) or worker_app or repo["app"]
     return cfg["apps"][alias]

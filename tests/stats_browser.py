@@ -25,6 +25,69 @@ def check_limit(chart, y, value):
     assert abs(box["y"] + box["height"] / 2 - start["y"]) <= 1
 
 
+def toggle(w, name, *, expand=False):
+    button = w.root.locator(".gl-timeline").get_by_role("button", name=name, exact=True)
+    expect(button).to_have_attribute("aria-expanded", "false" if expand else "true")
+    button.press("Enter" if expand else "Space")
+    expect(button).to_be_focused()
+    expect(button).to_be_in_viewport()
+    expect(button).to_have_attribute("aria-expanded", "true" if expand else "false")
+
+
+def compare_projects(w, plan, other_title):
+    timeline = w.root.locator(".gl-timeline")
+    expect(w.root.get_by_role("checkbox")).to_have_count(0)
+    task = w.button("Collect notes")
+    job = timeline.get_by_role("button", name=re.compile("^Inspect lane plan ·"))
+    slots = timeline.locator(".gl-slot-tracks")
+    architect = slots.get_by_role("button", name=re.compile("^Inspect lane Worker slots · 2"))
+    total = timeline.get_by_text(re.compile("tokens in view$"))
+    initial = total.inner_text()
+    for width in (1280, 320):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        toggle(w, "Runs · Portside")
+        expect(job).to_have_count(0)
+        expect(task).to_be_visible()
+        expect(architect).to_be_visible()
+        toggle(w, "Portside")
+        expect(task).to_have_count(0)
+        expect(w.button("Tasks · Portside")).to_have_count(0)
+        expect(slots).to_have_count(1)
+        w.has("Peak 0 · Limit 1")
+        expect(w.button("Runs · Idle")).to_have_attribute("aria-expanded", "true")
+        w.button(other_title).press("Enter")
+        expect(w.dialog("Card IDLE-local-1")).to_contain_text(other_title)
+        w.close()
+        toggle(w, "Installation Staff")
+        toggle(w, "Installation Staff", expand=True)
+        expect(w.root.get_by_role("slider", name="CPU readings")).to_be_visible()
+        expect(w.root.get_by_role("slider", name="Codex primary · 5h readings")).to_be_visible()
+        expect(total).to_have_text(initial)
+        expect(w.field("Project")).to_have_value("")
+        expect(w.field("Interval")).to_have_value("3600")
+        w.audit(f"folded-project-{width}")
+        toggle(w, "Portside", expand=True)
+        expect(w.button("Runs · Portside")).to_have_attribute("aria-expanded", "false")
+        expect(task).to_be_visible()
+        toggle(w, "Runs · Portside", expand=True)
+        toggle(w, "Tasks · Portside")
+        expect(task).to_have_count(0)
+        expect(w.button(other_title)).to_be_visible()
+        expect(job).to_be_visible()
+        expect(architect).to_be_visible()
+        toggle(w, "Tasks · Portside", expand=True)
+        toggle(w, "Stats · Portside")
+        expect(slots).to_have_count(1)
+        expect(architect).to_have_count(0)
+        expect(task).to_be_visible()
+        expect(job).to_be_visible()
+        expect(total).to_have_text(initial)
+        toggle(w, "Stats · Portside", expand=True)
+        architect.press("Enter")
+        expect(w.dialog("Architect")).to_contain_text(plan)
+        w.close()
+
+
 def scenarios(w):
     home = w.home
     home.service.github = Forge(lambda *args, **kw: None)
@@ -135,6 +198,20 @@ def scenarios(w):
     temperature = w.root.get_by_role("slider", name="CPU temperature readings")
     expect(temperature).to_have_count(0)
     w.audit("timeline")
+    w.tab("Usage")
+    runs = w.root.get_by_role("figure", name="Runs")
+    expect(runs.locator("figcaption")).to_have_text("Runs · 4")
+    expect(runs.locator("li b")).to_have_text(["25%"] * 4)
+    expect(runs.locator(".gl-pie")).to_have_css("background-image", re.compile("conic-gradient.*25%.*75%"))
+    # Only the finished Developer run has a token report. No costs were reported.
+    tokens = w.root.get_by_role("figure", name="Tokens")
+    expect(tokens.locator("li > :not(i)")).to_have_text(["Developer", "312", "100%"])
+    expect(w.root.get_by_role("figure")).to_have_count(3)
+    w.audit("usage")
+    w.click("Earlier")
+    w.contains("No agent runs here")
+    expect(w.root.get_by_role("figure")).to_have_count(0)
+    w.click("Now")
     w.tab("Events")
     inspect = w.root.locator('button[aria-label^="Inspect "]')
     count = inspect.count()
@@ -162,10 +239,10 @@ def scenarios(w):
     expect(w.dialog("Developer")).to_contain_text("312")
     w.close()
     w.tab("Timeline")
-    w.field("Tasks").uncheck()
+    toggle(w, "Tasks · Portside")
     expect(task).to_have_count(0)
     w.has("plan")
-    w.field("Scheduled runs").uncheck()
+    toggle(w, "Runs · Portside")
     expect(w.root.locator(".gl-lane-name")).to_have_count(0)
     expect(slots.locator(".run")).to_have_count(3)
     tracks.last.get_by_role("button").press("Enter")
@@ -261,20 +338,20 @@ def scenarios(w):
     expect(slots.locator(".run").first).to_have_css("left", "0px")
     w.click("Earlier")
     expect(slots.locator(".run")).to_have_count(3)
-    expect(w.field("Scheduled runs")).not_to_be_checked()
+    expect(w.button("Runs · Portside")).to_have_attribute("aria-expanded", "false")
     w.click("Now")
     expect(slots.locator(".run")).to_have_count(2)
-    w.field("Stats").uncheck()
-    w.contains("Choose another row type")
-    w.field("Tasks").check()
+    toggle(w, "Stats · Portside")
+    expect(w.root.locator(".gl-lane-name, .gl-slot-tracks")).to_have_count(0)
+    toggle(w, "Tasks · Portside", expand=True)
     task.wait_for()
     expect(task).to_have_attribute("title", re.compile("Token usage unavailable"))
     expect(slots).to_have_count(0)
-    expect(w.root.get_by_role("slider")).to_have_count(0)
-    w.field("Scheduled runs").check()
+    expect(primary).to_be_visible()
+    toggle(w, "Runs · Portside", expand=True)
     w.has("plan")
     expect(slots).to_have_count(0)
-    w.field("Stats").check()
+    toggle(w, "Stats · Portside", expand=True)
     w.has("Machine health · shared")
     home.finish()  # GitHub Manager
     # The disk usage checks are complete. Review requires a clean card workspace.
@@ -295,19 +372,18 @@ def scenarios(w):
     expect(lane.locator("p")).to_have_text(
         "accept from review → Delivery decision · No active run · develop / decision"
     )
-    w.field("Interval").select_option("900")
     w.field("Project").select_option("")
     w.has("Peak 0 · Limit 1")
+    compare_projects(w, plan, title)
+    w.field("Interval").select_option("900")
     w.has("Installation Staff")
-    w.field("Scheduled runs").uncheck()
-    expect(w.root.get_by_text("Installation Staff", exact=True)).to_have_count(0)
     expect(slots).to_have_count(2)
     expect(slots.locator(".run")).to_have_count(2)
     w.page.set_viewport_size(dict(width=320, height=700))
     expect(task).to_have_css("white-space", "nowrap")
     expect(lane.locator("p")).to_have_css("white-space", "nowrap")
     assert lane.evaluate("e => e.parentElement.offsetHeight") <= 56
-    archived = w.root.locator(".gl-lane-name b")
+    archived = w.root.locator(".gl-task-row .gl-lane-name b")
     expect(archived).to_have_text("Deleted card")
     expect(w.button("Copy card name PORT-local-2")).to_be_visible()
     expect(archived).to_have_attribute(
@@ -329,9 +405,13 @@ def scenarios(w):
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     assert w.page.evaluate("getSelection().toString()") == name
-    expect(w.root.get_by_role("searchbox")).to_have_count(0)
+    toolbar = w.root.get_by_role("searchbox", name="Search all cards")
+    expect(toolbar).to_be_visible()
     expect(w.field("Card status")).to_have_count(0)
-    actions = [w.button(name).bounding_box() for name in ("Filter", "Columns", "New card")]
+    actions = [
+        toolbar.bounding_box(),
+        *(w.button(n).bounding_box() for n in ("Filter", "Columns", "New card")),
+    ]
     assert len({round(box["y"] + box["height"] / 2) for box in actions}) == 1
     w.click("Columns")
     headers = w.root.locator(".gl-card-table th")
@@ -416,22 +496,26 @@ def scenarios(w):
     home.finish()
     home.engine.dispatch()
     home.finish("accept")
-    for key in (stacked, card):
-        home.service.operator("card.accept", dict(project=project, card=key, delivery=True))
+    with home.store.transaction("GitHubManager") as tx:
+        for i, key in enumerate((stacked, card), 1):
+            evidence = {
+                "pulls": {f"https://github.com/demo/project/pull/{i}": {"target": "main", "head": "1" * 40}}
+            }
+            cards.command(tx, project, key, "accept", dict(evidence=evidence, delivery=True))
     home.engine.dispatch()
-    assert [r["worker"] for r in home.pending] == ["Merger"]
+    assert [r["worker"] for r in home.pending] == ["Merge queue"]
     home.scheduler(None, True, 1)
     w.click("Refresh")
     dependent = w.root.get_by_role("row").filter(has_text="Publish notes")
     base = w.root.get_by_role("row").filter(has=w.page.get_by_role("button", name="Open card Collect notes"))
     for entry in (base, dependent):
         current, previous = entry.locator(".gl-current-step").all()
-        expect(current).to_contain_text("Merger")
+        expect(current).to_contain_text("Merge approved deliveries")
         expect(current.get_by_role("button", name="develop / merge")).to_be_visible()
         expect(previous).to_contain_text("Delivery decision")
         expect(previous.get_by_role("button", name="develop / decision")).to_be_visible()
         expect(previous.locator(".gl-tag")).to_have_text("approve")
-    expect(base).to_contain_text("Merger · Running")
+    expect(base).to_contain_text("Merge queue · Running")
     expect(dependent).to_contain_text("No active run")
     expect(dependent).to_contain_text("Collect notes")
     w.audit("merge-cards")
@@ -456,7 +540,7 @@ def scenarios(w):
     for field, value in (
         ("Pipeline", "develop"),
         ("Step", "merge"),
-        ("Assigned Worker", "Merger"),
+        ("Automatic check", "merge"),
         ("Last outcome", "approve"),
     ):
         w.field(field).select_option(value)
@@ -476,7 +560,7 @@ def scenarios(w):
     expect(base).to_have_count(0)
     expect(dependent).to_be_visible()
     dependent.get_by_role("button", name=re.compile("^Collect notes")).click()
-    expect(w.root.get_by_role("dialog")).to_contain_text("Merger · Running")
+    expect(w.root.get_by_role("dialog")).to_contain_text("Merge queue · Running")
     w.close()
 
     w.page.set_viewport_size(dict(width=1280, height=860))
@@ -485,6 +569,30 @@ def scenarios(w):
     w.tab("Cards")
     card_tree(w, idle, long_card, title)
     queued_transfer(w)
+    combined_usage(w, project)
+
+
+def combined_usage(w, project):
+    # The same agent ran in Portside and Preview routes. Only one project reported cost.
+    with w.home.store.transaction() as tx:
+        tx.execute(
+            "UPDATE runs SET metrics=json_set(metrics, '$.cost', 0.125) WHERE project=? AND worker='Developer'",
+            project,
+        )
+    w.nav("Stats")
+    w.tab("Usage")
+    runs = w.root.get_by_role("figure", name="Runs")
+    developer = runs.locator("li").filter(has_text="Developer")
+    expect(developer.locator("small, b")).to_have_text(["3", "37.5%"])
+    table = w.root.get_by_role("table", name="Agent usage by project")
+    expect(table.get_by_role("row").filter(has_text="Developer")).to_have_count(2)
+    cost = w.root.get_by_role("figure", name="Cost")
+    expect(cost.locator("li > :not(i)")).to_have_text(["Developer", "0.250", "100%"])
+    w.page.set_viewport_size(dict(width=320, height=700))
+    w.audit("usage-phone")
+    w.field("Project").select_option(project)
+    expect(developer.locator("small, b")).to_have_text(["2", "28.6%"])
+    expect(table.get_by_role("row").filter(has_text="Developer")).to_have_count(1)
 
 
 def queued_transfer(w):
@@ -676,6 +784,12 @@ def card_tree(w, project, manual, manual_title):
     w.click("Filter")
     w.field("Search cards").fill("Check the draft")
     w.click("Done")
+    toolbar = w.field("Search all cards")
+    for term in ("IDLE-58", "58"):
+        toolbar.fill(term)
+        expect(rows.filter(has_text="IDLE-58")).to_contain_text("#58 Check spelling")
+    toolbar.fill("")
+    expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
     expect(references.first).to_have_text(f"Filtered open {', '.join(labels)}, closed IDLE-58")
     references.first.get_by_role("button", name="Open IDLE-58 · Check spelling").press("Enter")
     expect(w.dialog("Card IDLE-58")).to_contain_text("Check spelling")

@@ -45,6 +45,8 @@ Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](
 
 **Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete both **Required** rows, configure at least one Worker harness and set up at least one GitHub App. When one harness is ready, the others are optional. A [one-off local task](#how-ollama-runs) only needs Galère, curl and an installed local model. After a change outside Galère, choose **Check again**.
 
+If a check is still running, keep the Prerequisites table open and press [**Refresh** in the header](images/refresh-installed.png) once. This starts a new check. Only the latest result determines whether you can connect a project. Automatic updates skip these checks.
+
 | Item | What Galère checks | What to do if it needs attention |
 |---|---|---|
 | Git | Creates a temporary repository in Galère’s data directory, saves an empty commit and removes the test directory. | [Install Git](https://git-scm.com/downloads) and check disk space and write access. Galère supplies its own commit identity. |
@@ -91,7 +93,7 @@ Keep the default `plugins.isolation` value of `in_process` for this plugin. The 
 
 Codex runs commands without asking you to approve each one. It can reach the same network destinations and change the same files as the operating system account running Hermes, including files outside the checkout. Use trusted repositories and review the issues eligible for automation. Your [approval on GitHub](CARDS.md#approval-and-delivery) is still required for delivery.
 
-If you changed your Codex settings solely for an older Galère installation, you can restore your previous preferences after updating. Operating system permissions and managed Codex policies still apply. If Codex cannot grant the requested access, Galère reports the problem.
+Operating system permissions and managed Codex policies still apply. If Codex cannot grant the requested access, Galère reports the problem.
 
 **Check again** verifies the session without running your code. It cannot test your subscription, every model or the project’s build commands. Try a [small first issue](FIRST-ISSUE.md) before assigning more work.
 
@@ -323,7 +325,7 @@ Start with a small, testable issue that you write as the configured operator. Fo
 1. Wait for the next Manager pass or select **Workflow → Schedules → intake → Run now**. **Stats → Runs and skips** records intake. **Cards** shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.
 2. The Developer works from the issue, publishes a branch and signed PR and checks the published revision. The Reviewer checks it in a separate checkout. Open the card to follow each invocation and its transcript. Requested changes return to development.
 3. When **Overview** asks for approval, review the PR, its base branch, automated checks and the independent review. Approve the current PR head from the operator account to tie your approval to that commit. For several PRs, approve each current head. You can also explicitly accept the complete set in an [issue comment](CARDS.md#approval-and-delivery). Give change requests on GitHub if more work is needed.
-4. On the next Manager pass the operator's agreement is checked. The Merger waits for unresolved prerequisites. It checks the integration locally before pushing. The Manager verifies delivery and closes the issue on a later pass.
+4. The Manager verifies your agreement. Follow the [merge queue](CARDS.md#merge-queues) as it waits for prerequisites to close, checks the approved revisions and integrates the PR. A later Manager pass verifies the result and closes the issue.
 5. Check the merged revision in GitHub and the closed card under **Cards**. **Stats** shows the Developer, Reviewer, scheduling and merge records, including time spent waiting for approval.
 
 **Did you receive a report without a PR?** Wait for the Architect’s proposed next steps. [Discuss the plan on the original issue](CARDS.md#decide-what-to-do-with-a-report). Your final approval authorizes the Architect to update the affected umbrellas and close that investigation.
@@ -419,6 +421,8 @@ If removal reports a saved result, leave the scheduler enabled so it can collect
 
 ### Verify an update
 
+Check the [database and configuration requirements](CONFIGURATION.md#upgrading) before installing an update. This build requires database format 7. It refuses incompatible data without modifying it.
+
 In the default Hermes profile, open **Settings → Updates → Check for updates**. Choose **Update Galère** and confirm, or run the same installer on the gateway machine.
 
 ```sh
@@ -467,7 +471,7 @@ To confirm a particular Git revision, supply `--expect` followed by the first 7 
 
 If the source was pinned with `--ref`, Hermes can retain that commit even after `--force`. To move a deliberate GitHub pin, review the new commit first, then include `--ref` and its full 40-character SHA on the install command. Check the result with `hermes galere-check --expect` followed by that SHA. Leave `--ref` off ordinary first installs to follow upstream updates.
 
-If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
+If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. Use the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
 
 ### Which workflow will my existing cards use?
 
@@ -507,7 +511,7 @@ The Technician reports unresolved faults in [Forum](FORUM.md) to `@RepairService
 
 Retests run one at a time under the normal machine limits and can use model tokens. A paused scheduler keeps the queue until it resumes. After three inconclusive attempts Galère postpones the fix. A failed review leaves the release running. Follow **Stats → Runs and skips → Filter → Trigger → Repair reassessment** and **Settings → Repairs** for the evidence and decision history.
 
-**How a local repair works.** Galère verifies the patch against a separate Git index, checks the Python files and browser build and associates the resulting tree with just the current Git commit using a local Git replacement. Hermes keeps the original branch, remote and revision. The next upstream commit checks out cleanly, even for overlapping edits. An exact older in-place repair can be recognized from its recorded patch. Galère preserves unrelated edits. See [the installation details](HERMES.md#local-repairs-and-hermes-updates) for Git inspection commands.
+**How a local repair works.** Galère verifies the patch against a separate Git index, checks the Python files and browser build and associates the resulting tree with just the current Git commit using a local Git replacement. Hermes keeps the original branch, remote and revision. The next upstream commit checks out cleanly, even for overlapping edits. Unrecorded edits stop the update and remain available for inspection. See [the installation details](HERMES.md#local-repairs-and-hermes-updates) for Git inspection commands.
 
 **Manual drafts.** A proposal kept as a draft has no effect on the installation. To adopt a draft yourself, inspect its recorded diff, reproduce the test and check the rollback instructions. Let current work finish, stop scheduling in **Settings → System**, then choose **Apply local patch** and confirm. Verify the build before restarting scheduling. Automatic repairs do not require these steps.
 

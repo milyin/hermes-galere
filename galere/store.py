@@ -14,17 +14,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from .resources import project_fields
-
 _LOCK_TIMEOUT = 15
 
 # Link events to a short-lived diagnostic record without storing log content
 # in permanent history. Nested operations restore the enclosing log on exit.
 event_log = ContextVar("galere_event_log", default=None)
 
-# Also the exact response of older HTTP mounts when the current gateway
-# has upgraded this profile. Keep it recognizable by the activation probe.
-NEWER_DATABASE = "This data needs a newer Galère. Restore the matching plugin version."
+SCHEMA_VERSION = 7
 
 
 class Error(ValueError):
@@ -53,17 +49,10 @@ _STRUCTURED = {
 
 
 def _row(cursor, values):
-    row = {
+    return {
         col[0]: (json.loads(value) if col[0] in _STRUCTURED and value is not None else value)
         for col, value in zip(cursor.description, values)
     }
-    # Read older projects and already-reserved turns without rewriting stored history.
-    if isinstance(row.get("config"), dict) and "repositories" in row["config"]:
-        row["config"] = project_fields(row["config"])
-    context = row.get("context")
-    if isinstance(context, dict) and isinstance(context.get("project"), dict):
-        context["project"] = project_fields(context["project"])
-    return row
 
 
 SCHEMA = """
@@ -81,12 +70,14 @@ CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects,
     name TEXT COLLATE NOCASE NOT NULL, title TEXT NOT NULL, source TEXT, links TEXT NOT NULL,
     priority INTEGER NOT NULL, pipeline TEXT NOT NULL, snapshot TEXT, selection TEXT,
-    step INTEGER DEFAULT 0, generation INTEGER NOT NULL DEFAULT 1,
+    generation INTEGER NOT NULL DEFAULT 1,
     phase TEXT NOT NULL, hold TEXT NOT NULL DEFAULT '', reason TEXT DEFAULT '',
     acceptance TEXT, failures INTEGER NOT NULL DEFAULT 0, purpose TEXT NOT NULL DEFAULT 'task',
     created REAL NOT NULL, changed REAL NOT NULL, deleted REAL,
     UNIQUE(project, source)
 );
+CREATE UNIQUE INDEX card_name ON cards(name);
+CREATE INDEX card_workflow ON cards(project,json_extract(snapshot, '$.revision'));
 CREATE INDEX IF NOT EXISTS card_list ON cards(project,deleted,phase);
 CREATE TABLE IF NOT EXISTS dependencies (
     card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE,
@@ -172,7 +163,7 @@ class Tx:
         # A card owns its cursor. All cards on the same prepared definition
         # share immutable instructions, including across pipeline handoffs.
         snap = row and row.get("snapshot")
-        if snap and "prepared" in snap and "pipelines" not in snap:
+        if snap:
             key = (snap["prepared"], snap["revision"])
             if key not in self.workflows:
                 saved = self.execute(
@@ -191,7 +182,7 @@ class Tx:
 
     def cursor(self, snapshot):
         """Store only the mutable position and version reference on each card."""
-        if not snapshot or "prepared" not in snapshot:
+        if not snapshot:
             return snapshot
         key = (snapshot["prepared"], snapshot["revision"])
         cursor = self.position(snapshot)
@@ -204,11 +195,7 @@ class Tx:
 
     def release(self, previous, current):
         """Forget a definition when deletion, restart or repair drops the last reference."""
-        if (
-            not previous
-            or "prepared" not in previous
-            or previous["revision"] == (current or {}).get("revision")
-        ):
+        if not previous or previous["revision"] == (current or {}).get("revision"):
             return
         key = (previous["prepared"], previous["revision"])
         removed = self.execute(
@@ -317,35 +304,22 @@ class Store:
         self.ident = new_id or (lambda: secrets.token_hex(10))
         conn = self.connect()
         try:
-            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 6:
-                # First launch can race another profile or the cron dispatcher.
-                # Re-read under the same lock as schema creation.
+            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != SCHEMA_VERSION:
+                # A profile and the cron dispatcher can race on first launch.
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
                     version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
-                    if version > 6:
-                        raise Error(NEWER_DATABASE)
-                    if version not in (0, 5, 6):
-                        raise Error("Unsupported Galère database format. Open it with its original version.")
-                    if version == 0:
-                        from . import forum
+                    if version == SCHEMA_VERSION:
+                        return
+                    if version or conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+                        raise Error("Unsupported Galère database format. Open it with its matching version.")
+                    from . import forum
 
-                        for schema in (SCHEMA, WORKFLOWS, forum.SCHEMA):
-                            for statement in schema.split(";"):
-                                if statement.strip():
-                                    conn.execute(statement)
-                        conn.execute(
-                            "CREATE INDEX card_workflow ON cards(project,json_extract(snapshot, '$.revision'))"
-                        )
-                    if version == 5:
-                        conn.execute("ALTER TABLE cards ADD COLUMN name TEXT COLLATE NOCASE")
-                    if version < 6:
-                        conn.execute("CREATE UNIQUE INDEX card_name ON cards(name)")
-                        if version == 5:
-                            from . import card_names
-
-                            card_names.backfill(conn)
-                        conn.execute("PRAGMA user_version=6")
+                    for schema in (SCHEMA, WORKFLOWS, forum.SCHEMA):
+                        for statement in schema.split(";"):
+                            if statement.strip():
+                                conn.execute(statement)
+                    conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 self.path.chmod(0o600)
         finally:
             conn.close()

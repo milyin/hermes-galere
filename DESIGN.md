@@ -1,12 +1,12 @@
-# Galère first-release design
+# Galère design
 
 The operator sets project goals and decides when to accept the work. Workers use the project's own tools to deliver it. Galère maintains cards and runs the agreed process.
 
-This is the design record for the first release. See [Setup](docs/SETUP.md) to use it, [Contracts](docs/CONTRACTS.md) for the implemented interfaces and [Verification](docs/VERIFICATION.md) for tested environments and remaining limitations. The [implementation brief](docs/IMPLEMENTATION.md) records the acceptance checks. The [testing harness](docs/TESTING.md) explains how to replay scenarios and turn real incidents into regression tests.
+See [Setup](docs/SETUP.md) to use it, [Contracts](docs/CONTRACTS.md) for the implemented interfaces and [Verification](docs/VERIFICATION.md) for tested environments and remaining limitations. The [testing harness](docs/TESTING.md) explains how to replay scenarios and turn real incidents into regression tests.
 
 ## What survives a restart
 
-Galère targets **Linux and macOS**. Each Worker uses Codex CLI or GitHub Copilot CLI. A single project can use both. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
+Galère targets **Linux and macOS**. Each Worker uses Codex CLI, GitHub Copilot CLI or a local Ollama model. A project can mix harnesses. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
 
 **A gateway restart must preserve an active Worker.** The current invocation can finish while the gateway is down. When the gateway returns, Galère reconciles outstanding runs before assigning new work. This applies to Workers running on cards and Workers running on a schedule.
 
@@ -28,12 +28,12 @@ The operator manages Galère through the Hermes WebApp. Staff are Hermes profile
 |---|---|
 | GitHub Manager | Reconcile a project's repositories, turn eligible issues into cards, maintain dependencies, recognize operator decisions and record closure. The Manager preserves the scope set in the linked sources. |
 | Project Manager | Help the operator configure the team, prompts, pipelines, schedules and labels in Forum or a Hermes profile conversation. May use project knowledge and execution history. Has no scheduled job in the first release. |
-| Technician | Record prerequisites reported by blocked Workers, recover stalled runs, terminate them if necessary and repair invalid card pipelines. Escalate only to the Repair Service. |
-| Repair Service | Use the strongest configured model to diagnose installation problems, prepare and test a local fix, retain the knowledge to reuse it and ask the operator for intervention when required. |
+| Technician | Investigate blocked merges, record prerequisites reported by blocked Workers, recover stalled runs, terminate them if necessary and repair invalid card pipelines. Escalate only to the Repair Service. |
+| Repair Service | Diagnose faults and test fixes. Save project and workflow repairs with the operator’s editing permissions. Keep evidence in Forum and project Git. Record code repairs in the repair notebook. |
 
 Workers run through scripted calls to a harness. They receive instructions and named links, work directly with the project resources and return a result with links. They use familiar tools such as Git and `gh`. Galère starts and resumes Worker sessions with the full file and network access of the Hermes operating system account. Commands run without sandboxing or interactive approval. These settings apply only to Galère sessions. The operator’s approval for delivery is a separate workflow decision. Requirements, technical discussions, findings and deliverables stay in the external sources. The card engine treats issues, pull requests and repositories as links whose meaning belongs to the project.
 
-The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the PR revision and supporting evidence. The **Architect** reviews reports without a PR. The **Merger** integrates approved changes. The Architect checks integrations and opens or reuses issues for regressions and partial merges. The Reviewer independently challenges the Architect’s completion claims at every level. Workers may open issues as needed. Projects can define additional named Workers.
+The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the PR revision and supporting evidence. The **Architect** reviews reports without a PR. The built-in [merge queue](docs/CARDS.md#merge-queues) integrates approved changes without a model. The Architect checks integrations and opens or reuses issues for regressions and partial merges. The Reviewer independently challenges the Architect’s completion claims at every level. Workers may open issues as needed. Projects can define additional named Workers.
 
 ## Strategic and tactical planning
 
@@ -88,7 +88,7 @@ One GitHub Manager covers all repositories in a project. A project specifies its
 - **Communication.** The Manager recognizes operator instructions by account. It handles messages addressed to it and routes other operator feedback to the appropriate Worker. Workers and Staff can supply evidence about work and dependencies. Only the operator can authorize closure.
 - **Attribution.** A Worker publishes under its configured identity and signs with its name, prompt version, harness, model and reasoning level. A shared App works even when several Workers use it.
 - **Stacked changes.** A later change may be developed on top of an earlier one. Approval in the middle of a stack does not authorize merging its predecessors. The pipeline waits for outstanding prerequisites.
-- **Coordinated delivery.** The Merger considers PRs for the same issue together and checks the integration locally before pushing. If B refers to A's PR, the Merger may land A, update B to use A's target branch and then land B. The Merger judges which adjustments are mechanical. Substantive rework or an unresolved integration problem goes back to the Developer with an explanation on the issue. The Architect checks for incomplete integration after a crash and records a reproducible issue.
+- **Coordinated delivery.** The scheduler reserves every destination of an approved card together. A single queue owns publication for each repository and branch across the installation. Prepare the whole set locally, update stacked PR bases after their predecessors land and verify each publication. Rebuild declared generated files using commands saved by the operator or Repair Service. Send source conflicts and failed checks back through development, review and approval. Reconcile partial deliveries after an interruption.
 - **Closure.** The Manager confirms operator agreement and delivery. Installations close issues independently. Use ordinary references to avoid premature GitHub closure. The Manager closes verified deliveries and objectives. The Architect closes investigations after recording the approved decision in the plans.
 
 ## Scheduling and health
@@ -139,4 +139,4 @@ The [scenario library](docs/TESTING.md#starter-scenarios) includes examples adap
 
 ## Later work
 
-Claude, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the first release.
+Claude, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the current scope.

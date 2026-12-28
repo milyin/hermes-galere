@@ -345,7 +345,11 @@ def test_read_only_history_follows_fetched_target_in_reused_checkout(tmp_path):
     git(original, "branch", "release")
     workers = Project.parse(project())["workers"]
     workers["Developer"].update(harness="ollama", model=TAG)
-    lab = Lab(tmp_path / "store", workers=workers, repositories=[dict(name="demo/project", branch="release")])
+    lab = Lab(
+        tmp_path / "store",
+        workers=workers,
+        resources=[dict(type="github_repository", name="demo/project", branch="release")],
+    )
     lab.create()
     lab.engine.tick()
     run = lab.active("Developer")
@@ -541,7 +545,7 @@ def test_shell_stops_previous_group_on_later_interruption(tmp_path, monkeypatch,
         run = tx.run(turn["id"])
     items = logs.transcript(lab.store, run)["items"]
     if phase == "verification":
-        assert any("computing mergeability" in item["text"] and "in 1s" in item["text"] for item in items)
+        assert any("Waiting for the PR read" in item["text"] and "in 1s" in item["text"] for item in items)
         assert any("Verification interrupted after the Worker replied" in item["text"] for item in items)
         if interrupt == "cancel":
             assert run["state"] == "cancelled"
@@ -1086,21 +1090,19 @@ def test_card_cleanup_retains_other_cards_and_project_jobs(tmp_path, monkeypatch
     lab = Lab(tmp_path)
     first, second = lab.create(), lab.create()
     key = "ollama-groups-" + lab.project
-    live = {101, 102, 103, 104, 105}
+    live = {102, 103, 104, 105}
     monkeypatch.setattr(psutil, "pid_exists", lambda pid: False)
     monkeypatch.setattr(ollama_shell, "_group_exists", live.__contains__)
     monkeypatch.setattr(ollama_shell, "_group_running", live.__contains__)
     with lab.store.transaction() as tx:
-        tx.set_option(key, [101])  # A previous supervisor recorded only the project.
         ollama_shell.remember_groups(tx, lab.project, first, [102])
         ollama_shell.remember_groups(tx, lab.project, second, [103])
         ollama_shell.remember_groups(tx, lab.project, first, [104])
         ollama_shell.remember_groups(tx, lab.project, None, [105])
 
-    live.remove(103)
     with pytest.raises(Error, match="background command"):
         lab.operator("card.delete", card=second)
-    live.remove(101)
+    live.remove(103)
     lab.operator("card.delete", card=second)
     lab.boot()
     live.remove(104)

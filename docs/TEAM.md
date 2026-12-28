@@ -49,7 +49,9 @@ Shared by all projects. Investigates stalled work and broken pipelines. The Tech
 
 ### Repair Service
 
-Shared by all projects. Investigates faults in Galère, can apply an exact local state change after your authorization in Forum and tests code repairs in separate Git checkouts. It can install local Galère fixes automatically. After an update it closes covered repairs, retests and adapts confirmed regressions and postpones uncertain fixes until another incident. Publishing a Galère issue and pull request requires your confirmation. For Hermes Agent defects, you can separately [authorize an upstream pull request](SETUP.md#publish-a-hermes-repair) in Forum. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
+Shared by all projects. It can test and save corrections to **Project** and **Workflow** with the same editing permissions as the operator, including [merge checks and generators](CONFIGURATION.md#merge-checks-and-generated-files). It records the fix in project Git and reports the revision, test and rollback instructions in Forum. A project repair needs no separate approval.
+
+Repair Service can apply an exact local state change after your authorization in Forum and tests code repairs in separate Git checkouts. It can install local Galère fixes automatically. After an update it closes covered repairs, retests and adapts confirmed regressions and postpones uncertain fixes until another incident. Publishing a Galère issue and pull request requires your confirmation. For Hermes Agent defects, you can separately [authorize an upstream pull request](SETUP.md#publish-a-hermes-repair) in Forum. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
 
 ## Workers
 
@@ -59,8 +61,11 @@ Workers are named coding agents. Galère starts the Worker’s chosen harness an
 | --- | --- | --- |
 | Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of `develop` |
 | Reviewer | Checks a proposed delivery in its own local checkout. Before accepting, clears temporary files across [all Workers on the card](CONFIGURATION.md#project-scratch-directory) and preserves unpublished work. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release. | After proposed code or an Architect’s completion assessment |
-| Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
 | Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals, checks for regressions and partial merges, assesses completed task lists and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, on individual goals and in a daily project-wide review with optional earlier checks |
+
+![Workflow Team lists Developer, Reviewer and Architect as the default Workers.](images/team.png)
+
+After approval, the [merge queue](CARDS.md#merge-queues) runs Git and configured checks. It uses no Worker slot, session or model. The Developer handles conflicts that require a decision.
 
 A **harness** is the program Galère uses to start and resume a Worker. In [Workflow → Team](PIPELINES.md#choose-a-model-and-instructions), you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 

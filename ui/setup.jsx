@@ -1242,6 +1242,7 @@ export function Activation({ project, created = false, restore = false }) {
   const current = state.project?.id === project ? state.project : null
   const config = current?.config
   const workers = Object.values(config?.workers || {})
+  const commands = config?.resources.filter((r) => r.merge?.checks?.length || Object.keys(r.merge?.generators || {}).length) || []
   const harnesses = [
     ...new Set(workers.filter((w) => w.harness !== 'ollama' || w.ollama_shell).map((w) => w.harness)),
   ]
@@ -1390,7 +1391,7 @@ export function Activation({ project, created = false, restore = false }) {
                   Open issues labeled <b>{config.label}</b> can enter the queue. Issues also labeled{' '}
                   <b>umbrella</b> become <Doc topic="planning">project plans</Doc>.{' '}
                   <Doc topic="workers">Workers</Doc> run code on this machine, post comments and open pull
-                  requests. The Merger waits for <b>@{config.operator}</b> to approve.
+                  requests. The merge queue waits for <b>@{config.operator}</b> to approve.
                 </p>
                 {!hasIntake(config) && (
                   <div className="gl-advice">
@@ -1419,6 +1420,21 @@ export function Activation({ project, created = false, restore = false }) {
                     : 'No project schedules are enabled.'}{' '}
                   Staff and Worker runs can incur charges, including after you close this page.
                 </p>
+                {!!commands.length && (
+                  <div className="gl-advice">
+                    <b>Review merge commands before starting</b>
+                    <p>
+                      These commands run on approved code with the Hermes account’s file and network access.
+                      A generator can publish rebuilt files directly to an unprotected destination.
+                    </p>
+                    {commands.map((r) => (
+                      <details key={r.name} open={restore}>
+                        <summary>{r.name} → {r.branch}</summary>
+                        <pre>{JSON.stringify(r.merge, null, 2)}</pre>
+                      </details>
+                    ))}
+                  </div>
+                )}
                 {!!harnesses.length && (
                   <p>
                     {cliNames} can run commands without asking, with the Hermes account’s{' '}

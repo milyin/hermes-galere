@@ -12,7 +12,9 @@ import httpx
 import pytest
 
 from galere import documents, github, logs, prompts, runtime, workspace
-from galere.github import GitHub
+from galere.github import GitHub, Unavailable
+from galere.merge_git import Candidate
+from galere.projects import History
 
 from .copilot_provider import install
 from .fake import ISSUE, PR, Lab, item
@@ -20,6 +22,9 @@ from .local_git import local_git
 from .local_github import local_github
 from .local_model import codex_home, endpoint
 from .native_external import local_login
+from .queue_fixture import GENERATOR, REPO, SECOND, TARGET, Repo, command, integration_lab
+from .test_manager import OTHER
+from .test_operations import profile
 
 
 def gh_command(role, signature, head, *, objective=False):
@@ -62,12 +67,7 @@ def gh_command(role, signature, head, *, objective=False):
         return verify + call(
             "issues/2/comments", "--method", "POST", "-f", "body=Approved " + head + "\n" + signature
         )
-    assert role == "Merger"
-    return (
-        verify
-        + "git merge --ff-only origin/feature && "
-        + call("pulls/2/merge", "--method", "PUT", "-f", "sha=" + head)
-    )
+    raise AssertionError(f"Unexpected coding model for {role}")
 
 
 class Script:
@@ -152,7 +152,7 @@ class Script:
         output = [x["output"] for x in body["input"] if x.get("type") == "function_call_output"][-1]
         self.results.append(output)
         success = "GALERE_SUCCESS" if copilot else "code 0"
-        if success not in output or (role == "Merger" and "true" not in output):
+        if success not in output:
             return json.dumps(dict(status="blocked", request=request, reason="gh command failed"))
         if "planning" in run["context"]:
             return json.dumps(
@@ -256,13 +256,18 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
         workers[key]["harness"] = "copilot"
     with worker_origin(tmp_path, monkeypatch, workers=workers) as (lab, api, script, calls, apps, checkout):
         card = lab.tool("intake", issue=ISSUE)
-        for role in ("Developer", "Reviewer", "Merger"):
+        for role in ("Developer", "Reviewer", "Merge queue"):
             r = lab.engine.reserve_next(lab.project)
             assert r and r["worker"] == role
             runtime.supervise(lab.store, r["id"], apps=apps, prepare=checkout)
             assert lab.engine.collect(r["request"])
             with lab.store.transaction(read=True) as tx:
                 run = tx.run(r["id"])
+                if run["kind"] == "merge":
+                    assert run["result"] == "ready", (run, logs.transcript(lab.store, run))
+                    assert run["session"] is None and "tokens" not in run["metrics"]
+                    assert run["metrics"]["landings"][0]["head"] == api.head
+                    continue
                 assert run["config"]["harness"] == ("copilot" if role in copilots else "codex")
                 expect = "accept" if role == "Reviewer" else "ready"
                 assert run["result"] == expect, (
@@ -279,10 +284,11 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
                 lab.tool("confirm", card=card)
         lab.tool("close", card=card)
         assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
-        assert api.merged == [api.git.head("main")] == [api.git.head("feature")]
+        assert api.merged == [api.git.head("main")]
+        assert api.git.git("-C", api.git.name, "rev-parse", "main^2") == api.git.head("feature")
         assert api.git.git("-C", api.git.name, "show", "main:feature.txt") == "tested"
-        assert api.git.git("-C", api.git.name, "log", "-1", "--format=%an") == "example[bot]"
-        assert not api.unexpected and len(calls) == 6 and len(script.results) == 3
+        assert api.git.git("-C", api.git.name, "log", "-1", "--format=%an", "feature") == "example[bot]"
+        assert not api.unexpected and len(calls) == 4 and len(script.results) == 2
         assert "fixture-grant" not in str(calls) and "fixture-manager" not in str(calls)
         assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PUT", "PATCH"]
 
@@ -306,7 +312,8 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
         assert not api.unexpected
 
 
-def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
+@pytest.mark.parametrize("consent", ["comment", "closure"])
+def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch, consent):
     schedules = {"plan": {"agent": "Architect", "assignment": "plan", "cron": "0 8 * * *"}}
     with worker_origin(tmp_path, monkeypatch, schedules=schedules) as (
         lab,
@@ -345,18 +352,29 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
         assert row["plan"]["targets"] == {"demo/project": api.head}
         assert api.forge.issues[ISSUE]["state"] == "open" and not active
         assert not api.merged and not api.unexpected
-        decision = item(
-            "operator",
-            ISSUE + "#issuecomment-3",
-            "I agree to close this whole objective.",
-            updated_at="2026-01-01T04:05:00Z",
-        )
-        api.forge.issues[ISSUE]["comments_log"].append(decision)
-        lab.tool("confirm", card=card, comment=decision["html_url"])
+        if consent == "closure":
+            api.forge.issues[ISSUE].update(
+                state="closed",
+                state_reason="completed",
+                closed_by={"login": "operator"},
+                closed_at="2026-01-01T04:05:00Z",
+            )
+            lab.reconcile_sources()
+            lab.tool("confirm", card=card)
+        else:
+            decision = item(
+                "operator",
+                ISSUE + "#issuecomment-3",
+                "I agree to close this whole objective.",
+                updated_at="2026-01-01T04:05:00Z",
+            )
+            api.forge.issues[ISSUE]["comments_log"].append(decision)
+            lab.tool("confirm", card=card, comment=decision["html_url"])
         lab.tool("close", card=card)
         assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
         assert not api.unexpected and len(calls) == 4
-        assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PATCH"]
+        expected = ["POST", "POST"] + (["PATCH"] if consent == "comment" else [])
+        assert [x[0] for x in api.requests if x[0] != "GET"] == expected
 
 
 @pytest.mark.parametrize("architect", ["codex", "copilot"])
@@ -580,3 +598,428 @@ def test_manager_lists_only_open_labeled_issues_across_pages(tmp_path):
         assert result.returncode == 0, result.stderr
         assert result.stdout.splitlines() == urls
         assert api.requests == [("GET", "/api/v3/repos/demo/project/issues", "manager[bot]")] * 2
+
+
+def test_real_git_merge_executes_checks_without_app_login(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo")
+    policy = {
+        "checks": [
+            command(
+                "assert P('feature.txt').exists() and P('base.txt').exists(); "
+                "assert 'GH_CONFIG_DIR' not in os.environ and not P('.git').exists()"
+            )
+        ]
+    }
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy=policy)
+    result, detail = run()
+    assert result["result"] == "ready", detail
+    assert lab.forge.writes == [REPO] and repo.landed(repo.head)
+    assert lab.board()[card]["phase"] == "verify" and lab.forge.issue(ISSUE)["state"] == "open"
+    assert lab.tool("close", card=card) == card
+    assert lab.service.read("merge.queues", {})["queues"][0]["recent"][0]["details"]["commit"] == repo.tip()
+
+
+def test_regenerate_only_declared_files_and_publish_exact_two_parent_commit(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="output.txt")
+    policy = {
+        "generators": {"build": GENERATOR},
+        "checks": [command("assert P('output.txt').read_text()=='base\\nfeature\\n'")],
+    }
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy=policy)
+    result, detail = run()
+    assert result["result"] == "ready", detail
+    assert not lab.forge.writes and repo.tip() != repo.base
+    assert repo.git("-C", "origin.git", "show", "main:output.txt") == "base\nfeature"
+    assert repo.git("-C", "origin.git", "rev-parse", "main^1") == repo.base
+    assert repo.git("-C", "origin.git", "rev-parse", "main^2") == repo.head
+    assert repo.git("-C", "origin.git", "rev-parse", "feature") == repo.head
+    assert result["metrics"]["landings"][0]["generators"] == ["build"]
+    assert lab.tool("close", card=card)
+
+
+def test_generator_can_refresh_a_declared_tree_without_staging_build_debris(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="output.txt")
+    (repo.home / "src/generated").mkdir()
+    repo.base = repo.commit(
+        {
+            ".gitattributes": "output.txt linguist-generated galere-generator=build\n"
+            "generated/** linguist-generated galere-generator=build",
+            "generated/old.kt": "obsolete",
+        }
+    )
+    repo.git("-C", "src", "push", repo.url, "main")
+    generator = command(
+        "P('output.txt').write_text('rebuilt'); P('generated/old.kt').unlink(); "
+        "P('generated/new.kt').write_text('new binding'); P('build.log').write_text('temporary')"
+    )
+    policy = {"generators": {"build": generator}}
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy=policy)
+    result, detail = run()
+    assert result["result"] == "ready", detail
+    files = repo.git("-C", "origin.git", "ls-tree", "-r", "--name-only", "main").splitlines()
+    assert "generated/new.kt" in files
+    assert "build.log" not in files and "generated/old.kt" not in files
+    assert lab.tool("close", card=card)
+
+
+@pytest.mark.parametrize(
+    "case", ["source", "attributes-in-pr", "check", "missing", "mutate", "protected", "noop", "symlink"]
+)
+def test_failed_integration_does_not_publish(tmp_path, monkeypatch, case):
+    repo = Repo(
+        tmp_path / "repo",
+        conflict="src.txt" if case in {"source", "attributes-in-pr"} else "output.txt",
+        attributes=case != "attributes-in-pr",
+    )
+    policy = {
+        "generators": {"build": GENERATOR},
+        "checks": [command("assert False")] if case == "check" else [],
+    }
+    if case == "missing":
+        policy = {}
+    if case == "mutate":
+        policy["generators"] = {
+            "build": command("P('src.txt').write_text('oops'); P('output.txt').write_text('ok')")
+        }
+    if case == "symlink":
+        policy["generators"] = {"build": command("P('output.txt').symlink_to('src.txt')")}
+    if case == "noop":
+        policy["generators"] = {"build": command("pass")}
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy=policy)
+    lab.forge.protected = case == "protected"
+    result, detail = run()
+    row = lab.board()[card]
+    assert repo.tip() == repo.base and not lab.forge.writes
+    if case in {"missing", "protected"}:
+        assert row["phase"] == "blocked" and row["acceptance"], detail
+    else:
+        assert row["node"] == "develop" and not row["acceptance"], detail
+        assert repo.head in row["reason"] and repo.base in row["reason"]
+        if case in {"source", "attributes-in-pr"}:
+            assert "src.txt" in row["reason"]
+        lab.engine.dispatch()
+        assert row["reason"] in lab.active("Developer")["context"]["reason"]
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_technician_escalates_missing_generator_and_repair_unblocks_approved_head(
+    tmp_path, monkeypatch, recorded
+):
+    repo = Repo(tmp_path / "origin", conflict="output.txt")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    tech = profile(lab, "Technician")
+    service = profile(lab, "RepairService")
+    approved = lab.board()[card]["acceptance"]
+    stopped, log = run()
+    assert stopped["result"] == "blocked" and stopped["metrics"]["missing_generators"] == ["build"], log
+    assert repo.tip() == repo.base
+    if not recorded:
+        # A diagnostic alone can alert the Technician, never authorize a retry.
+        with lab.store.transaction() as tx:
+            tx.execute(
+                "UPDATE runs SET metrics=json_remove(metrics,'$.missing_generators') WHERE id=?",
+                stopped["id"],
+            )
+
+    # No scheduled Technician pass, intake, or operator action is necessary.
+    lab.boot()
+    lab.engine.health()
+    lab.engine.health()
+    lab.engine.deliver_forum()
+    key = lab.active("Technician")["context"]["forum"]["topic"]
+    topic = lab.service.staff(tech, "forum.read", dict(topic=key))
+    assert topic["card"] == card and topic["run"] == stopped["id"]
+    assert "No configured generator for build" in topic["posts"][0]["body"]
+    lab.service.staff(tech, "forum.reply", dict(topic=key, body="@RepairService fix the generator."))
+    lab.act("Technician")
+    lab.engine.deliver_forum()
+    assert lab.active("RepairService")["context"]["forum"]["topic"] == key
+    lab.service.staff(service, "forum.read", dict(topic=key))
+
+    current = lab.service.staff(service, "configuration", dict(project=lab.project))
+    resources = current["config"]["resources"]
+    resources[0]["merge"] = dict(
+        generators={"build": GENERATOR},
+        checks=[command("assert P('output.txt').read_text()=='base\\nfeature\\n'")],
+    )
+    revision = lab.service.staff(
+        service,
+        "configure",
+        dict(project=lab.project, revision=current["revision"], changes={"resources": resources}),
+    )
+    lab.service.staff(
+        service, "forum.reply", dict(topic=key, body=f"Saved the tested command in {revision}.")
+    )
+    lab.act("RepairService")
+    assert repo.tip() == repo.base and not lab.forge.writes
+    assert History(lab.store, lab.project).revision() == revision
+    lab.boot()
+    lab.engine.health()
+    lab.engine.health()
+    if not recorded:
+        assert lab.board()[card]["phase"] == "blocked"
+        lab.service.staff(tech, "retry", dict(project=lab.project, card=card))
+    row = lab.board()[card]
+    assert row["phase"] == "delivery" and row["acceptance"] == approved
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT 1 FROM forum_topics WHERE card=?", card)) == 1
+        assert len(tx.all("SELECT 1 FROM events WHERE kind='card.retry' AND card=?", card)) == 1
+    result, log = run()
+    assert result["result"] == "ready" and result["config"]["version"] == revision, log
+    assert repo.git("-C", "origin.git", "rev-parse", "main^2") == repo.head
+    assert lab.tool("close", card=card) == card
+
+
+def test_all_missing_generators_must_be_available_before_retry(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="output.txt")
+    repo.git("-C", "src", "switch", "feature")
+    repo.head = repo.commit({"src.txt": "right"})
+    repo.git("-C", "src", "switch", "main")
+    repo.base = repo.commit(
+        {
+            "src.txt": "left",
+            ".gitattributes": "output.txt linguist-generated galere-generator=build\n"
+            "src.txt linguist-generated galere-generator=bindings",
+        }
+    )
+    repo.git("-C", "src", "push", repo.url, "main", "feature")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    result, log = run()
+    assert result["metrics"]["missing_generators"] == ["bindings", "build"], log
+    edit = lab.tool("configuration")
+    edit["config"]["resources"][0]["merge"] = {"generators": {"build": GENERATOR}}
+    edit["revision"] = lab.operator("configure", **edit)
+    lab.engine.health()
+    assert lab.board()[card]["phase"] == "blocked"
+    edit["config"]["resources"][0]["merge"]["generators"]["bindings"] = command(
+        "P('src.txt').write_text('built')"
+    )
+    lab.operator("configure", **edit)
+    lab.engine.health()
+    result, log = run()
+    assert result["result"] == "ready", log
+    assert result["metrics"]["landings"][0]["generators"] == ["bindings", "build"]
+
+
+def test_retry_requires_the_right_destination_and_respects_approval_and_pauses(tmp_path, monkeypatch):
+    first = Repo(tmp_path / "main", conflict="output.txt")
+    second = Repo(tmp_path / "other")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    repair = profile(lab, "RepairService")
+    result, log = run()
+    assert result["result"] == "blocked", log
+    resources = lab.tool("configuration")["config"]["resources"]
+
+    def save():
+        revision = lab.tool("configuration")["revision"]
+        lab.service.staff(
+            repair,
+            "configure",
+            dict(project=lab.project, revision=revision, changes={"resources": resources}),
+        )
+
+    def waiting():
+        lab.engine.health()
+        assert lab.board()[card]["phase"] == "blocked"
+        assert not lab.forge.writes
+
+    resources[1]["merge"] = {"generators": {"build": GENERATOR}}
+    save()
+    waiting()
+    resources[0]["merge"] = {"generators": {"different": GENERATOR}}
+    save()
+    waiting()
+    lab.operator("card.take", card=card)
+    resources[0]["merge"]["generators"]["build"] = GENERATOR
+    save()
+    waiting()
+    lab.operator("card.release", card=card)
+    lab.operator("merge.pause", destination=TARGET, paused=True)
+    waiting()
+    lab.operator("merge.pause", destination=TARGET, paused=False)
+    lab.service.projects.pause(lab.project, True)
+    waiting()
+    lab.service.projects.pause(lab.project, False)
+    first_pr = next(iter(lab.forge.pulls.values()))
+    first_pr["reviews"][0]["state"] = "DISMISSED"
+    lab.engine.health()
+    result, log = run()
+    assert result["result"] == "stale", log
+    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["acceptance"]
+    assert not lab.forge.writes and first.tip() == first.base and second.tip() == second.base
+
+
+def test_protected_destination_does_not_keep_retrying_or_reopen_closed_topics(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="output.txt")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy={"generators": {"build": GENERATOR}})
+    lab.forge.protected = True
+    tech = profile(lab, "Technician")
+    result, log = run()
+    assert result["result"] == "blocked" and "missing_generators" not in result["metrics"], log
+    lab.engine.health()
+    (topic,) = lab.service.staff(tech, "forum.list", {"card": card})["rows"]
+    lab.service.staff(tech, "forum.close", {"topic": topic["id"]})
+    lab.engine.health()
+    lab.engine.health()
+    assert lab.board()[card]["phase"] == "blocked" and repo.tip() == repo.base
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT id FROM forum_topics WHERE card=?", card)) == 1
+        assert not tx.one("SELECT 1 FROM events WHERE kind='card.retry' AND card=?", card)
+
+
+def test_validate_all_destinations_before_first_remote_write(tmp_path, monkeypatch):
+    first = Repo(tmp_path / "first")
+    second = Repo(tmp_path / "second", conflict="src.txt")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    result, detail = run()
+    assert result["result"] == "decline", detail
+    assert first.tip() == first.base and second.tip() == second.base
+    assert not lab.forge.writes and OTHER in lab.board()[card]["reason"]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_crash_between_two_writes_reconciles_exactly_once(tmp_path, monkeypatch, conflict):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    original = lab.forge.api
+
+    def interrupted(*args):
+        original(*args)
+        raise Unavailable("Lost acknowledgement")
+
+    lab.forge.api = interrupted
+    result, detail = run()
+    assert result["result"] == "retry" and lab.forge.writes == [REPO], detail
+    assert not lab.engine.reserve_next(lab.project)
+    lab.boot()
+    lab.t += 31
+    lab.forge.api = original
+    if conflict:
+        second.commit({"feature.txt": "competing update after the partial delivery"})
+        second.git("-C", "src", "push", second.url, "main")
+    result, detail = run()
+    if conflict:
+        assert result["result"] == "decline" and lab.forge.writes == [REPO], detail
+        lab.engine.dispatch()
+        reason = lab.active("Developer")["context"]["reason"]
+        assert "Already merged " + PR in reason and OTHER in reason and "feature.txt" in reason
+        return
+    assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+    assert lab.tool("close", card=card)
+
+
+@pytest.mark.parametrize("case", ["head", "withdrawn", "pause", "target"])
+def test_change_after_checks_stops_publication(tmp_path, monkeypatch, case):
+    repo = Repo(tmp_path / "repo")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    original = Candidate.prepare
+
+    def change(*args):
+        result = original(*args)
+        if case == "head":
+            lab.forge.pulls[PR]["head"]["sha"] = "a" * 40
+        elif case == "withdrawn":
+            lab.forge.pulls[PR]["reviews"][0]["state"] = "DISMISSED"
+        elif case == "pause":
+            lab.operator("merge.pause", destination=TARGET, paused=True)
+        else:
+            repo.commit({"unrelated": "new"})
+            repo.git("-C", "src", "push", repo.url, "main")
+        return result
+
+    monkeypatch.setattr(Candidate, "prepare", change)
+    result, detail = run()
+    assert not lab.forge.writes and not repo.landed(repo.head)
+    assert result["result"] == {"target": "retry", "pause": "paused"}.get(case, "stale"), detail
+    assert lab.board()[card]["phase"] == ("delivery" if case in {"target", "pause"} else "approval")
+
+
+def test_validate_protection_on_all_destinations_before_first_remote_write(tmp_path, monkeypatch):
+    first = Repo(tmp_path / "first")
+    second = Repo(tmp_path / "second", conflict="output.txt")
+    lab, card, run = integration_lab(
+        tmp_path, monkeypatch, first, second=second, policy={"generators": {"build": GENERATOR}}
+    )
+    lab.forge.protected = True
+    result, detail = run()
+    assert result["result"] == "blocked" and lab.board()[card]["acceptance"], detail
+    assert first.tip() == first.base and second.tip() == second.base
+    assert not lab.forge.writes
+
+
+def test_reconcile_requires_the_checked_tree_after_a_concurrent_merge(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    original = lab.forge.api
+
+    def advance_before_put(name, path, method="GET", body=None):
+        if method == "PUT":
+            repo.commit({"unrelated.txt": "other publish"})
+        return original(name, path, method, body)
+
+    lab.forge.api = advance_before_put
+    result, detail = run()
+    assert result["result"] == "blocked" and repo.landed(repo.head), detail
+    lab.boot()
+    lab.operator("card.retry", card=card)
+    result, detail = run()
+    assert result["result"] == "blocked" and "landed tree" in lab.board()[card]["reason"], detail
+    assert lab.forge.writes == [REPO] and lab.forge.issues[ISSUE]["state"] == "open"
+
+
+def test_generated_publication_cannot_overwrite_a_concurrent_push(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="output.txt")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy={"generators": {"build": GENERATOR}})
+    original = Candidate.git
+
+    def race(candidate, *args, **kwargs):
+        if args[0] == "push":
+            repo.commit({"unrelated.txt": "other publish"})
+            repo.git("-C", "src", "push", repo.url, "main")
+        return original(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(Candidate, "git", race)
+    result, detail = run()
+    assert result["result"] == "retry" and lab.board()[card]["acceptance"], detail
+    assert repo.tip() != repo.base and not repo.landed(repo.head)
+    assert repo.git("-C", "origin.git", "show", "main:unrelated.txt") == "other publish"
+    monkeypatch.setattr(Candidate, "git", original)
+    lab.t += 31
+    result, detail = run()
+    assert result["result"] == "ready" and repo.landed(repo.head), detail
+    assert repo.git("-C", "origin.git", "show", "main:unrelated.txt") == "other publish"
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_stacked_delivery_requires_the_parent_on_the_destination(tmp_path, monkeypatch, landed):
+    repo = Repo(tmp_path / "repo")
+    parent = repo.base if landed else repo.head
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, parent=parent)
+    result, detail = run()
+    if landed:
+        assert result["result"] == "ready" and repo.landed(repo.head), detail
+        assert lab.forge.pulls[PR]["base"]["ref"] == "main"
+    else:
+        assert result["result"] == "blocked" and lab.board()[card]["acceptance"], detail
+        assert repo.tip() == repo.base and not lab.forge.writes
+
+
+def test_one_card_can_land_a_stack_and_regenerate_the_child_on_the_published_parent(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo")
+    repo.base = repo.commit({"output.txt": "target"})
+    repo.git("-C", "src", "switch", "-c", "child", "feature")
+    child = repo.commit({"output.txt": "child", "child.txt": "from child"})
+    repo.git("-C", "src", "push", repo.url, "main", "child")
+    repo.git("-C", "src", "switch", "main")
+    generator = command("P('output.txt').write_text(P('child.txt').read_text()+P('feature.txt').read_text())")
+    policy = {"generators": {"build": generator}}
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, child=child, policy=policy)
+    result, detail = run()
+    assert result["result"] == "ready", detail
+    first, second = result["metrics"]["landings"]
+    assert first["head"] == repo.head and first["base"] == repo.base
+    assert second["head"] == child and second["base"] == first["commit"]
+    assert second["generators"] == ["build"] and second["commit"] == repo.tip()
+    assert repo.git("-C", "origin.git", "rev-parse", "main^1") == first["commit"]
+    assert repo.git("-C", "origin.git", "show", "main:output.txt") == "from child\nfeature"
+    assert lab.tool("close", card=card)

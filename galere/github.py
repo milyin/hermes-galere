@@ -418,6 +418,8 @@ class Apps:
 def _workflow_duties(cfg, duties):
     for pipeline in cfg.get("pipelines", {}).values():
         for state in pipeline.get("states", {}).values():
+            if state.get("operation") == "merge":
+                duties.setdefault("MergeQueue", set()).add("MergeQueue")
             if "step" in state:
                 record = cfg["steps"][state["step"]]
                 phases = steps.outputs(record)
@@ -427,13 +429,13 @@ def _workflow_duties(cfg, duties):
 
 
 def assignments(cfg, repo, *, captured=()):
-    """Include the old step bindings of open cards using today's App identities."""
+    """Use current App identities for every open card’s captured assignments."""
     groups = {}
     duties = {}
     _workflow_duties(cfg, duties)
     for snapshot in captured:
         _workflow_duties(snapshot, duties)
-        for name, worker in snapshot.get("workers", {}).items():
+        for name, worker in snapshot["workers"].items():
             duties.setdefault(name, set()).add(worker["role"])
     for job in cfg.get("schedules", {}).values():
         if job.get("assignment") == "plan":
@@ -490,12 +492,14 @@ def permission_gaps(roles, grants):
     expected = {}
     if roles & {"GitHubManager", "ProjectManager", "Architect", "Reviewer"}:
         expected["issues"] = "write"
-    if roles & {"Developer", "Merger"}:
+    elif "MergeQueue" in roles:
+        expected["issues"] = "read"
+    if roles & {"Developer", "MergeQueue"}:
         expected["contents"] = "write"
     elif roles & {"Architect", "Reviewer", "GitHubManager"}:
         expected["contents"] = "read"
-    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer", "Architect"}:
-        expected["pull_requests"] = "write" if "Developer" in roles else "read"
+    if roles & {"GitHubManager", "Developer", "Reviewer", "Architect", "MergeQueue"}:
+        expected["pull_requests"] = "write" if roles & {"Developer", "MergeQueue"} else "read"
     return [
         f"{key.replace('_', ' ')} ({level})"
         for key, level in expected.items()

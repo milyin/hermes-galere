@@ -21,7 +21,7 @@ from .test_reports import REPORT, comment, propose
 
 def named():
     cfg = Project.parse(project())
-    roles = {"Developer": "Builder", "Reviewer": "Auditor", "Architect": "Planner", "Merger": "Integrator"}
+    roles = {"Developer": "Builder", "Reviewer": "Auditor", "Architect": "Planner"}
     cfg["workers"] = {roles[k]: v for k, v in cfg["workers"].items()}
     cfg["workers"]["Tester"] = {"role": "Custom", "prompt": "Compare the release benchmarks."}
     for step in cfg["steps"].values():
@@ -87,8 +87,8 @@ def test_renamed_graph_dispatch_and_custom_tester_branch(tmp_path):
     lab.forge.approve()
     lab.tool("confirm", card=card)
     lab.engine.dispatch()
-    lab.forge.merge(lab.active("Integrator"))
-    lab.act("Integrator")
+    lab.forge.merge(lab.active("Merge queue"))
+    lab.act("Merge queue")
     lab.tool("close", card=card)
     assert lab.board()[card]["closed"]
     history = lab.service.read("detail", {"card": card})["events"]
@@ -510,8 +510,8 @@ def test_nested_release_requires_a_fresh_global_review_with_no_schedule(tmp_path
     lab.forge.approve()
     lab.tool("confirm", card=fix)
     lab.engine.tick()
-    lab.forge.merge(lab.active("Integrator"))
-    lab.act("Integrator")
+    lab.forge.merge(lab.active("Merge queue"))
+    lab.act("Merge queue")
     lab.tool("close", card=fix)
     lab.engine.tick()
     _, second = examine(root, [CHILD, SECOND, repair], index=4)
@@ -938,14 +938,13 @@ def check_form_consistency(run, schema):
             verify({**body, "links": {}}, False)
 
 
-@pytest.mark.parametrize(("state", "result"), [("audit", "accept"), ("merge", "ready")])
-def test_review_and_merge_keep_all_original_deliveries(state, result):
+def test_review_keeps_all_original_deliveries():
     cfg = named()
     links = {"task": ISSUE, "delivery": PR, "delivery-2": PR + "4"}
-    data = {"pipeline": "ship", "state": state, "links": links}
+    data = {"pipeline": "ship", "state": "audit", "links": links}
 
     def check(refs):
-        body = {"request": "preview", "status": result, "links": refs}
+        body = {"request": "preview", "status": "accept", "links": refs}
         return protocol.preview(cfg, {**data, "reply": encode(body)})
 
     assert check(links)["destination"]

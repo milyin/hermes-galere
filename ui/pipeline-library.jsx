@@ -34,7 +34,6 @@ function useLibrary() {
     const key = fresh(d.steps, original ? display(original).slice(0, 39) + 'Copy' : 'operation', cfg.steps)
     const worker =
       Object.keys(cfg.workers).find((n) => cfg.workers[n].role === 'Custom') ||
-      Object.keys(cfg.workers).find((n) => cfg.workers[n].role !== 'Merger') ||
       Object.keys(cfg.workers)[0]
     const s = original
       ? copy(original)
@@ -153,6 +152,9 @@ function Uses({ refs, kind }) {
 }
 
 const help = {
+  ready: 'All approved revisions landed on their destinations.',
+  decline: 'A source conflict or failed check needs development and fresh review.',
+  blocked: 'Wait for the operator to resolve a configuration or infrastructure problem.',
   approve: 'The operator approved the current evidence.',
   approve_local: 'The operator approved work that requires no integration.',
   revise: 'The operator requested changes.',
@@ -163,6 +165,7 @@ const help = {
   closed: 'Finish this card.',
 }
 const guard = {
+  merge: 'The queue rechecks approvals, destination branches and the exact PR heads before publishing.',
   close: 'Galère checks that the operator’s agreement still applies before closing.',
 }
 function Builtin({ id, kind, refs }) {

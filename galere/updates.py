@@ -72,32 +72,24 @@ def check(store):
     }
 
 
-def _revision(store, *, migrate=False):
-    if migrate:
-        with store.transaction(read=True) as tx:
-            interrupted = tx.option("patch-switch")
-        if interrupted:
-            diagnostics.step("Restore the last confirmed build after an interrupted repair")
-            try:
-                with host.lock(store.root / "repairs.lock", wait=False), patches.installer_lock(store):
-                    patches.recover(store)
-            except BlockingIOError:
-                raise _problem("A Galère repair or update is already in progress.") from None
-            except (Error, OSError, subprocess.SubprocessError):
-                raise _problem(DIRTY) from None
+def _recover_switch(store):
+    with store.transaction(read=True) as tx:
+        interrupted = tx.option("patch-switch")
+    if interrupted:
+        diagnostics.step("Restore the last confirmed build after an interrupted repair")
+        try:
+            with host.lock(store.root / "repairs.lock", wait=False), patches.installer_lock(store):
+                patches.recover(store)
+        except BlockingIOError:
+            raise _problem("A Galère repair or update is already in progress.") from None
+        except (Error, OSError, subprocess.SubprocessError):
+            raise _problem(DIRTY) from None
+
+
+def _revision():
     try:
         return activation._commit()
     except SystemExit:
-        if migrate:
-            diagnostics.step("Compare local changes with the saved Galère repairs")
-            try:
-                with host.lock(store.root / "repairs.lock", wait=False), patches.installer_lock(store):
-                    if patches.adopt_legacy(store):
-                        return activation._commit()
-            except BlockingIOError:
-                raise _problem("A Galère repair or update is already in progress.") from None
-            except (Error, OSError, subprocess.SubprocessError, SystemExit):
-                pass
         raise _problem(DIRTY) from None
 
 
@@ -131,7 +123,8 @@ def install(store, data):
             diagnostics.step("Verify the running build and the upstream Git revision")
             if activation.installed_build() != activation.LOADED_BUILD:
                 raise _problem("A different Galère build is already installed. Reload the tab.")
-            if _revision(store, migrate=True) != offer["current"]:
+            _recover_switch(store)
+            if _revision() != offer["current"]:
                 raise _problem(
                     "Git HEAD differs from the Hermes install record. Run hermes plugins doctor galere."
                 )
@@ -140,7 +133,7 @@ def install(store, data):
             if result.returncode:
                 raise _problem(_refusal(result))
             diagnostics.step("Verify the new Git revision, Python files and browser bundle")
-            revision = _revision(store)
+            revision = _revision()
             build = activation.installed_build()
             if revision != offer["latest"]:
                 raise _problem(

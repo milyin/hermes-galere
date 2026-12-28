@@ -8,10 +8,10 @@ import {
   Button,
   CardRef,
   cardLabel,
-  Check,
   Doc,
   Empty,
   Help,
+  Icon,
   skipReason,
   title,
   Pairs,
@@ -38,7 +38,6 @@ const shortCount = new Intl.NumberFormat(undefined, { notation: 'compact', maxim
 const compact = {
   Developer: 'Dev',
   Reviewer: 'Rev',
-  Merger: 'Merge',
   GitHubManager: 'GM',
   Architect: 'Arch',
   Technician: 'Tech',
@@ -499,18 +498,92 @@ function HealthCharts({ stats, projects, limits }) {
   )
 }
 
-function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup }) {
-  const { open, state } = useApp()
-  const agents = new Set()
-  const colors = new Map()
-  for (const run of stats.timeline) {
-    if (run.kind !== 'run') continue
-    if (filters.stats && run.metrics?.tokens != null) agents.add(run.worker)
-    if (!Object.hasOwn(names, run.worker) && !colors.has(run.worker)) {
-      colors.set(run.worker, 'hsl(' + ((colors.size * 137.5 + 325) % 360) + ' 60% 41%)')
-    }
+function TimelineProject({ project, stats, folded, onFold, lane, track }) {
+  const events = stats.timeline.filter((r) => r.project === project.id)
+  function heading(section = 'project') {
+    const top = section === 'project'
+    const Heading = top ? 'h4' : 'h5'
+    return (
+      <Heading>
+        <button
+          type="button"
+          className="gl-text-btn gl-fold"
+          aria-label={top ? project.name : section + ' · ' + project.name}
+          aria-expanded={!folded[section]}
+          onClick={() => onFold({ ...folded, [section]: !folded[section] })}
+        >
+          <Icon name="right" />
+          <span>{top ? project.name : section}</span>
+        </button>
+      </Heading>
+    )
   }
-  const color = (agent) => colors.get(agent) || paint(agent)
+  function taskRows() {
+    const tasks = stats.lanes.filter((r) => r.project === project.id)
+    if (!tasks.length) return <p>No cards in this interval.</p>
+    return tasks.map((row) => lane(events.filter((r) => r.card === row.id), row.title, row))
+  }
+  function runRows() {
+    const jobs = new Set()
+    for (const row of [...stats.jobs, ...events]) {
+      if (row.project === project.id && row.job) jobs.add(row.job)
+    }
+    if (!jobs.size) {
+      return project.id
+        ? <p>No scheduled runs in this interval.</p>
+        : <p>No installation Staff activity in this interval.</p>
+    }
+    return [...jobs].map((name) => lane(events.filter((r) => r.job === name), name))
+  }
+  function slotRows() {
+    const slots = slotTracks(events)
+    return (
+      <div className="gl-axis-row">
+        <div>
+          <b>Worker slots</b>
+          <p>Peak {slots.length} · Limit {project.slots}</p>
+        </div>
+        <div className="gl-slot-tracks">
+          {slots.map((runs, i) => track('Worker slots · ' + (i + 1), runs, { slot: true }))}
+          {!slots.length && <div className="gl-track" />}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="gl-timeline-project">
+      {heading()}
+      {!folded.project && (project.id ? (
+        <>
+          {heading('Tasks')}
+          {!folded.Tasks && taskRows()}
+          {heading('Runs')}
+          {!folded.Runs && runRows()}
+          {heading('Stats')}
+          {!folded.Stats && slotRows()}
+        </>
+      ) : runRows())}
+    </div>
+  )
+}
+
+function agentColors(usage) {
+  const colors = new Map()
+  let custom = 0
+  for (const { worker } of usage) {
+    if (colors.has(worker)) continue
+    const color = Object.hasOwn(names, worker)
+      ? paint(worker)
+      : 'hsl(' + ((custom++ * 137.5 + 325) % 360) + ' 60% 41%)'
+    colors.set(worker, color)
+  }
+  return colors
+}
+
+function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }) {
+  const { open, state } = useApp()
+  const colors = agentColors(stats.usage)
+  const color = (agent) => colors.get(agent)
   const titlesByCard = new Map(stats.lanes.map((c) => [c.id, cardLabel(c)]))
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
@@ -542,9 +615,6 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
     else showGroup({ name, events: choices })
   }
   function track(name, events, { card, slot } = {}) {
-    for (const r of events) {
-      if (r.kind === 'run') agents.add(r.worker)
-    }
     return (
       <div className="gl-track" key={name}>
         {card && <div className="gl-wait" style={position(card.from, card.to)} />}
@@ -648,70 +718,26 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
       </div>
     )
   }
-  const groups = projects.map((proj) => {
-    const tasks = filters.tasks ? stats.lanes.filter((r) => r.project === proj.id) : []
-    const events = stats.timeline.filter((r) => r.project === proj.id)
-    const jobs = new Set()
-    if (filters.jobs) {
-      for (const row of [...stats.jobs, ...events]) {
-        if (row.project === proj.id && row.job) jobs.add(row.job)
-      }
-    }
-    const slots = filters.stats && proj.id ? slotTracks(events) : null
-    if (!proj.id && filters.jobs && !jobs.size) {
-      return (
-        <React.Fragment key={proj.id}>
-          <div className="gl-group">{proj.name}</div>
-          <p>No installation Staff activity in this interval.</p>
-        </React.Fragment>
-      )
-    }
-    if (!tasks.length && !jobs.size && !slots) return null
-    return (
-      <React.Fragment key={proj.id}>
-        <div className="gl-group">{proj.name}</div>
-        {tasks.map((row) => lane(events.filter((r) => r.card === row.id), row.title, row))}
-        {[...jobs].map((name) => lane(events.filter((r) => r.job === name), name))}
-        {slots && (
-          <div className="gl-axis-row">
-            <div>
-              <b>Worker slots</b>
-              <p>Peak {slots.length} · Limit {proj.slots}</p>
-            </div>
-            <div className="gl-slot-tracks">
-              {slots.map((runs, i) => track('Worker slots · ' + (i + 1), runs, { slot: true }))}
-              {!slots.length && <div className="gl-track" />}
-            </div>
-          </div>
-        )}
-      </React.Fragment>
-    )
-  })
   return (
     <Panel
       name="Timeline"
       sub="Select a block for details, a lane for nearby events or Events to search all runs."
     >
       <div className="gl-line">
-        <div className="gl-row" role="group" aria-label="Show timeline rows">
-          {Object.entries({ tasks: 'Tasks', jobs: 'Scheduled runs', stats: 'Stats' }).map(([key, name]) => (
-            <Check key={key} checked={filters[key]} onChange={(on) => setFilters({ ...filters, [key]: on })}>
-              {name}
-            </Check>
-          ))}
-        </div>
         <Help title="How do I read this timeline?">
           <p>
-            Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time,
-            diamonds mark refused starts and orange lines mark skipped schedules. A job can show both.
+            Select a project name on the left to fold or expand it. Within each project, use Tasks for
+            cards, Runs for scheduled jobs and Stats for Worker slots. Press Enter or Space to toggle
+            a heading. Folding leaves token totals unchanged. Shared charts stay below the projects.
           </p>
           <p>
-            Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers
-            appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots.
+            Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped
+            schedules. Overlapping Workers appear on separate tracks. Folding Tasks or Runs keeps
+            their runs in Stats. Staff use no slots.
           </p>
           <p>
             The second line shows the latest outcome, destination and status, even in a past interval.
-            Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens
+            Select the card name to copy it. Hover over the title for work and wait times, disk usage and tokens
             for whole runs overlapping this interval. Card disk shows the latest size of the whole
             card scratch directory across all Workers, even when viewing an earlier run.
           </p>
@@ -729,70 +755,64 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
           </p>
         </Help>
       </div>
-      {!filters.stats && !groups.some(Boolean) ? (
-        <Empty>Choose another row type to see activity in this interval.</Empty>
-      ) : (
-        <>
-          {!stats.timeline.length && (
-            <div className="gl-line">
-              <p>No runs or skips here yet. Try a longer interval or check the project’s schedules.</p>
-            </div>
-          )}
-          <div className="gl-legend">
-            {[...agents].map((name) => (
-              <span key={name}>
-                <i style={{ background: color(name) }} />
-                {label(name)}
-              </span>
-            ))}
-            {filters.tasks && (
-              <span>
-                <i className="gl-stripe" />
-                Waiting
-              </span>
-            )}
-            {(filters.tasks || filters.jobs) && (
-              <span>
-                <i className="gl-ref" />
-                Refused
-              </span>
-            )}
-            {filters.jobs && (
-              <span>
-                <i className="gl-skip" />
-                Skipped
-              </span>
-            )}
-          </div>
-          <div className="gl-scroll" tabIndex={0} role="region" aria-label="Timeline and resource charts">
-            <div className="gl-timeline">
-              <div className="gl-axis-row gl-axis">
-                <div>Local time</div>
-                <div>
-                  {axis.map((n) => (
-                    <time key={n} style={{ left: pct(100 * n), transform: 'translateX(-' + 100 * n + '%)' }}>
-                      {tick(stats.start + span * n)}
-                    </time>
-                  ))}
-                </div>
-              </div>
-              {groups}
-              {filters.stats && (
-                <>
-                  <TokenChart stats={stats} color={color} />
-                  <QuotaCharts stats={stats} />
-                  <HealthCharts stats={stats} projects={projects} limits={state.settings} />
-                </>
-              )}
-            </div>
-          </div>
-        </>
+      {!stats.timeline.length && (
+        <div className="gl-line">
+          <p>No runs or skips here yet. Try a longer interval or check the project’s schedules.</p>
+        </div>
       )}
+      <div className="gl-legend">
+        {[...colors.keys()].map((name) => (
+          <span key={name}>
+            <i style={{ background: color(name) }} />
+            {label(name)}
+          </span>
+        ))}
+        <span>
+          <i className="gl-stripe" />
+          Waiting
+        </span>
+        <span>
+          <i className="gl-ref" />
+          Refused
+        </span>
+        <span>
+          <i className="gl-skip" />
+          Skipped
+        </span>
+      </div>
+      <div className="gl-scroll" tabIndex={0} role="region" aria-label="Timeline and resource charts">
+        <div className="gl-timeline">
+          <div className="gl-axis-row gl-axis">
+            <div>Local time</div>
+            <div>
+              {axis.map((n) => (
+                <time key={n} style={{ left: pct(100 * n), transform: 'translateX(-' + 100 * n + '%)' }}>
+                  {tick(stats.start + span * n)}
+                </time>
+              ))}
+            </div>
+          </div>
+          {projects.map((proj) => (
+            <TimelineProject
+              key={proj.id}
+              project={proj}
+              stats={stats}
+              folded={folded[proj.id] || {}}
+              onFold={(next) => setFolded({ ...folded, [proj.id]: next })}
+              lane={lane}
+              track={track}
+            />
+          ))}
+          <TokenChart stats={stats} color={color} />
+          <QuotaCharts stats={stats} />
+          <HealthCharts stats={stats} projects={projects} limits={state.settings} />
+        </div>
+      </div>
     </Panel>
   )
 }
 
-function Timeline({ stats: data, projects, list, filters, setFilters, project }) {
+function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
   const { open } = useApp()
   const disk = useQuery('workspace_usage', { project }, 60000)
   const stats = { ...data, disk }
@@ -806,8 +826,8 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
         <TimelineGraph
           stats={stats}
           projects={projects}
-          filters={filters}
-          setFilters={setFilters}
+          folded={folded}
+          setFolded={setFolded}
           select={select}
           showGroup={showGroup}
         />
@@ -891,16 +911,88 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
   )
 }
 
+const usageMetrics = [
+  ['runs', 'Runs', count],
+  ['seconds', 'Working', age],
+  ['tokens', 'Tokens', count],
+  ['cost', 'Cost', (value) => (value == null ? '—' : value.toFixed(3))],
+  ['changes', 'Rework', count],
+  ['retries', 'Resends', count],
+]
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
+
+function shareLabel(share) {
+  if (share < 0.001) return '<' + percent.format(0.001)
+  if (share > 0.999 && share < 1) return '>' + percent.format(0.999)
+  return percent.format(share)
+}
+
+function UsagePie({ usage, colors, metric, name, formatValue }) {
+  const amounts = new Map()
+  for (const row of usage) {
+    const value = row[metric]
+    if (value > 0) amounts.set(row.worker, (amounts.get(row.worker) || 0) + value)
+  }
+  if (!amounts.size) return null
+
+  const total = [...amounts.values()].reduce((sum, value) => sum + value, 0)
+  let offset = 0
+  const stops = []
+  const legend = []
+  for (const [worker, value] of amounts) {
+    const color = colors.get(worker)
+    const start = offset
+    offset += value
+    stops.push(`${color} ${pct((100 * start) / total)} ${pct((100 * offset) / total)}`)
+    legend.push(
+      <li key={worker}>
+        <i style={{ background: color }} />
+        <span>{label(worker)}</span>
+        <small>{formatValue(value)}</small>
+        <b>{shareLabel(value / total)}</b>
+      </li>,
+    )
+  }
+  return (
+    <figure aria-label={name}>
+      <figcaption>
+        {name} · {formatValue(total)}
+      </figcaption>
+      <div
+        className="gl-pie"
+        aria-hidden="true"
+        style={{ background: `conic-gradient(${stops.join(',')})` }}
+      />
+      <ul>{legend}</ul>
+    </figure>
+  )
+}
+
 function Usage({ stats }) {
   const { state } = useApp()
+  const colors = agentColors(stats.usage)
   const skipped = stats.occurrences.filter((x) => x.outcome === 'skipped')
   const pn = (p) => projectName(state, p)
   return (
     <>
       <Panel
         name="Agent usage"
-        sub="Working time counts only the selected interval. Token and cost totals use available reports for entire runs that overlap it. A dash means cost was unavailable."
+        sub="Charts combine agents with the same name across projects. Working time counts only the selected interval. Tokens and costs include available reports for entire runs that overlap it. A dash means cost was unavailable."
       >
+        {!!stats.usage.length && (
+          <div className="gl-usage-pies">
+            {usageMetrics.map(([metric, name, formatValue]) => (
+              <UsagePie
+                key={metric}
+                usage={stats.usage}
+                colors={colors}
+                metric={metric}
+                name={name}
+                formatValue={formatValue}
+              />
+            ))}
+          </div>
+        )}
         <ListTable
           region="Agent usage"
           name="Agent usage by project"
@@ -908,12 +1000,10 @@ function Usage({ stats }) {
           rowKey={(x) => x.project + x.worker}
           columns={[
             { label: 'Agent', render: (x) => <><b>{label(x.worker)}</b><p>{pn(x.project)}</p></> },
-            { label: 'Runs', render: (x) => x.runs },
-            { label: 'Working', render: (x) => age(x.seconds) },
-            { label: 'Tokens', render: (x) => count(x.tokens) },
-            { label: 'Cost', render: (x) => x.cost == null ? '—' : x.cost.toFixed(3) },
-            { label: 'Rework', render: (x) => x.changes },
-            { label: 'Resends', render: (x) => x.retries },
+            ...usageMetrics.map(([metric, label, formatValue]) => ({
+              label,
+              render: (row) => formatValue(row[metric]),
+            })),
           ]}
         />
         {stats.usage.length ? (
@@ -1053,7 +1143,7 @@ export function Stats() {
   const [span, zoom] = useState(21600)
   const [step, shift] = useState(0)
   const [view, set] = useState(destination?.tab || 'Timeline')
-  const [filters, setFilters] = useState({ tasks: true, jobs: true, stats: true })
+  const [folded, setFolded] = useState({})
   const history = view === 'Runs and skips' || view === 'Event journal'
   const data = useQuery(history ? null : 'stats', { project: scope, span, step }, 15000)
   const projects = state.projects
@@ -1128,8 +1218,8 @@ export function Stats() {
             project={scope}
             stats={data}
             projects={projects}
-            filters={filters}
-            setFilters={setFilters}
+            folded={folded}
+            setFolded={setFolded}
             list={view === 'Events'}
           />
         ) : (

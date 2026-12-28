@@ -161,7 +161,7 @@ test('unrelated project edits stay in the next revision, graph or binding edits 
   const compiled = materialize(editing, other)
   assert.equal(compiled.config.workers.Builder.model, 'new')
   assert.equal(compiled.config.schedules.other.enabled, true)
-  other.workers.Builder.role = 'Merger'
+  other.workers.Builder.role = 'Reviewer'
   assert.equal(compatible(), false)
   delete other.workers.Builder.role
   other.pipelines.build.entry = 'finish'
@@ -272,8 +272,6 @@ test('a publication belongs to a choice and never follows its route', () => {
     conditions(resolve(p.states.begin, d.steps), 'done', catalog),
     'Signed delivery review',
   )
-  choice.publish = 'integration'
-  assert.equal(materialize(d, cfg).config.pipelines.build.states.begin.requires_closed, true)
   delete choice.publish
   assert.equal(materialize(d, cfg).config.pipelines.build.states.begin.requires_closed, undefined)
 })
@@ -313,21 +311,11 @@ test('changing a publication points to any incompatible destination without dele
   assert.equal(validate(d).result, 'done')
   delete choice.publish
   assert.equal(validate(d), undefined)
-  choice.publish = 'integration'
+  choice.publish = 'plan'
   node.on.done = { to: 'finish' }
   assert.equal(validate(d).result, 'done')
   d.pipelines.build.states.finish = { name: 'close', operation: 'close', on: {} }
   assert.equal(validate(d), undefined)
-})
-
-test('an integration publication persists the mandatory wait shown in the editor', () => {
-  const d = draftFor(cfg)
-  const states = d.pipelines.build.states
-  d.steps.build.choices.done.publish = 'integration'
-  states.begin.requires_closed = false
-  const value = materialize(d, cfg).config
-  assert.equal(value.pipelines.build.states.begin.requires_closed, true)
-  assert.equal(states.begin.requires_closed, false)
 })
 
 test('a draft points to the exact definition, choice or loop limit that needs attention', () => {
@@ -358,4 +346,19 @@ test('a draft points to the exact definition, choice or loop limit that needs at
   }
   d.loop_limit = 1
   assert.equal(validate(d), undefined)
+})
+
+test('the built-in merge check has no Worker and keeps its closure and resolution rules', () => {
+  const d = draftFor(cfg)
+  const p = d.pipelines.build
+  const catalog = { operations: { merge: ['ready', 'decline', 'stale', 'blocked'] } }
+  const merge = placement('integrate', 'operation', 'merge', d, catalog)
+  p.states.integrate = merge
+  p.states.close = { name: 'close', operation: 'close', on: {} }
+  assert.equal(merge.worker, undefined)
+  assert.deepEqual(merge.on.blocked, { wait: 'resolution' })
+  assert.equal(connects(d, p, merge, 'blocked', { to: 'begin' }), false)
+  assert.equal(connects(d, p, merge, 'ready', { to: 'begin' }), false)
+  assert.equal(connects(d, p, merge, 'ready', { to: 'close' }), true)
+  assert.equal(materialize(d, cfg).config.pipelines.build.states.integrate.requires_closed, true)
 })

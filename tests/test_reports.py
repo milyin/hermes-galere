@@ -167,7 +167,7 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     lab.reconcile_sources()
     assert lab.board()[parent]["plan"]["priority"] == 876
     assert lab.board()[parent]["phase"] == "tracking"
-    assert not any(e.get("worker") in {"Reviewer", "Merger"} for e in lab.trace)
+    assert not any(e.get("worker") == "Reviewer" or e["operation"] == "merge.start" for e in lab.trace)
 
 
 @pytest.mark.parametrize("reset", ["restart", "recreate"])
@@ -296,7 +296,7 @@ def test_mixed_delivery_and_report_goes_through_reviewer(tmp_path):
     lab.forge.approve()
     lab.tool("confirm", card=card)
     lab.engine.dispatch()
-    assert lab.active("Merger")["card"] == card
+    assert lab.active("Merge queue")["card"] == card
 
 
 def test_local_card_unchanged(tmp_path):

@@ -232,7 +232,7 @@ class BrowserHome:
         assert response.status_code == 200
         result = response.json()
         if self.stale_dashboard:
-            del result["value"]["build"], result["value"]["installed_build"]
+            result["value"]["build"] = "aaaaaaaaaaaaaaaa"
         return result
 
     def create(self, **kw):
@@ -372,7 +372,7 @@ def browser(stack, pw, target, path, shots=None, width=1280, *, stale_dashboard=
 
 def mixed_installation(w):
     """Reproduce a new tab with an earlier mounted API, then a stale tab with a draft."""
-    mode = "legacy"
+    mode = "gateway"
     call = w.home.call
     actions = []
 
@@ -382,9 +382,7 @@ def mixed_installation(w):
         response = await call(route, body)
         if body.get("action") == "overview":
             value = response["value"]
-            if mode == "legacy":
-                del value["build"], value["installed_build"]
-            elif mode == "incomplete":
+            if mode == "incomplete":
                 value["installed_build"] = None
             elif mode == "gateway":
                 value["installed_build"] = "aaaaaaaaaaaaaaaa"
@@ -402,10 +400,8 @@ def mixed_installation(w):
         tab.contains("hermes gateway restart")
         expect(tab.root.get_by_role("table")).to_have_count(0)
         assert not actions, "Older APIs must never receive the new command"
-        tab.audit("update-legacy")
+        tab.audit("update-gateway")
         tab.page.set_viewport_size(dict(width=320, height=440))
-        mode = "gateway"
-        tab.click("Check again")
         tab.contains("hermes gateway restart")
         tab.audit("update-gateway-phone")
         mode = "incomplete"
@@ -498,33 +494,6 @@ def secondary_chat(w):
         tab.page.close()
 
 
-def migrated_reader(w):
-    # Once the gateway opens the new database, the old HTTP reader cannot
-    # return an overview at all. Never send a write to that reader.
-    from galere.store import NEWER_DATABASE
-
-    requests = []
-
-    async def simulate(route, body):
-        action = body["action"]
-        requests.append((route, action))
-        if route == "/view" and action == "overview":
-            return dict(ok=False, error=NEWER_DATABASE)
-        assert route.startswith("/rpc/")
-        return await asyncio.to_thread(api.webapp_rpc, dict(route=route.split("/")[-1], body=body))
-
-    with patch.object(w.home, "call", simulate):
-        tab = Walk(w.page.context, w.home, w.script, w.shots)
-    try:
-        tab.has("No key")
-        assert requests[:2] == [("/view", "overview"), ("/rpc/view", "overview")]
-        assert [x for x in requests if x[1] != "overview"] == [("/rpc/action", "check_prerequisites")]
-        tab.audit("upgrade-older-reader")
-        w.failures.extend(tab.failures)
-    finally:
-        tab.page.close()
-
-
 def text_selection(w):
     title = w.root.get_by_role("heading", name="Connect your first repository")
     assert not drag_text(title, "your first")
@@ -579,6 +548,27 @@ def text_selection(w):
     w.nav("Projects")
     assert not drag_text(title, "your first")
     assert set(w.home.actions) == {"check_prerequisites"}
+
+
+def hold_reply(w, action):
+    """Hold the next reply for this action independently of any earlier replies."""
+    return w.page.evaluate_handle(
+        """action => {
+            const call = window.galereCall
+            const held = {}
+            const delay = new Promise(resolve => { held.release = resolve })
+            window.galereCall = async (route, body) => {
+                if (body.action !== action) return call(route, body)
+                window.galereCall = call
+                const result = await call(route, body)
+                held.value = result.value
+                await delay
+                return result
+            }
+            return held
+        }""",
+        action,
+    )
 
 
 def prerequisites(w):
@@ -716,30 +706,16 @@ def prerequisites(w):
     assert set(w.home.actions) == {"check_prerequisites"}
     # A slow successful result from the old page cannot unlock the form over a
     # later failed check. Hold the reply while switching to the System tab.
-    w.page.evaluate("""() => {
-        const call = window.galereCall
-        let resume
-        const delay = new Promise(resolve => { resume = resolve })
-        let first = true
-        window.galereCall = async (route, body) => {
-            if (body.action !== 'check_prerequisites' || !first) return call(route, body)
-            first = false
-            const result = await call(route, body)
-            window.heldSuccess = result.value.ready
-            await delay
-            return result
-        }
-        window.resumeCheck = () => { window.galereCall = call; resume() }
-    }""")
+    previous = hold_reply(w, "check_prerequisites")
     w.click("Check again")
-    w.page.wait_for_function("() => window.heldSuccess")
+    w.page.wait_for_function("held => held.value?.ready", arg=previous)
     expect(w.button("Connect a project")).to_be_disabled()
     expect(w.button("Restore backup")).to_be_disabled()
     w.audit("checking-prerequisites")
     w.home.login = False
     w.nav("System")
     w.contains("codex login")
-    w.page.evaluate("window.resumeCheck()")
+    previous.evaluate("held => held.release()")
     w.audit("prerequisites-after-navigation")
     blocked()
     w.home.login = True
@@ -1460,10 +1436,8 @@ def cards_and_sessions(w):
     assert not w.home.pending, "Waiting for closure must survive review approval"
     w.click("Refresh")
     w.click("Open card Collect notes")
-    w.click("Authorize delivery")
-    w.dialog("Authorize delivery").wait_for()
-    w.audit("authorize")
-    w.click("Cancel")
+    expect(w.button("Authorize delivery")).not_to_be_visible()
+    w.audit("local-approval")
     w.click("Approve without delivery")
     w.click("Approve without delivery")
     w.click("Close card")
@@ -1644,6 +1618,79 @@ def narrow(w):
     w.page.emulate_media(color_scheme="light")
 
 
+def refresh_prerequisites(w):
+    refresh = w.button("Refresh")
+    connect = w.button("Connect a project")
+    table = w.root.get_by_role("table", name="Prerequisites", exact=True)
+    cli = table.get_by_role("row").filter(has_text="GitHub CLI (gh)")
+    profile = w.root.get_by_text("To import a new App key", exact=False)
+    technician = w.home.staff
+    w.home.staff = None
+    for installed, width, height in [(True, 1280, 860), (False, 320, 610)]:
+        w.page.set_viewport_size(dict(width=width, height=height))
+        probes = w.home.actions.count("check_prerequisites")
+        previous = hold_reply(w, "check_prerequisites")
+        w.nav("System")
+        held = w.page.wait_for_function("held => held.value", arg=previous).json_value()
+        assert held["checks"]["gh"]["available"] is not installed
+        assert held["ready"] is not installed
+        expect(table).to_have_attribute("aria-busy", "true")
+        expect(connect).to_be_disabled()
+        # Only the Refresh overview should introduce the Technician notice.
+        expect(profile).to_have_count(0)
+        w.home.tools["gh"] = installed
+        status = "Installed" if installed else "Missing"
+        # Deliver the CLI result first on desktop and the overview first on the phone.
+        delayed = hold_reply(w, "overview" if installed else "check_prerequisites")
+        w.home.staff = technician
+        refresh.press("Enter")
+        w.page.wait_for_function("held => held.value", arg=delayed)
+        if installed:
+            expect(cli).to_contain_text(status)
+            expect(profile).to_have_count(0)
+        else:
+            expect(profile).to_be_visible()
+            expect(table).to_have_attribute("aria-busy", "true")
+        delayed.evaluate("held => held.release()")
+        expect(cli).to_contain_text(status)
+        expect(profile).to_be_visible()
+        previous.evaluate("held => held.release()")
+
+        # The Refresh overview has rendered. A background poll can now update
+        # the profile without probing again.
+        w.home.staff = None
+        w.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(profile).to_have_count(0)
+        cli.scroll_into_view_if_needed()
+        w.audit("refresh-installed" if installed else "refresh-missing")
+        expect(cli).to_contain_text(status)
+        expect(connect).to_be_enabled(enabled=installed)
+        expect(refresh).to_be_focused()
+        assert w.home.actions.count("check_prerequisites") == probes + 2
+        if installed:
+            w.nav("Projects")
+
+    # A late success must not unlock connection after a failed Refresh.
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.home.tools["gh"] = True
+    previous = hold_reply(w, "check_prerequisites")
+    w.click("Check again")
+    w.page.wait_for_function("held => held.value?.ready", arg=previous)
+    w.home.failure = "check_prerequisites"
+    refresh.press("Enter")
+    w.has("Test connection lost. Try again.")
+    previous.evaluate("held => held.release()")
+    w.audit("refresh-failed")
+    w.has("Test connection lost. Try again.")
+    expect(connect).to_be_disabled()
+    expect(w.button("Restore backup")).to_be_disabled()
+    expect(refresh).to_be_focused()
+    w.home.failure = ""
+    w.click("Check again")
+    w.contains("Can use App credentials.")
+    expect(connect).to_be_enabled()
+
+
 def recovery(w):
     # Hold a single read for longer than the normal poll interval. A slow
     # gateway must not be flooded or have every response thrown away as stale.
@@ -1698,11 +1745,7 @@ def recovery(w):
     expect(w.field("Repository")).not_to_be_visible()
     w.close()
     w.audit("tool-missing")
-    w.nav("System")
-    w.home.tools["gh"] = True
-    w.home.staff = None
-    w.click("Refresh")
-    w.contains("Can use App credentials.")
+    refresh_prerequisites(w)
     w.nav("GitHub access")
     secret = w.home.secret
     pem = key()[1]
@@ -1865,7 +1908,6 @@ def run_browser_tasks(tasks, description):
 def scenarios(w):
     if not w.home.stale_dashboard:
         mixed_installation(w)
-        migrated_reader(w)
         secondary_chat(w)
     prerequisites(w)
     text_selection(w)

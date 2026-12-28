@@ -359,7 +359,9 @@ def scenarios(w):
     history = History(home.store, project)
     w.click("Refresh")
     w.has("Test configuration")
-    expect(w.root.locator(".gl-nav button")).to_have_text(["Projects", "Cards", "Stats", "Forum", "Settings"])
+    expect(w.root.locator(".gl-nav button")).to_have_text(
+        ["Projects", "Cards", "Merge Queues", "Stats", "Forum", "Settings"]
+    )
     expect(w.root.locator("nav")).to_have_count(1)
     workflow(w, history)
     repeat_saves(w, history)

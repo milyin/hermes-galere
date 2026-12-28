@@ -149,7 +149,7 @@ def test_take_keeps_current_thread_card_and_workflow_until_explicit_release(lab,
     assert [r["kind"] for r in after["events"][:3]] == ["session.detached", "session.terminal", "card.take"]
     command("Developer", key, "--release")
     row = lab.board()[key]
-    assert not row["hold"] and row["step"] == old["card"]["step"]
+    assert not row["hold"] and row["node"] == old["card"]["node"]
     assert row["snapshot"] == old["card"]["snapshot"]
 
 
@@ -177,7 +177,7 @@ def test_turn_finishes_under_the_hold_before_terminal_opens(lab, monkeypatch):
     command("Developer", key, "--take")
     assert opened == [new_thread]
     row = lab.board()[key]
-    assert row["step"] == 0 and row["hold"] == "controlled" and row["purpose"] == "resend"
+    assert row["node"] == "develop" and row["hold"] == "controlled" and row["purpose"] == "resend"
     lab.operator("card.release", card=key)
     lab.engine.dispatch()
     assert lab.active("Developer")["session"] == run["session"]
@@ -404,10 +404,10 @@ def test_repaired_card_cannot_send_a_message_to_an_old_cli(lab, monkeypatch):
 def test_terminal_renews_only_requested_installation_for_git_and_gh(tmp_path, monkeypatch):
     lab = Lab(
         tmp_path / "store",
-        repositories=[
-            dict(name="demo/project"),
-            dict(name="demo/docs"),
-            dict(name="demo/library", identities={"Developer": "library"}),
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/docs"),
+            dict(type="github_repository", name="demo/library", identities={"Developer": "library"}),
         ],
         apps=dict(
             default=dict(id=1, installation=10, slug="example"),

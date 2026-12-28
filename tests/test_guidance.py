@@ -76,7 +76,12 @@ def test_api_keeps_field_locations_without_raw_input(browser):
     assert "bad@email" not in text and "pattern" not in text and "missing,something" not in text
     assert "1–128" in result["fields"]["slots"]
     result = client(
-        "/action", json=dict(action="create", data={"config": project(repositories=[{"name": "bad url"}])})
+        "/action",
+        json=dict(
+            action="create",
+            build=api.LOADED_BUILD,
+            data={"config": project(resources=[{"type": "github_repository", "name": "bad url"}])},
+        ),
     ).json()
     assert set(result["fields"]) == {"resources.0.name"}
     assert "owner/repository" in result["error"]
@@ -103,12 +108,15 @@ def test_bad_request_envelope_explains_the_format(browser, route, body):
 def test_missing_values_and_unknown_commands_have_corrections(browser):
     client, lab = browser
     bad = client(
-        "/action", json=dict(action="configure", data={"project": lab.project, "config": project()})
+        "/action",
+        json=dict(
+            action="configure", build=api.LOADED_BUILD, data={"project": lab.project, "config": project()}
+        ),
     ).json()
     assert not bad["ok"] and "revision" in bad["error"]
     bad = client("/view", json=dict(action="instead")).json()
     assert not bad["ok"] and "overview" in bad["error"]
-    bad = client("/action", json=dict(action="instead")).json()
+    bad = client("/action", json=dict(action="instead", build=api.LOADED_BUILD)).json()
     assert not bad["ok"] and "docs/API.md" in bad["error"]
 
 
@@ -140,11 +148,16 @@ def test_installation_mismatch_explains_recovery_before_writes(browser, monkeypa
     assert not lab.service.read("overview", {})["project"]["paused"]
 
 
-@pytest.mark.parametrize("extra", [{}, {"build": api.LOADED_BUILD}])
-def test_current_webapp_and_existing_api_clients_can_write(browser, extra):
+def test_http_writes_require_a_current_build(browser, monkeypatch):
     client, lab = browser
-    result = client("/action", json=dict(action="pause", data=dict(project=lab.project), **extra)).json()
-    assert result["ok"] is True
+    monkeypatch.setattr(api, "import_key", lambda *a, **k: pytest.fail("A key must not be stored"))
+    body = dict(action="pause", data=dict(project=lab.project))
+    assert client("/action", json=body).json()["recovery"] == "reload"
+    key = dict(app_id=1, replace=False, pem="private-test-input")
+    assert client("/github-key", json=key).json()["recovery"] == "reload"
+    assert not lab.service.read("overview", {})["project"]["paused"]
+    build = client("/status").json()["build"]
+    assert client("/action", json={**body, "build": build}).json()["ok"]
     assert lab.service.read("overview", {})["project"]["paused"]
 
 
@@ -206,8 +219,10 @@ def test_owner_side_field_errors_survive_a_profile_switch(browser, monkeypatch):
     client, lab = browser
     monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
     monkeypatch.setattr(host, "hermes", lambda store, _cmd, _flag, nonce, **kw: owner.apply(store, nonce))
-    payload = project(repositories=[dict(name="demo/project", branch="bad branch")])
-    result = client("/action", json=dict(action="verify", data=dict(config=payload))).json()
+    payload = project(resources=[dict(type="github_repository", name="demo/project", branch="bad branch")])
+    result = client(
+        "/action", json=dict(action="verify", build=api.LOADED_BUILD, data=dict(config=payload))
+    ).json()
     assert not result["ok"] and "resources.0.branch" in result["fields"]
     with lab.store.transaction(read=True) as tx:
         assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'owner-%'")
@@ -372,7 +387,8 @@ def test_verify_distinguishes_label_from_access(status, expected):
 def test_prevent_ambiguous_request_fields(browser, route, action, name, value):
     client, lab = browser
     result = client(
-        "/" + route, json={"action": action, "data": {"project": lab.project, name: value}}
+        "/" + route,
+        json={"action": action, "build": api.LOADED_BUILD, "data": {"project": lab.project, name: value}},
     ).json()
     assert not result["ok"] and name in result["fields"]
 
@@ -426,7 +442,7 @@ def test_documented_configuration_matches_the_project_template():
     docs = Path(__file__).resolve().parents[1] / "docs"
     reference = (docs / "CONFIGURATION.md").read_text()
     setup = (docs / "SETUP.md").read_text()
-    example, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
+    example, merge, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
     two_apps = re.search(r"```yaml\n(.*?)\n```", setup, re.S)[1]
     workflow = documents.installed("workflow")
     parsed = documents.parse({"project": example, "workflow": workflow})
@@ -441,6 +457,7 @@ def test_documented_configuration_matches_the_project_template():
     assert parsed["schedules"]["intake"]["cron"] == "*/10 * * * *"
     yaml = YAML(typ="safe", pure=True)
     public = yaml.load(example) | yaml.load(two_apps)
+    public["resources"][0].update(yaml.load(merge))
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
     examples = yaml.load(workers)["workers"]
@@ -457,6 +474,11 @@ def test_documented_configuration_matches_the_project_template():
     assert local["harness"] == "ollama" and local["model"] == "qwen2.5-coder:7b"
     assert local["effort"] == "none" and not local["ollama_shell"]
     assert combined["resources"][0]["identities"]["Reviewer"] == "review"
+    policy = combined["resources"][0]["merge"]
+    assert policy["generators"]["galere-ui"][:2] == ["sh", "-ec"]
+    assert len(policy["checks"]) == 1
+    attributes = re.search(r"```gitattributes\n(.*?)\n```", reference, re.S)[1]
+    assert (docs.parent / ".gitattributes").read_text().strip() == attributes
     assert combined["pipelines"]["develop"]["states"]["review"]["step"] == "inspect"
     for section, fields in (
         ("Project fields", (*documents.PROJECT, "version")),

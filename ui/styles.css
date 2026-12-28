@@ -1116,6 +1116,47 @@
   cursor: pointer;
 }
 
+.gl-usage-pies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 20px;
+  padding: 0 19px 20px;
+}
+.gl-usage-pies figure {
+  margin: 0 auto;
+  width: min(100%, 300px);
+}
+.gl-usage-pies figcaption {
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.gl-pie {
+  width: 140px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: 12px auto;
+}
+.gl-usage-pies ul {
+  padding: 0;
+  margin: 0;
+}
+.gl-usage-pies li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto minmax(6ch, max-content);
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.gl-usage-pies i {
+  height: 10px;
+  border-radius: 2px;
+}
+.gl-usage-pies b {
+  white-space: nowrap;
+  text-align: right;
+}
 .gl-timeline {
   min-width: 610px;
   padding: 0 20px 16px;
@@ -1214,6 +1255,31 @@
 .gl-group {
   padding: 10px 0 7px;
   border-bottom: 1px solid var(--edge);
+}
+.gl-timeline-project h4 {
+  margin: 0;
+  padding: 3px 0;
+  background: var(--quiet);
+  border-bottom: 1px solid var(--edge);
+}
+.gl-timeline-project h5 {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.gl-timeline-project > p {
+  padding: 0 0 6px 38px;
+}
+.gl-root .gl-text-btn.gl-fold {
+  min-height: 30px;
+  padding: 0 6px 0 2px;
+  text-align: left;
+}
+.gl-fold svg {
+  flex: none;
+}
+.gl-fold[aria-expanded='true'] svg {
+  transform: rotate(90deg);
 }
 .gl-slot-tracks {
   display: grid;
@@ -1402,10 +1468,10 @@
   }
   .gl-head {
     min-height: 44px;
-    column-gap: 12px;
   }
+  .gl-head,
   .gl-nav {
-    column-gap: 12px;
+    column-gap: 8px;
   }
   .gl-nav button {
     gap: 4px;
@@ -3336,5 +3402,89 @@
   }
   .gl-heading .gl-row:has(> .gl-list-count) > .gl-btn {
     padding-inline: 7px;
+  }
+}
+
+.gl-queue-list {
+  padding: 0;
+  list-style: none;
+}
+.gl-queue-item {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1.6fr) minmax(118px, .7fr) minmax(0, 1.15fr) 9ch;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 19px;
+  border-top: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.gl-queue-head {
+  padding-block: 7px;
+  background: var(--bg);
+  color: var(--dim);
+  font-weight: 550;
+  font-size: 12px;
+}
+.gl-queue-item .gl-text-btn {
+  text-align: left;
+}
+.gl-queue-item .gl-row {
+  margin-top: 3px;
+  gap: 6px;
+}
+.gl-queue-item b {
+  color: var(--accent);
+}
+.gl-queue-item .gl-btn {
+  margin-top: 5px;
+}
+.gl-queue-position {
+  color: var(--dim);
+  font-weight: 600;
+}
+.gl-queue-event {
+  border-top: 1px solid var(--edge);
+}
+.gl-other-targets,
+.gl-queue-event small {
+  display: block;
+  margin-top: 3px;
+}
+.gl-queue-event summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@container (max-width: 720px) {
+  .gl-queue-item {
+    grid-template-columns: 2ch minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 13px;
+  }
+  .gl-queue-head {
+    display: none;
+  }
+  .gl-queue-item > :nth-child(4) {
+    grid-column: 2;
+  }
+  .gl-queue-item time {
+    font-size: 12px;
+    color: var(--dim);
+    text-align: right;
+  }
+}
+@container (max-width: 460px) {
+  .gl-queue-item > :nth-child(2) {
+    grid-column: 2 / -1;
+  }
+  .gl-queue-item > :nth-child(3) {
+    grid-column: 2;
+  }
+  .gl-queue-item > :nth-child(4) {
+    grid-column: 2 / -1;
+  }
+  .gl-queue-item time {
+    grid-row: 2;
+    grid-column: 3;
   }
 }

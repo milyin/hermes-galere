@@ -282,7 +282,7 @@ def test_repair_service_can_only_propose_conflict_blocks(tmp_path, monkeypatch):
     profile = dict(name="service", role="RepairService", project="")
     with pytest.raises(Error, match="merge proposal directly"):
         lab.service.staff(profile, "prepare", {"title": "Unexpected repair"})
-    for action in ("state.inspect", "state.propose", "state.apply", "propose"):
+    for action in ("state.inspect", "state.propose", "state.apply", "propose", "documents", "configure"):
         with pytest.raises(Error, match="merge proposal directly"):
             lab.service.staff(profile, action, {})
     with pytest.raises(Error, match="busy"):
@@ -482,7 +482,6 @@ def test_project_priority_defaults_and_validation(tmp_path):
     files = edit(lab)["files"]
     assert "priority: 1" in files["project"]
     old = {**files, "project": files["project"].replace("priority: 1\n", "")}
-    documents.validate_base("project", old["project"])
     cfg = documents.parse(old)
     assert cfg["priority"] == 1
     assert documents.render(cfg, old) == old
@@ -494,31 +493,15 @@ def test_project_priority_defaults_and_validation(tmp_path):
             Project.parse({**cfg, "priority": invalid})
 
 
-def test_legacy_template_without_optional_project_settings():
+@pytest.mark.parametrize("key", ["project_scratch_directory", "priority", "card_prefix", "github_card_name"])
+def test_project_template_needs_all_settings(key):
     template = documents.installed("project")
-    for key in ("project_scratch_directory", "priority", "card_prefix", "github_card_name"):
-        template = "".join(line for line in template.splitlines(True) if not line.startswith(key + ":"))
-    documents.validate_base("project", template)
+    incomplete = "".join(line for line in template.splitlines(True) if not line.startswith(key + ":"))
+    with pytest.raises(Error, match="Missing template field " + key):
+        documents.validate_base("project", incomplete)
 
 
-def test_saved_project_before_workspace_setting(tmp_path, monkeypatch):
-    old = documents.installed("project").replace("project_scratch_directory: ''\n", "")
-    with monkeypatch.context() as m:
-        new_templates(m, {"project": old})
-        files = documents.render(Project.parse(project()))
-        files["project"] = files["project"].replace("project_scratch_directory: ''\n", "")
-        lab = Lab(tmp_path)
-        key = lab.service.projects.create(documents.parse(files), files=files)
-    history = History(lab.store, key)
-    cfg = history.document()
-    assert cfg["project_scratch_directory"] == ""
-    assert history.revision() == history.git("rev-parse", "HEAD")
-    assert documents.render(cfg, files) == files
-    cfg["project_scratch_directory"] = str(tmp_path)
-    assert documents.parse(documents.render(cfg, files)) == cfg
-
-
-def test_typed_resources_and_old_project_files(tmp_path):
+def test_typed_resources_keep_settings_and_comments_across_git_backup(tmp_path):
     cfg = Project.parse(
         project(
             resources=[
@@ -539,87 +522,31 @@ def test_typed_resources_and_old_project_files(tmp_path):
     assert "type" not in cfg["backup"]
     assert "resources:" not in pair["workflow"]
 
-    def legacy(text):
-        return (
-            text.replace("resources:", "repositories:")
-            .replace("project_scratch_directory:", "workspace_root:")
-            .replace("    type: github_repository\n", "")
-            .replace("# Project scratch directory.", "# Cards scratch directory.")
-            .replace(
-                "# Project resources. Example entry: {type: github_repository, name: owner/repo, branch: main}",
-                "# Work repositories, registered App aliases and per-Worker defaults. Keep keys in Hermes.",
-            )
-        )
-
-    base = legacy(documents.installed("project"))
-    documents.validate_base("project", base)
-    old = {
-        **pair,
-        "project": legacy(pair["project"]).replace("branch: stable", "branch: stable  # production"),
-    }
-    assert documents.parse(old) == cfg
-    assert documents.render(cfg, old) == old
-
-    # Restore a real Git backup with both the original file and old template base.
+    pair["project"] = pair["project"].replace("branch: stable", "branch: stable  # production")
+    assert documents.render(cfg, pair) == pair
     lab, _, remote = setup(tmp_path)
     history = History(lab.store, lab.project)
-    history.commit("project.yaml", old["project"], "Old resource list")
-    history.commit(".galere/templates/project.yaml", base, "Previous template")
-    history.commit("workflow.yaml", old["workflow"], "Saved workflow")
+    history.commit("project.yaml", pair["project"], "Typed resources")
+    history.commit("workflow.yaml", pair["workflow"], "Saved workflow")
     history.git("push", str(remote), "HEAD:refs/heads/galere/active")
     restored = lab.service.projects.restore({"apps": cfg["apps"], "backup": {"name": "demo/config"}})
     with lab.store.transaction(read=True) as tx:
         assert tx.project(restored)["config"] == cfg
-    assert History(lab.store, restored).files() == old
-
-    merged = documents.merge("project", old["project"], base, documents.installed("project"))
-    assert documents.parse({**pair, "project": merged}) == cfg
-    changed = documents.render({**cfg, "slots": 2}, old)
+    assert History(lab.store, restored).files() == pair
+    changed = documents.render({**cfg, "slots": 2}, pair)
     assert documents.parse(changed) == {**cfg, "slots": 2}
-    for text in (merged, changed["project"]):
-        assert "# production" in text and "workspace_root:" not in text and "repositories:" not in text
-        assert "Cards scratch directory" not in text
-        assert text.count("type: github_repository\n") == 2
+    assert "# production" in changed["project"]
+    assert changed["project"].count("type: github_repository\n") == 2
 
 
-def test_reject_ambiguous_or_unsupported_resources():
+def test_reject_unknown_fields_and_unsupported_resources():
     pair = documents.render(Project.parse(project()))
-    with pytest.raises(Error, match="Use only resources"):
-        documents.parse({**pair, "project": pair["project"] + "\nrepositories: []\n"})
+    for key in ("repositories", "workspace_root"):
+        with pytest.raises(Error, match="Unknown setting"):
+            documents.parse({**pair, "project": pair["project"] + f"\n{key}: []\n"})
+        with pytest.raises(Error):
+            Project.parse(project(**{key: []}))
     with pytest.raises(Error, match="resources.0.type"):
         documents.parse({**pair, "project": pair["project"].replace("    type: github_repository\n", "", 1)})
     with pytest.raises(Error, match="resources.0.type"):
         documents.parse({**pair, "project": pair["project"].replace("type: github_repository", "type: wiki")})
-
-
-def test_legacy_config_and_reserved_worker_keep_their_resources(tmp_path):
-    from galere import workspace
-
-    def downgrade(data):
-        data["repositories"] = data.pop("resources")
-        for r in data["repositories"]:
-            del r["type"]
-
-    lab = Lab(
-        tmp_path / "data",
-        repositories=[dict(name="demo/project"), dict(name="demo/docs", branch="release")],
-        workspace_root=str(tmp_path),
-    )
-    cfg = config(lab)["config"]
-    expected = [dict(r) for r in cfg["resources"]]
-    downgrade(cfg)
-    cfg["workspace_root"] = cfg.pop("project_scratch_directory")
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE projects SET config=? WHERE id=?", json.dumps(cfg), lab.project)
-    card = lab.create()
-    lab.engine.tick()
-    run = lab.active("Developer")
-    assert workspace.directory(lab.store, run) == tmp_path / "cards" / card / "Developer"
-    assert run["context"]["project"]["resources"] == expected
-    downgrade(run["context"]["project"])
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE runs SET context=? WHERE id=?", json.dumps(run["context"]), run["id"])
-    lab.boot()
-    with lab.store.transaction(read=True) as tx:
-        assert tx.run(run["id"])["context"]["project"]["resources"] == expected
-        assert tx.project(lab.project)["config"]["resources"] == expected

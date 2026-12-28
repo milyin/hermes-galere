@@ -130,9 +130,10 @@ def test_operator_browse_and_join_are_distinct_from_staff_visibility(tmp_path, m
             lab.operator("forum." + action, topic=key, body="test")
     # The WebApp is the operator's surface even if viewing a managed profile.
     monkeypatch.setattr(host, "installation", lambda: (lab.store, pm.profile))
-    assert api.action({"action": "forum.join", "data": {"topic": key}})["ok"]
+    assert api.action({"build": api.LOADED_BUILD, "action": "forum.join", "data": {"topic": key}})["ok"]
     assert api.action(
         {
+            "build": api.LOADED_BUILD,
             "action": "forum.reply",
             "data": {"topic": key, "body": "Please explain.", "author": "RepairService"},
         }
@@ -556,6 +557,7 @@ def test_a_failed_immediate_delivery_does_not_make_the_operator_repeat_a_post(tm
     monkeypatch.setattr(type(lab.service), "engine", unavailable)
     result = api.action(
         {
+            "build": api.LOADED_BUILD,
             "action": "forum.create",
             "data": {"title": "Check the queue", "body": "@GitHubManager help", "project": lab.project},
         }

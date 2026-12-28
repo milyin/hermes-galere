@@ -46,10 +46,9 @@ def project(**overrides):
         operator="operator",
         label="build",
         schedules={},
+        resources=[dict(type="github_repository", name="demo/project", branch="main")],
         apps=dict(default=dict(id=1, installation=1, slug="example")),
     )
-    if "repositories" not in overrides:
-        cfg["resources"] = [dict(type="github_repository", name="demo/project", branch="main")]
     return {**cfg, **overrides}
 
 
@@ -182,7 +181,7 @@ class Forge:
         )
 
     def merge(self, run, url=PR, head=HEAD):
-        assert run["config"]["role"] == "Merger" and url in run["context"]["links"].values()
+        assert run["kind"] == "merge" and url in run["context"]["links"].values()
         actor = run["config"]["identity"][url.split("github.com/")[1].split("/pull")[0]]
         self.write("merge", actor, url=url, head=head)
         assert head == self.pulls[url]["head"]["sha"]
@@ -242,6 +241,9 @@ class Lab:
         if run["worker"] == "GitHubManager" and "forum" not in run["context"]:
             self.reconcile_sources()
         self.pending[run["request"]] = run
+        if run["kind"] == "merge":
+            self.record("merge.start", run=run["id"], card=run["card"], request=run["request"])
+            return
         if run["kind"] == "worker":
             runs.identify(
                 self.store, run, run["config"]["model"] or "test", thread="thread-" + run["session"]
@@ -279,6 +281,9 @@ class Lab:
 
     def reply(self, request, status="ready", raw=None, **data):
         run = self.pending.pop(request)
+        if run["kind"] == "merge":
+            complete(self.store, request, metrics=dict(merge_result=status, detail=data.get("reason", "")))
+            return run
         if status == "blocked":
             data.setdefault("reason", "Missing prerequisite")
         if raw is None:
@@ -318,3 +323,26 @@ class Lab:
 
     def tool(self, action, **data):
         return self.service.staff(self.profile, action, data)
+
+
+def queued_delivery(tx, project, number, urls, **options):
+    """Seed verified decisions for scheduling tests, independent of forge latency."""
+    source = next(iter(urls)).split("/pull/")[0] + "/issues/" + str(number)
+    links = {"task": source, **{f"delivery-{n}": u for n, u in enumerate(urls, 1)}}
+    card = cards.create(
+        tx,
+        tx.ident,
+        project,
+        dict(title=options.pop("title", f"Task {number}"), links=links, **options),
+        source=source,
+    )
+    row = tx.card(card)
+    proj = tx.project(project)
+    cards.bind(tx, row, proj)
+    cards.enter(tx, row, dict(row["snapshot"], state="decision"))
+    evidence = {
+        url: dict(head=f"{number * 197 + i:04x}" * 10, target=branch)
+        for i, (url, branch) in enumerate(urls.items())
+    }
+    cards.command(tx, project, card, "accept", dict(delivery=True, evidence={"pulls": evidence}))
+    return card

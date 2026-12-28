@@ -13,7 +13,6 @@ import {
   incoming,
   inputOf,
   insert,
-  integrates,
   nameError,
   placement,
   remove,
@@ -24,7 +23,7 @@ import {
   stepError,
 } from './pipeline-draft.mjs'
 
-const closed = (n) => ['prerequisites', 'close'].includes(n.operation)
+const closed = (n) => ['prerequisites', 'merge', 'close'].includes(n.operation)
 const at = (id) => '[data-node="' + id + '"] '
 const routeAt = (id, k) => at(id) + '[data-route="' + k + '"] '
 const kindOf = (n) => (n.step ? 'step' : n.operation ? 'operation' : 'wait')
@@ -108,7 +107,6 @@ function Choose({ id, result, replace = false }) {
   const commit = () => {
     if (!step || current || problem) return
     const target = old ? id : step.name
-    if (worker && cfg.workers[d.steps[key].worker].role === 'Merger') step.requires_closed = true
     action(
       (next) => {
         const pipeline = next.pipelines[pipe]
@@ -259,7 +257,7 @@ function StepFields({ id }) {
   )
   const invalid = nameError(p.states, id, 'position')
   const contract = catalog.checks[node.operation || node.wait]
-  const fixed = closed(node) || integrates(node, d.steps)
+  const fixed = closed(node)
   return (
     <div className="gl-inline gl-stack gl-step-fields">
       <div className="gl-form">
@@ -322,9 +320,10 @@ function Route({ id, k, sequence }) {
   const hint = conditions(bound, k, catalog)
   const value = routeName(route)
   const loop = route.to && sequence.indexOf(route.to) <= sequence.indexOf(id)
-  const fixed = node.operation && (k === 'pending' || k === 'closed')
+  const fixed = node.operation && fixedRoute('operation', k)
   const invalid = problem?.pipe === pipe && problem.step === id && problem.result === k
   const publication = bound?.choices?.[k]?.publish
+  const closes = node.operation === 'merge' && k === 'ready'
   const allowed = (r) => connects(d, p, node, k, r)
   const destinations = sequence.filter((to) => allowed({ to }))
   const transferrable = Object.entries(d.pipelines).filter(([pipeline]) => allowed({ pipeline }))
@@ -369,7 +368,7 @@ function Route({ id, k, sequence }) {
         </div>
         <div className="gl-go">
           {fixed ? (
-            <span>{k === 'pending' ? 'Wait for a change' : 'Complete card'}</span>
+            <span>{k === 'blocked' ? 'Wait for resolution' : k === 'pending' ? 'Wait for a change' : 'Complete card'}</span>
           ) : (
             <select
               aria-label={'Destination for ' + key + ' on ' + label}
@@ -414,7 +413,7 @@ function Route({ id, k, sequence }) {
           )}
         </div>
         <div className="gl-wire-action">
-          {!fixed && !route.wait && !['report', 'plan', 'integration'].includes(publication) && (
+          {!fixed && !route.wait && !closes && !['report', 'plan'].includes(publication) && (
             <Insert id={id} result={k} />
           )}
           {route.pipeline && !incompatible && (
@@ -501,7 +500,7 @@ function Step({ id, sequence }) {
               ? 'Wait for a decision'
               : 'Automatic check'}
           {node.stackable && ' · Stacking allowed'}
-          {(node.requires_closed || closed(node) || integrates(node, d.steps)) &&
+          {(node.requires_closed || closed(node)) &&
             ' · Needs closed prerequisites'}
         </small>
         <div className="gl-step-actions">

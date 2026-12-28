@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect
 
-from .usability import run_browser_tasks
+from .usability import hold_reply, run_browser_tasks
 
 
 def compact_navigation(w):
@@ -53,7 +53,13 @@ def recover_card(w, card, project, query, replacement, opener, view):
     keyboard.type(replacement)
     keyboard.press("Escape")
     visible_focus(w.button("Filter"))
-    for _ in range(4):  # Columns, New card, scroll region, card title
+    reopen_card(w, card, opener)
+
+
+def reopen_card(w, card, opener):
+    """Tab from Filter through Columns, New card and the scroll region."""
+    keyboard = w.page.keyboard
+    for _ in range(4):
         keyboard.press("Tab")
     visible_focus(opener)
     keyboard.press("Enter")
@@ -100,6 +106,36 @@ def phone_edits(w, card, project, name, renamed, title, revised):
     visible_focus(updated)
 
 
+def toolbar_rename(w, card):
+    """Close details before the refreshed results remove the opener."""
+    keyboard = w.page.keyboard
+    toolbar = w.field("Search all cards")
+    toolbar.fill("HAND-edited")
+    opener = w.button("Open card Draft the guide")
+    opener.press("Enter")
+    w.button("Edit").press("Enter")
+    w.field("Card name").fill("HAND-revised")
+    delayed = hold_reply(w, "overview")
+    w.button("Save card").press("Enter")
+    w.has("Card updated")
+    w.page.wait_for_function("held => held.value", arg=delayed)
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    visible_focus(opener)
+    delayed.evaluate("held => held.release()")
+    w.has("No cards match this search.")
+    visible_focus(toolbar)
+    expect(toolbar).to_have_value("HAND-edited")
+    expect(w.button("List")).to_have_attribute("aria-pressed", "true")
+    keyboard.press("ControlOrMeta+a")
+    keyboard.type("HAND-revised")
+    keyboard.press("Tab")
+    visible_focus(w.button("Filter"))
+    reopen_card(w, card, opener)
+    keyboard.press("Escape")
+    visible_focus(opener)
+
+
 def scenarios(w):
     def press(name):
         w.button(name).press("Enter")
@@ -112,7 +148,10 @@ def scenarios(w):
     home.now += 1
     second = home.create(
         name="Handbook",
-        repositories=[{"name": "team/guide"}, {"name": "team/docs", "branch": "release"}],
+        resources=[
+            {"type": "github_repository", "name": "team/guide"},
+            {"type": "github_repository", "name": "team/docs", "branch": "release"},
+        ],
     )
     home.scheduler(None, True, 1)
     cards = {}
@@ -162,13 +201,18 @@ def scenarios(w):
     w.audit("projects-phone")
     w.button("Portside").press("Enter")
     tabs = w.root.get_by_role("tablist", name="Project pages").get_by_role("tab")
-    expect(tabs).to_have_text(["Overview", "Cards", "Workflow", "Settings"])
+    expect(tabs).to_have_text(["Overview", "Cards", "Merge Queues", "Workflow", "Settings"])
     expect(tabs.first).to_be_focused()
     tabs.first.press("ArrowRight")
     expect(tabs.nth(1)).to_be_focused()
     expect(w.button("Open card Write the guide")).to_have_count(0)
     w.button("Open card Write the feature").wait_for()
     check_references(first, "PORT-42")
+    toolbar = w.field("Search all cards")
+    toolbar.fill("HAND-42")
+    w.has("No cards match this search.")
+    press("Clear search")
+    expect(w.button("Open card Write the feature")).to_be_visible()
     tabs.nth(1).press("End")
     expect(w.field("Project name")).to_have_value("Portside")
     compact_navigation(w)
@@ -195,19 +239,44 @@ def scenarios(w):
     w.page.keyboard.press("Escape")
     press("List")
     phone_edits(w, cards[second], second, "HAND-42", "HAND-edited", "Write the guide", "Draft the guide")
+    toolbar_rename(w, cards[second])
     navigate("Projects")
     press("Open cards · Handbook · 1")
-    phone_edits(w, cards[second], None, "HAND-edited", "HAND-42", "Draft the guide", "Write the guide")
+    phone_edits(w, cards[second], None, "HAND-revised", "HAND-42", "Draft the guide", "Write the guide")
     navigate("Cards")
-    w.page.set_viewport_size(dict(width=1280, height=860))
     press("Tree")
-    w.button("Filter").press("Enter")
+    press("Filter")
     expect(w.field("Project")).to_have_value(second)
-    w.field("Search cards").fill("Write")
+    w.field("Search cards").fill("guide")
     expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
     w.page.keyboard.press("Escape")
     expect(w.button("Filter")).to_be_focused()
     expect(feature).to_have_count(0)
+    toolbar.fill("port-42")
+    expect(feature).to_be_visible()
+    expect(guide).to_have_count(0)
+    toolbar.fill("42")
+    expect(feature).to_be_visible()
+    expect(guide).to_be_visible()
+    w.audit("card-search-phone")
+    press("Filter")
+    expect(w.dialog("Filter")).to_contain_text("2 of 2 cards")
+    expect(w.dialog("Filter")).to_contain_text("Filters paused")
+    expect(w.field("Project")).to_have_value(second)
+    expect(w.field("Search cards")).to_have_value("guide")
+    press("Clear toolbar search")
+    expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
+    w.field("Search cards").fill("PORT-42")
+    press("Done")
+    press("Search without filters")
+    expect(toolbar).to_have_value("PORT-42")
+    expect(feature).to_be_visible()
+    toolbar.fill("")
+    w.has("No cards match this view.")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    press("Filter")
+    w.field("Search cards").fill("Write")
+    press("Done")
     guide.press("Enter")
     expect(w.dialog("Card HAND-42")).to_contain_text(cards[second])
     press("Edit")

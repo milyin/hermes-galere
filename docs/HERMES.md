@@ -1,6 +1,6 @@
 # Hermes integration and recovery
 
-These are investigation notes for the [first-release design](../DESIGN.md). The initial experiments below informed the implementation. See [Contracts](CONTRACTS.md) for the current design and [Verification](VERIFICATION.md) for tests of the installed plugin.
+These notes describe the [design](../DESIGN.md) and its integration with Hermes. See [Contracts](CONTRACTS.md) for the interfaces and [Verification](VERIFICATION.md) for checks of the installed plugin.
 
 ## Keeping a Worker alive
 

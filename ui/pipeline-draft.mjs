@@ -25,14 +25,14 @@ export const countSlots = (prompt) => prompt.match(/(?<!\\)\{\{choices\}\}/g)?.l
 export function linkedOperation(p, route) {
   return route?.to && p.states[route.to]?.operation
 }
-export const integrates = (node, steps) =>
-  !!node.step && Object.values(steps[node.step]?.choices || {}).some((c) => c.publish === 'integration')
 // One rule for the diagram, links from Operations and draft validation. Keep
 // incompatible destinations in the draft until the operator chooses a new one.
 export function connects(d, p, node, key, route) {
   if (!routeName(route)) return false
   const output = d.steps[node.step]?.choices[key]?.publish
-  if (output === 'integration' || output === 'plan') return linkedOperation(p, route) === 'close'
+  if (node.operation === 'merge' && key === 'blocked') return route.wait === 'resolution'
+  if (node.operation === 'merge' && key === 'ready') return linkedOperation(p, route) === 'close'
+  if (output === 'plan') return linkedOperation(p, route) === 'close'
   if (output === 'report') return !!route.pipeline && inputOf(d.pipelines[route.pipeline]) === 'report'
   if (output === 'worklist' || output === 'gaps') {
     const target = route.pipeline ? d.pipelines[route.pipeline] : p
@@ -61,8 +61,7 @@ export function conditions(node, key, catalog) {
   const fields = requirements(node, key, catalog)
   const kind = node.choices?.[key]?.publish
   const label = own(catalog.publications, kind)?.title
-  const publication =
-    label && (kind === 'integration' ? 'Approved integration' : 'Signed ' + label.toLowerCase())
+  const publication = label && 'Signed ' + label.toLowerCase()
   return [publication, fields.length ? 'Needs ' + fields.join(', ') : ''].filter(Boolean).join(' · ')
 }
 
@@ -166,6 +165,7 @@ export function outcomes(kind, id, d, catalog) {
 
 export function fixedRoute(kind, key) {
   if (kind !== 'operation') return null
+  if (key === 'blocked') return { wait: 'resolution' }
   if (key === 'pending') return { wait: 'event' }
   if (key === 'closed') return { complete: true }
   return null
@@ -224,7 +224,7 @@ export function materialize(d, cfg) {
     states: renamed(p.states, (n) => ({
       ...clean(n),
       ...(n.step ? { step: display(d.steps[n.step]) } : {}),
-      ...(integrates(n, d.steps) ? { requires_closed: true } : {}),
+      ...(n.operation === 'merge' ? { requires_closed: true } : {}),
       on: Object.fromEntries(
         entries(n.on).map(([k, r]) => [
           choiceLabel(d, n, k),

@@ -22,13 +22,14 @@ from . import (
     ollama_shell,
     prompts,
     protocol,
+    queues,
     reassessment,
     runs,
     workspace,
 )
 from . import pipelines as flow
 from . import steps as library
-from .config import STAFF, InvalidFields, Project, Worker, can_assign, selected_app, settings
+from .config import STAFF, InvalidFields, Project, Worker, selected_app, settings
 from .forum import incident
 from .github import Apps
 from .store import Error, encode
@@ -73,7 +74,7 @@ def planning_evidence(tx, project):
     # Read a durable watermark. A routine scan, an Architect's own output or an
     # unchanged idle board never starts another pass. Missed timers are not queued.
     return tx.one(
-        """SELECT seq,kind,at FROM events WHERE project=? AND (
+        """SELECT seq,kind,at,card FROM events WHERE project=? AND (
             kind IN ('card.close','card.tracking','plan.reconsider','plan.evidence')
             OR (kind IN ('card.created','card.restart','card.unpark','card.release') AND
                 EXISTS(SELECT 1 FROM cards c WHERE c.id=events.card AND c.phase='tracking'))
@@ -95,8 +96,7 @@ def planning_context(tx, project, name, trigger):
     recent = tx.all(
         """SELECT c.links, max(e.seq) AS last_seen FROM events e JOIN cards c ON c.id=e.card
         WHERE e.project=? AND e.seq>? AND c.deleted IS NULL AND c.source IS NOT NULL AND c.hold=''
-        AND (c.phase='closed' OR coalesce(json_extract(c.snapshot,'$.input'),
-            json_extract(c.snapshot,'$.pipelines.' || json_extract(c.snapshot,'$.active') || '.input'),'task')!='report')
+        AND (c.phase='closed' OR json_extract(c.snapshot,'$.input') IS NOT 'report')
         AND e.kind IN ('card.close','result.applied','plan.reconsider')
         GROUP BY e.card ORDER BY last_seen DESC LIMIT 40""",
         project,
@@ -213,8 +213,7 @@ def pause_invalid_scratch(store, project=""):
     """Check current settings outside the write lock. Old card bindings are independent."""
     with store.transaction(read=True) as tx:
         rows = tx.all(
-            """SELECT id, revision, coalesce(json_extract(config,'$.project_scratch_directory'),
-                json_extract(config,'$.workspace_root')) AS root
+            """SELECT id, revision, json_extract(config,'$.project_scratch_directory') AS root
             FROM projects WHERE removed IS NULL AND paused=0 AND (?='' OR id=?)""",
             project,
             project,
@@ -239,8 +238,7 @@ def workspace_readings(store, project=""):
     """Probe configured and retained folders outside the reservation transaction."""
     with store.transaction(read=True) as tx:
         roots = tx.all(
-            """SELECT id AS project, coalesce(json_extract(config,'$.project_scratch_directory'),
-                json_extract(config,'$.workspace_root')) AS root
+            """SELECT id AS project, json_extract(config,'$.project_scratch_directory') AS root
             FROM projects WHERE removed IS NULL AND (?='' OR id=?)
             UNION SELECT json_extract(settings,'$.project'), json_extract(settings,'$.root')
             FROM options WHERE name GLOB 'workspace-*' AND (?='' OR json_extract(settings,'$.project')=?)""",
@@ -617,7 +615,11 @@ class Scheduler:
             agent["publications"] = state["publications"]
             context["step_prompt"] = state["prompt"]
             context["reason"] = card["reason"]
-            if library.has(state, "review") and card["source"] and card["generation"] > 1:
+            if (
+                library.has(state, "review")
+                and card["source"]
+                and (card["generation"] > 1 or tx.option("restart-publications-" + card["id"]))
+            ):
                 context["fresh_review"] = True
                 prior = tx.option("restart-review-" + card["id"])
                 if prior:
@@ -729,6 +731,22 @@ class Scheduler:
             )
         return why
 
+    def _loop(self, tx, project, card):
+        repeat = loops.repeated(tx, card)
+        if not repeat:
+            return False
+        reason, source_run = repeat
+        cards.change(tx, card, phase="stalled", reason=reason)
+        tx.notice(
+            "incident-" + card["id"],
+            "workflow",
+            "Pipeline loop · " + card["title"],
+            project=project,
+            card=card["id"],
+        )
+        incident(tx, {"project": project, "id": source_run, "card": card["id"]}, reason)
+        return True
+
     def reserve_next(self, project):
         return checked_transition(self.store, self.apps, lambda checked: self._reserve_next(project, checked))
 
@@ -756,6 +774,11 @@ class Scheduler:
             if pending:
                 return pending
             limits = settings(tx)
+            if card := queues.next_card(tx, project):
+                if not self._loop(tx, project, card):
+                    if self._resources(tx, project, metrics, limits, card=card):
+                        return None
+                    return queues.reserve(tx, proj, card)
             if slot_refusal(tx, proj, limits):
                 return None
             rows = cards.board(tx, project)
@@ -792,27 +815,18 @@ class Scheduler:
                 if not override and planning_busy(tx, project, access):
                     continue
                 invalid = (
-                    not can_assign(workers.get(name), state)
-                    or (library.has(state, "integration", "plan") and not card["acceptance"])
+                    name not in workers
+                    or (library.has(state, "plan") and not card["acceptance"])
                     or (library.has(state, "findings") and not cards.plan(tx, card).get("candidate"))
                 )
                 if not override and invalid:
-                    reason = f"Unavailable Worker or incompatible pipeline at step {card['step'] + 1}"
+                    position = " / ".join(filter(None, (card["active_pipeline"], card["node"])))
+                    reason = f"Unavailable Worker or incompatible pipeline at {position}"
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
                     incident(tx, {"project": project, "card": card["id"]}, reason)
                     continue
-                if not override and (repeat := loops.repeated(tx, card)):
-                    reason, source_run = repeat
-                    cards.change(tx, card, phase="stalled", reason=reason)
-                    tx.notice(
-                        "incident-" + card["id"],
-                        "workflow",
-                        "Pipeline loop · " + card["title"],
-                        project=project,
-                        card=card["id"],
-                    )
-                    incident(tx, {"project": project, "id": source_run, "card": card["id"]}, reason)
+                if not override and self._loop(tx, project, card):
                     continue
                 root = (
                     workspace.card_root(tx, card["id"])
@@ -997,13 +1011,18 @@ class Scheduler:
                     continue
                 if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
                     continue
-                rows = cards.board(tx, key).values()
+                board = cards.board(tx, key)
+                # The last review already led to approval. Wait for the
+                # publication result before asking the Architect to assess it.
+                if (
+                    latest["kind"] == "result.applied"
+                    and board.get(latest["card"], {}).get("phase") == "delivery"
+                ):
+                    continue
+                rows = board.values()
                 # Do not take the last available slots from a pending handoff,
                 # a final check, or an operator already waiting for a reply.
-                urgent = sum(
-                    r["eligible"] and (r["phase"] == "delivery" or cards.tracking(r) or cards.reporting(r))
-                    for r in rows
-                )
+                urgent = sum(r["eligible"] and (cards.tracking(r) or cards.reporting(r)) for r in rows)
                 urgent += tx.one(
                     """SELECT COUNT(DISTINCT m.card) AS total FROM messages m
                     JOIN sessions s ON s.id=m.session WHERE s.project=?""",
@@ -1016,7 +1035,12 @@ class Scheduler:
                     for r in rows
                 ):
                     continue
-                idle = not any(r["eligible"] or r["run"] for r in rows)
+                idle = not any(
+                    r["eligible"]
+                    or r["run"]
+                    or (r["phase"] == "delivery" and not r["hold"] and not r["waiting"])
+                    for r in rows
+                )
                 # Reconciliation can uncover work before the Manager admits its issues.
                 # Give that turn a chance to fill the queue before reacting to new evidence.
                 if idle and tx.one(
@@ -1113,6 +1137,49 @@ class Scheduler:
                 outcome = "held"
                 if row["hold"] == "controlled":
                     cards.change(tx, row, purpose="resend")
+            elif run["kind"] == "merge":
+                result = reply["metrics"].get("merge_result")
+                if reply["metrics"].get("approval_invalidated"):
+                    result = "stale"
+                if not result:
+                    # An interrupted publisher may have landed a subset. Its next
+                    # attempt always starts by reconciling all approved PRs.
+                    result = "retry"
+                detail = reason or reply["metrics"].get("detail", "")
+                if result == "retry" and row["failures"] >= settings(tx)["retries"]:
+                    result = "blocked"
+                if result in {"paused", "retry"}:
+                    cards.change(tx, row, reason=detail, failures=row["failures"] + int(result == "retry"))
+                    tx.event("merge.deferred", project, card=card, run=key, reason=detail)
+                else:
+                    dest = flow.destination(row["snapshot"], result)
+                    decision = before_approval(tx, self.store, row, dest, checked, detail)
+                    if isinstance(decision, _CheckScratch):
+                        return decision
+                    if decision:
+                        cards.advance(tx, row, result, reason=detail, run=key)
+                    loops.record(tx, row, run, result)
+                    if result == "stale":
+                        tx.event("approval.invalidated", project, card=card, run=key, reason=detail)
+                    elif result == "decline":
+                        # Reuse the restart protocol. In particular, an issue
+                        # comment accepting the first version cannot approve a fix.
+                        tx.set_option(
+                            "restart-publications-" + card,
+                            dict(generation=row["generation"], pulls=[], existing=[]),
+                        )
+                        for target in run["context"]["destinations"]:
+                            tx.event(
+                                "merge.returned",
+                                project,
+                                card=card,
+                                run=key,
+                                destination=target,
+                                reason=detail,
+                            )
+                outcome = result
+                reply["metrics"]["detail"] = detail
+                reason = ""
             elif row and cards.tracking(row) and reply["metrics"].get("reassess"):
                 cards.reconsider(tx, row, reason)
                 outcome, reason = "reassess", ""
@@ -1145,7 +1212,7 @@ class Scheduler:
                         result = cards.decode(reply["raw"], run)
                         if row:
                             publication = library.publication(cards.current(row), result["status"])
-                            if publication and publication != "integration":
+                            if publication:
                                 if (row["source"] or publication != "delivery") and (
                                     reply["metrics"].get("published") != publication
                                 ):
@@ -1240,12 +1307,14 @@ class Scheduler:
                 state,
                 reply["finish"],
                 outcome,
-                reason or "",
+                reason or (reply["metrics"].get("detail", "") if run["kind"] == "merge" else ""),
                 encode(reply["metrics"]),
                 encode(summary),
                 key,
             )
             tx.execute("DELETE FROM completions WHERE request=?", request)
+            if run["kind"] == "merge":
+                tx.execute("INSERT OR REPLACE INTO cleanup VALUES(?,?,?,NULL)", key, "jobs/" + key, project)
             if not project and run["kind"] == "worker":
                 tx.execute("DELETE FROM sessions WHERE id=?", run["session"])
             if run["job"]:
@@ -1330,6 +1399,7 @@ class Scheduler:
     def health(self):
         with self.store.transaction() as tx:
             limits = settings(tx)
+            queues.check_blocked(tx)
             tx.execute(
                 "DELETE FROM options WHERE name GLOB 'merge-proposal-*' AND json_extract(settings,'$.at')<=?",
                 tx.at - 86400,
@@ -1392,7 +1462,7 @@ class Scheduler:
         pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
             projects = tx.all(
-                """SELECT id, coalesce(json_extract(config, '$.priority'), 1) AS weight
+                """SELECT id, json_extract(config, '$.priority') AS weight
                    FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"""
             )
         while projects:

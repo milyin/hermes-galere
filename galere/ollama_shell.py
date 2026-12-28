@@ -114,12 +114,7 @@ class BackgroundCommand(Error):
 
 
 def _group_owners(tx, key):
-    owners = tx.option(key, {})
-    if isinstance(owners, list):
-        # Older supervisors stored only project membership. Until those groups
-        # exit we cannot exclude any card. New project jobs have a null owner.
-        return dict.fromkeys(owners, "*")
-    return {int(pgid): card for pgid, card in owners.items()}
+    return {int(pgid): card for pgid, card in tx.option(key, {}).items()}
 
 
 def remember_groups(tx, project, card, groups):
@@ -142,7 +137,7 @@ def check_cleanup(tx, project, card=None):
         return
     remaining = {}
     for pgid, owner in owners.items():
-        if card is not None and owner not in (card, "*"):
+        if card is not None and owner != card:
             remaining[pgid] = owner
             continue
         # The leader was reaped before registration. Never signal a stored

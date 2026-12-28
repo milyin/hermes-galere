@@ -44,9 +44,9 @@ Send JSON to `POST /view` or `POST /action`. The top-level object must contain a
 
 ### Installation checks
 
-From 0.1.1, the `overview` value and `GET /status` include two build identifiers. `build` was captured when the WebApp API loaded. `installed_build` comes from the current dashboard manifest on disk. Two releases can have the same version string and different build identifiers.
+The `overview` value and `GET /status` include two build identifiers. `build` was captured when the WebApp API loaded. `installed_build` comes from the current dashboard manifest on disk. Two releases can have the same version string and different build identifiers.
 
-The WebApp compares these with the identifier compiled into its own bundle before running any checks. It also sends that identifier as the optional top-level `build` field on requests. Existing clients can omit it. A mismatch on `/action` or `/github-key` returns `ok: false` with `error` and `recovery` before running the operation. Read requests remain available so the client can check again.
+The WebApp compares these with the identifier compiled into its own bundle before running any checks. Include the current top-level `build` on all writes. Read it from `GET /status` or `overview` and check that it matches `installed_build`. A mismatch on `/action` or `/github-key` returns `ok: false` with `error` and `recovery` before running the operation. Read requests remain available so the client can check again.
 
 | `recovery` | What the client should do |
 |---|---|
@@ -54,7 +54,7 @@ The WebApp compares these with the identifier compiled into its own bundle befor
 | `reload` | Preserve unsaved input and tell the operator to reload the tab. |
 | `restart` | Wait for the gateway to reload the plugin. If needed, arrange a gateway restart with the operator. |
 
-Check the result body even on HTTP 200. Preserve the draft during recovery and leave it to the operator to retry a write. An API predating these fields calls for [the same gateway check](SETUP.md#verify-an-update) before sending new commands.
+Check the result body even on HTTP 200. Preserve the draft during recovery and leave it to the operator to retry a write.
 
 When the mounted HTTP API is older, the WebApp can reach the reloaded plugin with the authenticated Hermes RPC `plugin.galere.webapp`. The `route` parameter accepts `status`, `view`, `action` or `github-key`. The read-only `status` result contains `version`, `build` and `installed_build`. The other three routes take the corresponding HTTP envelope in `body` with a required `build` and return the same response as the HTTP handler. The WebApp checks a read-only `overview` over this connection before using it. It never retries a write on another connection.
 
@@ -91,11 +91,12 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 | `diagnostics` | No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A failed update can include a fixed local `reason` without CLI output. A manual job can include its run ID. See [Diagnostic log](SCHEDULES.md#diagnostic-log). |
 | `check_scratch` | Supply `project_scratch_directory` as an absolute directory or an empty string for Hermes storage. Returns `ok` or a field `error` without changing the project. |
 | `workspace_usage` | Optional `project` and `card` filters. Returns a map from non-deleted card IDs to allocated bytes across all Workers in each card’s saved folder. Uses `du -sk` (KiB precision) and caches measurements for up to a minute. A missing folder returns zero even if a previous size was cached. An inaccessible root or failed measurement returns null. |
+| `merge.queues` | No fields. Returns `now` and one entry in `queues` per configured destination. Each has `id`, `name`, `branch`, `projects`, `paused`, approved `items` with their positions and actual run activity, and `recent` publications or returns. |
 | `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline, usage and `validation` data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Timeline runs can include a whole-run count in `metrics.tokens`. Samples retain `disk_mib` for Hermes storage. Optional `cpu_temperatures_c` maps each recognized CPU sensor name to its reading in °C. A temperature refusal has `reason` set to `cpu_temperature` and records `hottest_cpu_c` and `temperature_limit_c`. Optional `workspace_disks` maps each additional device ID to `free_mib` and the IDs of its `projects`. Shared devices appear once. Machine samples can also include `quotas.codex.primary` and `quotas.codex.secondary` with `remaining` (0–100 percent) and optional `minutes` (window length). A missing window has no reading. |
 | `forum.list`, `forum.read`, `forum.members` | [Forum topics, posts and participants](#forum). |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
 
-Project configuration uses a `resources` list. Each GitHub repository has `type: github_repository`, a `name` in `owner/repo` form and its own destination `branch`. The [project scratch directory](CONFIGURATION.md#project-scratch-directory) is configured separately. Older configuration inputs are [accepted on read](CONFIGURATION.md#project-resources-and-identities). Responses and field errors use the current names.
+Project configuration uses a `resources` list. Each GitHub repository has `type: github_repository`, a `name` in `owner/repo` form and its own destination `branch`. The [project scratch directory](CONFIGURATION.md#project-scratch-directory) is configured separately.
 
 Try this minimal `template` request without credentials. It validates the document without contacting GitHub. All values are illustrative.
 
@@ -164,7 +165,7 @@ The placement returns `destination: {"pipeline":"report"}`. At runtime Galère v
 
 ## Operator actions
 
-Use `POST /action`. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, `say`, `resume` and `remove` can also trigger reconciliation and dispatch when scheduling is enabled.
+Send the action and current `build` to `POST /action`. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, `say`, `resume` and `remove` can also trigger reconciliation and dispatch when scheduling is enabled.
 
 ### Connections and configuration
 
@@ -193,6 +194,7 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 | `remove_app` | Default profile and current envelope `build` only. Send a numeric `app_id` after confirming removal. Deletes the saved key from Hermes only if no project or service uses it. |
 | `repair_access` | Default profile and current envelope `build` only. Provide `enabled`, the current `repair_app` from overview as `expected` (initially null) and, when enabling, the assigned numeric `service_apps.RepairService` as `app_id`. Checks the repository grant before enabling. Disabling retains the assignment. |
 | `repair_apply`, `repair_publish` | Default profile and current envelope `build` only. Send the Galère repair `id` and its exact candidate `revision`. Manual application of a draft requires stopped automation and no outstanding runs. To publish a proposed or applied patch, include the verified `repair_app` as `app`. [Review the patch and publication contents first](SETUP.md#review-a-local-repair). |
+| `merge.pause` | Supply `destination` from `merge.queues` and Boolean `paused`. Pauses or resumes the branch across all projects. |
 | `settings` | Complete installation `settings`. Supply `expected` with the previous settings to prevent overwrites. Changes affect all projects. |
 | `profile` | `role`, plus `project` for `GitHubManager` and `ProjectManager`. `Technician` and `RepairService` are shared. Provisions a managed Hermes profile. |
 | `scheduler` | `enabled` and optional `minutes` (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured project scratch directory pauses the affected project. Stopping preserves individual pause flags. |
@@ -219,7 +221,7 @@ Supply `project` and, except when creating, `card`. Use the card name or ID from
 | `card.terminate`, `card.retry` | Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause. |
 | `card.route` | Request revision at a delivery decision or reassessment of an umbrella. To choose a step, use `card.restart`. |
 | `card.repair` | Replace an interrupted pipeline with `pipeline` and optional `worker`. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue. |
-| `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
+| `card.accept`, `card.close` | Local cards only. After review, approve without remote delivery (`delivery: false`). Close after verification. GitHub-linked cards require approval and closure through the external process. |
 | `card.restart` | Clear sessions and approval, save the previous nonempty card scratch directory and queue the latest workflow. Omit `step` to use the entry. To select a starting step, use a key from `detail` → `restart.steps`. Pass `restart.pipeline` as `pipeline` alongside `step` to reject a changed pipeline name. The `workspace.saved` event identifies the recovery folder and checkouts. |
 | `card.delete` | Clear session associations, remove active checkouts and release the issue for fresh intake. Neither restart nor deletion undoes a published change. |
 
@@ -247,7 +249,7 @@ While a terminal controls the card, `say`, scratch directory removal, restart an
 
 Use **Import .pem** or `hermes galere-import-key --help`. Only the interactive terminal accepts a path. For a pipe, give `--app-id` and send the PEM contents on standard input. `--replace` explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. `hermes galere-pulse` is an internal scheduler entry point and can launch work.
 
-The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB), `replace` (boolean) and the optional `build` as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
+The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB), `replace` (boolean) and the current `build` as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
 
 ## Forum
 
@@ -290,13 +292,15 @@ Compare the results with `cards`, including active cards whose label has changed
 Both the GitHub Manager and the Technician can supply card names, IDs, full GitHub issue URLs or current delivery PR URLs in `dependencies` and its optional subset `require_closed`. Each URL must identify exactly one card in the project. Galère resolves references and validates the graph in the same transaction. The stored values are card IDs. The two roles use the action differently.
 
 - **GitHub Manager** can include these fields in `intake` for a new or reopened issue. Repeating intake for an open card leaves it unchanged. To reconcile a tracked card, call `dependencies` with `card` and the complete prerequisite list. Omitting `require_closed` preserves this requirement for retained edges. Use `require_closed: []` to allow stacking on all dependencies. Check `waiting` before calling `retry` once for a Worker blocked solely on those prerequisites.
-- **Technician** reads the Worker’s `reason` in `health.problems` and checks `cards` for the project. Use `dependencies` with `project`, `card` and the reported prerequisites. It adds requirements and retries the blocked step into a [dependency wait](CARDS.md#priority-and-dependencies) in one transaction. It preserves existing edges and closure requirements. The card must have no hold or linked operator question. At least one supplied prerequisite must still prevent dispatch. Verify `waiting` with `cards`. No separate retry is needed.
+- **Technician** reads the Worker’s `reason`, `active_pipeline` and `node` in `health.problems` and checks `cards` for the project. Use `dependencies` with `project`, `card` and the reported prerequisites. It adds requirements and retries the blocked step into a [dependency wait](CARDS.md#priority-and-dependencies) in one transaction. It preserves existing edges and closure requirements. The card must have no hold or linked operator question. At least one supplied prerequisite must still prevent dispatch. Verify `waiting` with `cards`. No separate retry is needed.
 
 A [Developer report without a PR](CONTRACTS.md#report-discussions) transfers the card to the report discussion pipeline. Use `active_pipeline` and `node` to locate the configured step. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. When `destination.wait` is `proposal`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 
 For objective operations, `catalog.publications` includes [two choices for further work](CONTRACTS.md#worker-publications). Use `publish: worklist` for a signed checklist with outstanding tasks and `publish: gaps` for a review requesting changes. The preview validates the required `links.plan` or `links.report` field. Source lookups and signature checks happen during execution. Neither publication supplies evidence for the next approval.
 
 Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. Galère refreshes plans before each scheduled Manager turn. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
+
+When `destination.wait` is `objective`, use `links.report` for the latest independent review and `source` for the umbrella. The optional `objective_closure` shows the last observed closure or a `reason` it cannot establish consent. Call `confirm` with just `card` for a qualifying completed closure. Otherwise supply the permalink of a fresh operator approval as `comment`. Use `close` at the closure step even if GitHub already shows the issue as closed.
 
 ### Local state repair
 
@@ -307,6 +311,16 @@ Only the managed Repair Service can call the following `galere_staff` actions. T
 3. After the [operator authorizes the proposal](SETUP.md#review-a-local-repair), call `state.apply` with only `topic`. The latest post must be the operator’s exact authorization in that open topic. The service rechecks the object and build, updates local state, records the authorization post and change in `repair.applied` and closes the topic in one transaction. Repeating an applied request returns `{"changed":false}`.
 
 The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to `closed` uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.
+
+### Project configuration repair
+
+The managed Repair Service can edit an existing project through `galere_staff` with the operator’s project editing permissions, including merge checks and generators. Template proposal and automatic patch reassessment turns have narrower permissions and cannot save project settings.
+
+1. Supply `project` to `configuration` for the current config and revision. Use `documents` with the same read and preview operations as the WebApp for YAML.
+2. After testing, call `configure` with `project`, the current `revision` and one of `config` (complete object), `files` (both YAML documents) or `changes` (complete replacements for selected top-level fields). For instance, `changes.resources` replaces the entire repository list. Keep the other repositories, commands and identity mappings.
+3. The normal project save validates settings, checks changed access and rejects stale revisions. It returns the saved Git revision and records `config.updated` with actor `RepairService`. Verify and report the change in Forum.
+
+A missing generator stops the [merge queue](CARDS.md#merge-queues) with `missing_generators` in the run metrics. The scheduler retries that step only when the approved PR head and destination still match the run and the destination has all those names. Other blocks need a separate retry after verification.
 
 ### Galère code repairs
 

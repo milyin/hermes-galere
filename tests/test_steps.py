@@ -34,11 +34,11 @@ def test_three_short_routes_and_placement_independent_operations():
         "report",
         "umbrella",
     ]
-    assert cfg["loop_limit"] == 3 and len(cfg["steps"]) == 7
+    assert cfg["loop_limit"] == 3 and len(cfg["steps"]) == 6
     assert "signals" not in cfg
     catalog = flow.catalog()
     assert "assignments" not in catalog
-    assert set(catalog["builtins"]) == {"subtasks", "close"}
+    assert set(catalog["builtins"]) == {"subtasks", "merge", "close"}
     assert catalog["waits"].keys() == {"delivery", "proposal", "objective"}
     assert {k: list(p["states"]) for k, p in cfg["pipelines"].items()} == {
         "develop": ["develop", "review", "decision", "merge", "close"],
@@ -113,9 +113,9 @@ def test_publications_cannot_lose_their_destination_or_bypass_approval(
         Project.parse(cfg)
 
 
-def test_only_the_approved_operation_can_hold_an_integration_grant():
+def test_review_and_delivery_need_separate_operations():
     cfg = defaults()
-    cfg["steps"]["merge"]["choices"]["decline"]["publish"] = "delivery"
+    cfg["steps"]["review"]["choices"]["decline"]["publish"] = "delivery"
     with pytest.raises(Error, match="separate operations"):
         Project.parse(cfg)
 
@@ -229,9 +229,11 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     lab.operator("configure", **edit)
     lab.act("Developer")
     old = lab.active("Reviewer")
-    assert "Prioritize backwards compatibility." not in lab.trace[-1]["prompt"]
-    assert steps.ROLE_PROMPTS["Reviewer"] in lab.trace[-1]["prompt"]
     prompt = lab.trace[-1]["prompt"]
+    assert "Prioritize backwards compatibility." not in prompt
+    assert steps.ROLE_PROMPTS["Reviewer"] in prompt
+    assert "documentation and examples" in prompt and "obscure the lesson" in prompt
+    assert "public API" in prompt and "without workarounds" in prompt and "asymmetries" in prompt
     assert "clean the entire card scratch directory across all Workers" in prompt
     assert "tracked and match origin" in prompt and "unpushed commits" in prompt
     assert "Preserve unpublished work and evidence" in prompt
@@ -246,12 +248,12 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     assert new["config"]["effort"] == "low"
     assert "Test the failure path." in lab.trace[-1]["prompt"]
     assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
-    assert "Before returning a positive review" not in lab.trace[-1]["prompt"]
+    assert steps.ROLE_PROMPTS["Reviewer"] not in lab.trace[-1]["prompt"]
     assert lab.board()[second]["snapshot"]["loop_limit"] == 9
 
 
 @pytest.mark.parametrize("kind", ["add", "remove", "rename", "fields", "delete"])
-@pytest.mark.parametrize("actor", ["operator", "ProjectManager"])
+@pytest.mark.parametrize("actor", ["operator", "ProjectManager", "RepairService"])
 def test_atomic_choice_and_route_edits_apply_to_all_write_interfaces(tmp_path, kind, actor):
     lab = Lab(tmp_path)
     edit = lab.tool("configuration")
@@ -273,14 +275,14 @@ def test_atomic_choice_and_route_edits_apply_to_all_write_interfaces(tmp_path, k
         node["step"] = "audit"
     # The complete graph validates against its own operations, including every route.
     Project.parse(cfg)
-    if actor == "ProjectManager":
-        with lab.store.transaction() as tx:
-            tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", "pm", actor, lab.project)
-        profile = {"name": "pm", "project": lab.project, "role": actor}
     if actor == "operator":
         lab.operator("configure", **edit)
     else:
-        lab.service.staff(profile, "configure", edit)
+        scope = lab.project if actor == "ProjectManager" else ""
+        with lab.store.transaction() as tx:
+            tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", "editor", actor, scope)
+        profile = {"name": "editor", "project": scope, "role": actor}
+        lab.service.staff(profile, "configure", dict(edit, project=lab.project))
     history = History(lab.store, lab.project)
     assert history.git("rev-parse", "HEAD") != edit["revision"]
     assert config(lab)["config"] == history.document() == cfg
@@ -422,7 +424,6 @@ def test_custom_review_name_routes_to_configured_acceptance(tmp_path):
     cfg = defaults()
     rename_choice(cfg, "develop", "review", "accept", "passed")
     rename_choice(cfg, "develop", "develop", "ready", "publish")
-    rename_choice(cfg, "develop", "merge", "ready", "integrated")
     lab = Lab(tmp_path, **cfg)
     card = intake(lab)
     lab.forge.publish(lab.active("Developer"))
@@ -432,15 +433,15 @@ def test_custom_review_name_routes_to_configured_acceptance(tmp_path):
     lab.forge.approve()
     lab.tool("confirm", card=card)
     lab.engine.tick()
-    lab.forge.merge(lab.active("Merger"))
-    lab.act("Merger", "integrated")
+    lab.forge.merge(lab.active("Merge queue"))
+    lab.act("Merge queue", "ready")
     lab.tool("close", card=card)
     assert lab.board()[card]["closed"]
     assert transitions(lab, card) == [
         ("develop", "publish"),
         ("review", "passed"),
         ("decision", "approve"),
-        ("merge", "integrated"),
+        ("merge", "ready"),
         ("close", "closed"),
     ]
 
@@ -644,7 +645,7 @@ def test_repeated_confirmation_of_same_delivery_is_not_fresh_human_input(tmp_pat
     lab = Lab(tmp_path, **looping(1))
     card = deliver(lab)
     agreement(lab, card)
-    lab.act("Merger", "stale")
+    lab.act("Merge queue", "stale")
     assert lab.board()[card]["phase"] == "approval"
     lab.tool("confirm", card=card)
     lab.engine.tick(timers=False)
@@ -772,16 +773,14 @@ def test_delivery_check_validates_every_link_before_review(tmp_path, secondary):
 
 
 @pytest.mark.parametrize("conflict", [{"mergeable": False}, {"mergeable": None, "mergeable_state": "dirty"}])
-def test_conflicting_delivery_returns_to_its_author_before_review(tmp_path, conflict):
+def test_mergeability_hint_does_not_send_a_delivery_back_before_review(tmp_path, conflict):
     cfg = defaults()
     rename_choice(cfg, "develop", "develop", "ready", "publish")
     lab = Lab(tmp_path, **cfg)
     card = intake(lab)
     dev = lab.active("Developer")
     prompt = prompts.worker(dev, "", [])
-    assert "Before testing and publishing each PR" in prompt
-    assert "merge the latest base branch into the PR branch" in prompt
-    assert "Only the Merger may merge a PR into its base after approval" in prompt
+    assert "Only the merge queue integrates approved PRs" in prompt
     stacked = PR + "3"
     lab.forge.publish(dev)
     lab.forge.publish(dev, url=stacked, base="parent")
@@ -791,19 +790,11 @@ def test_conflicting_delivery_returns_to_its_author_before_review(tmp_path, conf
     links = {"task": ISSUE, "delivery": PR, "delivery-2": stacked}
     status = "publish"
     lab.act("Developer", status, links=links)
-    retry = lab.active("Developer")
-    assert retry["session"] == dev["session"] and retry["purpose"] == "resend"
-    reason = retry["context"]["previous_error"]
-    assert "Merge conflicts" in reason and stacked in reason and "retest" in reason
-    assert lab.board()[card]["links"] == {"task": ISSUE}
-    assert transitions(lab, card) == []
-
-    pull.update(mergeable=True, mergeable_state="behind", head={"sha": "2" * 40})
-    lab.act("Developer", status, links=links)
+    assert transitions(lab, card) == [("develop", "publish")]
     assert lab.active("Reviewer")["context"]["links"] == links
 
 
-def test_pending_mergeability_rechecks_the_same_reply_before_review(tmp_path, monkeypatch):
+def test_pending_mergeability_does_not_block_independent_review(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     intake(lab)
     dev = lab.active("Developer")
@@ -822,4 +813,4 @@ def test_pending_mergeability_rechecks_the_same_reply_before_review(tmp_path, mo
     result = runtime.verify_available(
         lambda: runtime.verify_worker(manager, dev, raw), lambda: None, runtime.logs.Log(lab.store, dev)
     )
-    assert delays == [1] and result == {"published": "delivery", "delivery_heads": {PR: pull["head"]["sha"]}}
+    assert delays == [] and result == {"published": "delivery", "delivery_heads": {PR: pull["head"]["sha"]}}

@@ -9,7 +9,7 @@ import pytest
 
 from galere import activation, diagnostics, host, patches, profiles, reassessment, repairs, updates
 from galere.repairs import _git
-from galere.store import Error, Tx, encode
+from galere.store import Error, Tx
 
 from .fake import Lab
 from .test_operations import profile
@@ -276,30 +276,22 @@ def test_stacked_repairs_and_same_build_revision_change(installed):
     assert app.lab.active(ROLE)["config"]["review"] != current
 
 
-@pytest.mark.parametrize("extra", [False, True])
-def test_legacy_migration_requires_an_exact_match_and_explains_unrelated_edits(installed, extra):
+def test_update_never_adopts_an_unmanaged_patch(installed):
     app = installed
     key = app.prepare()
     details = app.call("propose", id=key, **EVIDENCE)
     _git(app.root, "apply", patch=Path(details["patch"]).read_bytes())
+    original = _git(app.root, "diff")
+    assert original
     app.patch.setattr(activation, "LOADED_BUILD", activation.installed_build())
-    details.update(applied_build=activation.LOADED_BUILD)
-    with app.store.transaction() as tx:
-        tx.execute("UPDATE repairs SET details=? WHERE id=?", encode(details), key)
     latest = app.upstream()
-    if extra:
-        edit = app.root / "docs/keep-me.txt"
-        edit.write_text("unrelated\n")
-        with pytest.raises(Error, match="No edits were discarded"):
-            with diagnostics.operation(app.store, "update_plugin", {}):
-                app.update(latest, button=True)
-        assert edit.read_text() == "unrelated\n" and not patches.replacement(app.base)
-        report = app.lab.service.read("diagnostics", {})[0]
-        assert report["state"] == "failed" and report["reason"] == updates.DIRTY
-        assert "keep-me" not in str(report)
-    else:
-        app.update(latest, button=True)
-        assert app.record(key)["status"] == "reassessing"
+    with pytest.raises(Error, match="No edits were discarded"):
+        with diagnostics.operation(app.store, "update_plugin", {}):
+            app.update(latest, button=True)
+    assert _git(app.root, "diff") == original
+    assert not patches.replacement(app.base)
+    report = app.lab.service.read("diagnostics", {})[0]
+    assert report["state"] == "failed" and report["reason"] == updates.DIRTY
 
 
 @pytest.mark.parametrize("stage", ["intent", "files", "ref"])
@@ -313,7 +305,7 @@ def test_crash_after_preparing_the_switch_restores_previous_active_repair(instal
     patch = Path(details["patch"]).read_bytes()
     _, after = patches._stage(app.base, before, patch, key)
     with app.store.transaction() as tx:
-        tx.set_option("patch-switch", dict(key=key, base=app.base, before=before, after=after, legacy=False))
+        tx.set_option("patch-switch", dict(key=key, base=app.base, before=before, after=after))
     if stage != "intent":
         _git(app.root, "read-tree", "-m", "-u", patches._tree(before), patches._tree(after))
     if stage == "ref":
@@ -361,7 +353,7 @@ def test_review_role_is_limited_to_its_assigned_repair(installed):
     help = app.call("help")
     assert help["first_read"] == dict(action="repairs", data={"id": key})
     assert set(help["actions"]) == reassessment.REVIEW_ACTIONS
-    for action in ("state.apply", "upstream.publish", "forum.create", "retain"):
+    for action in ("state.apply", "upstream.publish", "forum.create", "retain", "documents", "configure"):
         with pytest.raises(Error, match="only for automatic reassessment"):
             app.call(action)
     with pytest.raises(Error, match="assigned repair"):
@@ -472,29 +464,6 @@ def test_updater_diagnostics_classify_refusals_without_storing_command_output(
     item = lab.service.read("diagnostics", {})[0]
     assert item["state"] == "failed"
     assert expected in item["reason"] and "private" not in str(item)
-
-
-def test_legacy_stack_migrates_in_application_order_with_no_file_writes(installed):
-    app = installed
-    keys = []
-    for text in ("First legacy instruction.\n", "First legacy instruction.\nSecond legacy instruction.\n"):
-        key = app.prepare(text=text)
-        details = app.call("propose", id=key, **EVIDENCE)
-        _git(app.root, "apply", patch=Path(details["patch"]).read_bytes())
-        app.patch.setattr(activation, "LOADED_BUILD", activation.installed_build())
-        details.update(applied_build=activation.LOADED_BUILD)
-        with app.store.transaction() as tx:
-            tx.execute("UPDATE repairs SET details=? WHERE id=?", encode(details), key)
-            tx.event("repair.installed", repair=key)
-        app.lab.t += 60
-        keys.append(key)
-    installed_before = (app.root / SOURCE).stat()
-    app.reload()
-    assert app.option("local-patch")["repairs"] == keys
-    assert (app.root / SOURCE).stat().st_mtime_ns == installed_before.st_mtime_ns
-    assert not _git(app.root, "status", "--porcelain")
-    app.update(app.upstream(), button=True)
-    assert [app.record(k)["status"] for k in keys] == ["reassessing", "reassessing"]
 
 
 @pytest.mark.parametrize("defect", ["syntax", "metadata", "unstamped"])

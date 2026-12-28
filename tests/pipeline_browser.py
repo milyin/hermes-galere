@@ -10,6 +10,7 @@ from galere.scheduler import complete
 
 from .fake import ISSUE, PR, Forge, item, reply_evidence
 from .layout import tab_through
+from .queues_browser import scenarios as merge_queues
 from .usability import run_browser_tasks
 
 
@@ -35,7 +36,6 @@ def scenarios(w):
     for previous, name in (
         ("Developer", "Builder"),
         ("Reviewer", "Auditor"),
-        ("Merger", "Integrator"),
         ("Architect", "Planner"),
     ):
         w.click("Edit " + previous)
@@ -735,3 +735,4 @@ def exercise_discussion_and_goal(w, manager, forge):
 
 if __name__ == "__main__":
     run_browser_tasks(scenarios, __doc__)
+    run_browser_tasks(merge_queues, "Inspect approved deliveries and control their shared queues.")

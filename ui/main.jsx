@@ -24,19 +24,21 @@ import { Forum } from './forum'
 import { Workflow } from './pipeline-editor'
 import { DeveloperSettings, ProjectPage, Settings } from './settings'
 import { Diagnostics, operationName, traceId } from './diagnostics'
+import { MergeQueues } from './merge-queues'
 import styles from './styles.css'
 
-const pages = { Projects, Cards, Stats, Forum, Settings }
+const pages = { Projects, Cards, 'Merge Queues': MergeQueues, Stats, Forum, Settings }
 const projectPages = {
   Overview: { label: 'Overview', component: Overview },
   ProjectCards: { label: 'Cards', component: Cards },
+  ProjectQueues: { label: 'Merge Queues', component: MergeQueues },
   Workflow: { label: 'Workflow', component: Workflow },
   Project: { label: 'Settings', component: ProjectPage },
 }
 const projectTabs = Object.fromEntries(Object.entries(projectPages).map(([id, page]) => [page.label, id]))
 
-function ProjectView({ page, visit }) {
-  const { state, project, go } = useApp()
+function ProjectView({ page, visit, projectId }) {
+  const { state, go } = useApp()
   const { label, component: Page } = projectPages[page]
   return (
     <Tabs
@@ -44,7 +46,7 @@ function ProjectView({ page, visit }) {
       context={
         <div className="gl-row gl-breadcrumb">
           <Button tone="ghost" icon="left" onClick={() => go('Projects')}>All projects</Button>
-          <strong>{projectName(state, project.id)}</strong>
+          <strong>{projectName(state, projectId)}</strong>
         </div>
       }
       focusOnMount
@@ -52,26 +54,13 @@ function ProjectView({ page, visit }) {
       selected={label}
       choose={(next) => go(projectTabs[next])}
     >
-      <Page key={visit} scoped />
+      <Page key={visit} scoped projectId={projectId} />
     </Tabs>
   )
 }
 
-// GALERE_BUILD is stamped into the installed bundle by build.mjs. Pre-0.1.1
-// routers have no build identity and may not know the new action names.
-// After SQLite migration a previous HTTP mount can fail before supplying
-// its build. Only negotiate this known response on the read-only overview.
-function staleOverview(reply) {
-  if (reply?.ok) return recoveryFor(reply.value) === 'restart'
-  return (
-    reply?.ok === false &&
-    reply.error === 'This data needs a newer Galère. Restore the matching plugin version.'
-  )
-}
-
 function recoveryFor(overview) {
-  if (!overview?.build) return 'restart'
-  if (!overview.installed_build) return 'incomplete'
+  if (!overview?.build || !overview.installed_build) return 'incomplete'
   if (overview.build !== overview.installed_build) return 'restart'
   return overview.build !== GALERE_BUILD ? 'reload' : ''
 }
@@ -137,9 +126,14 @@ function App({ ctx, selection }) {
   const [state, setState] = useState()
   const [project, setProject] = useState('')
   const [page, setPage] = useState('Projects')
-  const installation = ['Projects', 'Cards', 'Stats'].includes(page)
+  const globalList = ['Projects', 'Cards', 'Merge Queues', 'Stats'].includes(page)
+  const installation = globalList || page === 'ProjectQueues'
   const [{ destination, visit }, jump] = useState({ destination: '', visit: 0 })
   const [stack, setStack] = useState([])
+  // A shared queue stays on the project the operator visited. Only the open
+  // sheets need the owning project's full workflow and card data.
+  const sheetOwner = page === 'ProjectQueues' ? stack[0]?.project : undefined
+  const overviewProject = sheetOwner || project
   const [pending, busy] = useState(false)
   const [revision, reload] = useState(0)
   const [notice, announce] = useState()
@@ -174,7 +168,12 @@ function App({ ctx, selection }) {
       const gateway = () => host.request('plugin.galere.webapp', { route, body }, timeoutMs)
       if (direct.current) return gateway()
       const reply = await ctx.rest('/' + route, { method: 'POST', body, timeoutMs })
-      if (route === 'view' && body.action === 'overview' && staleOverview(reply)) {
+      if (
+        route === 'view' &&
+        body.action === 'overview' &&
+        reply?.ok &&
+        recoveryFor(reply.value) === 'restart'
+      ) {
         try {
           const live = await gateway()
           if (live?.ok && live.value?.build && live.value.build === live.value.installed_build) {
@@ -253,11 +252,8 @@ function App({ ctx, selection }) {
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry, log: e.log })
   const retryRead = () => {
     announce()
-    if (
-      !blocked.current &&
-      root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]') &&
-      !setup.checking
-    )
+    // Explicit Refresh supersedes an in-flight check. Only the newest reply is applied.
+    if (!blocked.current && root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]'))
       setup.retry()
     reload((n) => n + 1)
   }
@@ -272,7 +268,7 @@ function App({ ctx, selection }) {
         warn('Waiting for updated data from Hermes. Check your connection if this continues.')
     }, 5000)
     try {
-      const data = await read('overview', { project, compact: true, installation })
+      const data = await read('overview', { project: overviewProject, compact: true, installation })
       if (seq.current === n) {
         warn('')
         const reason = recoveryFor(data)
@@ -322,7 +318,7 @@ function App({ ctx, selection }) {
       ++seq.current
       clearTimeout(timer)
     }
-  }, [project, revision, installation])
+  }, [overviewProject, revision, installation])
   useEffect(() => {
     if (!notice || notice.error) return
     const t = setTimeout(() => announce(), 5000)
@@ -335,7 +331,7 @@ function App({ ctx, selection }) {
       ask('Discard changes', 'You’ll lose your unsaved changes. Cancel to continue editing.', work)
     else work()
   }
-  const go = (next, target = '', projectId) => {
+  const go = (next, target = '', projectId = sheetOwner) => {
     if (page === next && !target && !projectId) return
     guard(() => {
       announce()
@@ -370,7 +366,7 @@ function App({ ctx, selection }) {
       // Nested editors then use the same local config and dependency choices as Overview.
       const owner = data.project || data.row?.project ||
         (data.card && state.allCards?.find((row) => row.id === data.card)?.project)
-      if (installation && owner && state.boards?.[owner]) setProject(owner)
+      if (globalList && owner && state.boards?.[owner]) setProject(owner)
       setStack((s) => [...s, { kind, ...data }])
     }
     if (kind === 'wizard') guard(show)
@@ -420,6 +416,7 @@ function App({ ctx, selection }) {
         'forum.reply': 'Reply posted',
         'forum.close': 'Topic closed',
         'forum.join': 'You joined the topic',
+        'merge.pause': data.paused ? 'Merge queue paused' : 'Merge queue resumed',
         'card.create': 'Card created',
         'card.edit': 'Card updated',
         'card.park': 'Card parked',
@@ -438,6 +435,7 @@ function App({ ctx, selection }) {
   const Page = pages[page]
   const activePage = projectPages[page] ? 'Projects' : page
   const current = state?.project
+  const pageProject = project || current?.id
   useEffect(() => {
     frame.current?.scrollTo(0, 0)
   }, [page, visit])
@@ -604,7 +602,7 @@ function App({ ctx, selection }) {
               ) : !current && (projectPages[page] || page === 'Projects' || page === 'Cards') ? (
                 <Welcome />
               ) : projectPages[page] ? (
-                <ProjectView key={current.id} page={page} visit={visit} />
+                <ProjectView key={pageProject} projectId={pageProject} page={page} visit={visit} />
               ) : (
                 <Page key={visit} />
               )}
@@ -618,8 +616,8 @@ function App({ ctx, selection }) {
             </div>
           )
         )}
-        {stack.length > 0 && project && current?.id !== project ? (
-          <Sheet name="Opening project" close={() => select('')}>
+        {stack.length > 0 && overviewProject && current?.id !== overviewProject ? (
+          <Sheet name="Opening project" close={sheetOwner ? close : () => select('')}>
             {unreachable ? <Problem>{unreachable}</Problem> : <p role="status">Loading…</p>}
           </Sheet>
         ) : stack.map(({ kind, ...props }, index) => {

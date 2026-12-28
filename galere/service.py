@@ -93,7 +93,7 @@ class Service:
                     for row in tx.all(
                         """SELECT snapshot FROM cards WHERE project=? AND deleted IS NULL
                              AND phase!='closed' AND snapshot IS NOT NULL
-                             GROUP BY coalesce(json_extract(snapshot,'$.revision'),id)""",
+                             GROUP BY json_extract(snapshot,'$.revision')""",
                         project,
                     )
                 ]
@@ -106,6 +106,13 @@ class Service:
         return self.apps.verify(cfg)
 
     def verify_changes(self, project, old, cfg, actor):
+        if actor not in {"operator", "RepairService"}:
+
+            def commands(config):
+                return [(r["name"], r["branch"], r["merge"]) for r in config["resources"] if r.get("merge")]
+
+            if commands(cfg) != commands(old):
+                raise Error("Only the operator and Repair Service can change merge checks and generators.")
         staff_models.validate_efforts(self.store, project, cfg["staff"])
         check_scratch(cfg.get("project_scratch_directory", ""))
 
@@ -123,7 +130,7 @@ class Service:
                 prerequisites.require_tools(self.store, {"workers": changed})
         if access_scope(old) == access_scope(cfg):
             return
-        if actor == "ProjectManager":
+        if actor in {"ProjectManager", "RepairService"}:
             from . import owner
 
             report = owner.request(self.store, "verify", {"project": project, "config": cfg})
@@ -182,7 +189,7 @@ class Service:
             return prerequisites.cached_models(self.store, data.get("harness"))
         if action == "check_scratch":
             try:
-                check_scratch(data.get("project_scratch_directory", data.get("workspace_root")))
+                check_scratch(data.get("project_scratch_directory"))
             except InvalidFields as exc:
                 return {"error": str(exc)}
             return {"ok": True}
@@ -193,6 +200,10 @@ class Service:
         with self.store.transaction(read=True) as tx:
             if action in forum.READS:
                 return forum.read(tx, action, data)
+            if action == "merge.queues":
+                from . import queues
+
+                return queues.view(tx)
             if action == "merge_proposal":
                 return merge_help.result(tx, data)
             if action == "overview":
@@ -315,6 +326,11 @@ class Service:
         if action in forum.WRITES:
             with self.store.transaction("operator") as tx:
                 return forum.write(tx, action, data)
+        if action == "merge.pause":
+            from . import queues
+
+            with self.store.transaction("operator") as tx:
+                return queues.toggle(tx, data)
         if action == "request_merge":
             return merge_help.request(self, data)
         if action == "create":
@@ -361,7 +377,7 @@ class Service:
             access = prerequisites.require_tools(
                 self.store, cfg, captured=self.captured(p) if cfg else (), selected=data.get("harness")
             )
-            if cfg and len(access) > 1:
+            if cfg and len(access) != 1:
                 return {"harnesses": access}
             return next(iter(access.values()))
         if action == "check_start":
@@ -530,6 +546,10 @@ class Service:
                 if name in {"accept", "close"} and row["source"]:
                     raise Error("Confirm this decision on GitHub.")
                 if name == "accept":
+                    if data.get("delivery"):
+                        raise Error(
+                            "Remote delivery needs a GitHub task and verified pull request approvals."
+                        )
                     data = {**data, "evidence": {"operator": "WebApp", "at": tx.at}}
                 return cards.command(tx, p, row["id"], name, data)
         raise Error("Unknown operator command. Use /view for reads. See docs/API.md for supported actions.")

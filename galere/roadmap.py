@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime
 
 from . import cards, loops, steps
 from .github import (
     GitHubResponseError,
     Unavailable,
+    actor,
     canonical,
     digest,
     edited,
@@ -130,11 +132,8 @@ def current(manager, row, issue):
               json_extract(config,?) identity, proof.value AS publication
               FROM runs LEFT JOIN json_each(metrics,'$.report_proof.plans') AS proof
               WHERE project=? AND state='finished' AND (
-                (job IS NOT NULL AND (json_extract(config,'$.assignment')='plan' OR
-                  (json_type(config,'$.assignment') IS NULL AND json_extract(config,'$.role')='Architect'))
-                  AND result IN ('ready','blocked'))
-                OR (card=? AND ((json_extract(config,'$.assignment')='assess' AND result IN ('ready','more_work'))
-                       OR json_type(metrics,'$.assessment')='object'))
+                (job IS NOT NULL AND json_extract(config,'$.assignment')='plan' AND result IN ('ready','blocked'))
+                OR (card=? AND json_type(metrics,'$.assessment')='object')
                 OR (json_extract(config,'$.report_stage')='apply' AND proof.value IS NOT NULL))""",
             '$.identity."' + repo + '"',
             manager.project,
@@ -154,17 +153,6 @@ def current(manager, row, issue):
         return {}
     note = max(reversed(notes), key=edited)
     latest = _assessment_note(cfg, row["source"], issue, note, prior)
-    # Keep a verified pre-upgrade decision valid if the exact signed publication
-    # and objective are still current. Edits to priority alone remain harmless.
-    if prior.get("candidate") and (
-        prior.get("scope") == latest["revision"]
-        or (
-            "assessed_at" not in prior
-            and prior["revision"] == fingerprint(note["html_url"], note["body"], note.get("updated_at"))
-        )
-    ):
-        latest["scope"] = latest["revision"]
-        latest["revision"] = prior["revision"]
     if prior.get("candidate") and latest["revision"] == prior.get("revision"):
         latest.update(
             targets=prior["targets"],
@@ -279,8 +267,59 @@ def check(manager, row, issue, expected):
         raise Reassess("The current plan needs a fresh Architect assessment and independent review.")
     if reason := obstacle(manager, latest, manager.gh.heads()):
         raise Reassess(reason)
-    latest["assessed_at"] = expected.get("assessed_at", latest["assessed_at"])
+    latest["assessed_at"] = expected["assessed_at"]
     return latest
+
+
+def matches_review(saved, report, plan):
+    """Match the successful review receipt independently of any cached closure observation."""
+    return (
+        report is not None
+        and plan.get("candidate") is not None
+        and saved.get("url") == report["html_url"]
+        and saved.get("digest") == digest(report)
+        and saved.get("candidate") == plan.get("candidate")
+        and edited(report) >= plan["assessed_at"]
+    )
+
+
+def closure(issue, report, operator):
+    """Describe the current closure for the card. Only live GitHub reads can authorize it."""
+    if issue.get("state") != "closed":
+        return None
+    if issue.get("state_reason") == "not_planned":
+        return {"reason": "The umbrella was closed as not planned."}
+    if issue.get("state_reason") != "completed":
+        return {"reason": "GitHub does not show a completed closure."}
+    closer = (issue.get("closed_by") or {}).get("login")
+    if not closer or closer.casefold() != operator:
+        return {"reason": "GitHub does not show a closure by the configured operator."}
+
+    def timestamp(value):
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            raise ValueError
+        return stamp
+
+    try:
+        closed = timestamp(issue.get("closed_at"))
+        reviewed = timestamp(edited(report))
+        if closed < reviewed:
+            return {"reason": "The umbrella was closed before the latest review."}
+        if closed == reviewed:
+            return {"reason": "The closure and latest review happened in the same second."}
+        if any(
+            actor(note) == operator and timestamp(edited(note)) >= closed for note in issue["comments_log"]
+        ):
+            return {"reason": "An operator comment may supersede the closure."}
+    except (TypeError, ValueError):
+        return {"reason": "GitHub timestamps cannot establish the order of the review and closure."}
+    return {
+        "closed_at": issue["closed_at"],
+        "closed_by": closer.casefold(),
+        "state_reason": issue["state_reason"],
+        "reviewed_at": edited(report),
+    }
 
 
 def verify_reply(manager, run, raw):
@@ -296,7 +335,12 @@ def verify_reply(manager, run, raw):
     report = notes.get(result["links"]["report"])
     if not signed_by(report, run["config"], repo) or edited(report) < plan["assessed_at"]:
         raise Error("Publish a current signed objective review on this umbrella.")
-    return {"url": report["html_url"], "digest": digest(report), "candidate": plan["candidate"]}
+    return {
+        "url": report["html_url"],
+        "digest": digest(report),
+        "candidate": plan["candidate"],
+        "closure": closure(issue, report, manager.operator),
+    }
 
 
 def _sync(manager, row, issue, heads):
@@ -338,7 +382,7 @@ def _sync(manager, row, issue, heads):
             and old
             and tx.one(
                 """SELECT 1 FROM runs WHERE project=? AND handled=0 AND
-               (json_extract(config,'$.assignment') IN ('plan','apply') OR json_extract(config,'$.report_stage')='apply')""",
+               (json_extract(config,'$.assignment')='plan' OR json_extract(config,'$.report_stage')='apply')""",
                 manager.project,
             )
         ):
@@ -347,6 +391,17 @@ def _sync(manager, row, issue, heads):
             return
         if old != plan and not cards.record_plan(tx, fresh, plan, old):
             return
+        if not reason and fresh["phase"] == "approval" and fresh["links"] == row["links"]:
+            key = "review-" + row["id"]
+            review = tx.option(key, {})
+            url = fresh["links"].get("report")
+            report = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
+            if not matches_review(review, report, plan):
+                reason = "The independent review changed. Request another review."
+            else:
+                observed = closure(issue, report, manager.operator)
+                if observed != review.get("closure"):
+                    tx.set_option(key, {**review, "closure": observed})
         if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):
             if old.get("candidate") and old.get("targets") != heads:
                 # The Manager observed a new integrated revision. It needs

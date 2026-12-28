@@ -19,7 +19,7 @@ from .store import Error
 
 
 def card_root(tx, card):
-    # No binding means the original Hermes location, including pre-upgrade cards.
+    # Cards use the default Hermes location unless bound to a custom directory.
     return tx.option("workspace-" + card, {}).get("root", "")
 
 

@@ -52,7 +52,7 @@ Vous ouvrez un ticket sur GitHub et lui ajoutez l’étiquette de votre installa
 1. **Le gestionnaire GitHub** crée une fiche liée au ticket. Galère lance le processus prévu pour le projet dès que les conditions de démarrage sont réunies.
 2. **Le développeur** reproduit le problème, corrige le programme d’installation et ouvre une pull request avec les résultats des tests.
 3. **Le relecteur** teste la révision proposée. Il saisit un nom incorrect, le corrige et vérifie que les réponses précédentes ont bien été conservées. Si le test échoue, la fiche revient au développeur.
-4. Vous approuvez la modification. **Le gestionnaire GitHub** enregistre votre accord et **l’agent de fusion** intègre le correctif dès que les dépendances le permettent.
+4. Vous approuvez la modification. **Le gestionnaire GitHub** enregistre votre accord et **la [file de fusion](docs/CARDS.md#merge-queues)** intègre le correctif sans appel à un modèle dès que les dépendances le permettent.
 
 Si une exécution se bloque, **le technicien** tente de la relancer et peut faire appel au **service de réparation**. Les décisions qui vous reviennent apparaissent dans l’interface web d’Hermes.
 

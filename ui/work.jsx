@@ -99,6 +99,12 @@ const activityNames = {
   'card.route': 'Card returned to a Worker',
   'card.repair': 'Pipeline repaired',
   'card.accept': 'Operator approval recorded',
+  'merge.publishing': 'Publishing approved revision',
+  'merge.landed': 'Merge verified',
+  'merge.returned': 'Merge returned for rework',
+  'merge.deferred': 'Merge deferred',
+  'merge.paused': 'Merge queue paused',
+  'merge.resumed': 'Merge queue resumed',
   'card.close': 'Card closed',
   'card.question': 'Question for the operator',
   'session.input': 'Message queued',
@@ -979,10 +985,12 @@ function FactFilters({ filters, change, cards, scoped }) {
 
 export function Cards({ scoped = false }) {
   const { state, open, destination, ctx } = useApp()
-  const focus = useListFocus()
   const cards = scoped ? state.cards : state.allCards
   const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
   const [query, search] = useState('')
+  const [boardQuery, setBoardQuery] = useState('')
+  const toolbarSearch = useRef()
+  const filterButton = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
@@ -992,7 +1000,8 @@ export function Cards({ scoped = false }) {
     return saved
   })
   const [shortcut, choose] = useState(destination)
-  const { rows, filters, active } = cardBoard(cards, view.filters, shortcut, query)
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
+  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function update(patch) {
     const next = { ...view, ...patch }
@@ -1029,10 +1038,25 @@ export function Cards({ scoped = false }) {
           <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
           <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
         </div>
+        <input
+          type="search"
+          size={17}
+          ref={toolbarSearch}
+          aria-label="Search all cards"
+          placeholder="Search all cards"
+          title="Search this board by name, issue number, title, ID or link, ignoring filters"
+          value={boardQuery}
+          onChange={(event) => setBoardQuery(event.target.value)}
+        />
         <ListDialog
-          buttonRef={focus.filter}
+          buttonRef={filterButton}
           active={active}
-          summary={rows.length + ' of ' + cards.length + ' cards'}
+          summary={
+            <>
+              {rows.length} of {cards.length} cards
+              {searching && <><br />Filters paused</>}
+            </>
+          }
           clear={() => {
             search('')
             selectFacts({ scope: [] })
@@ -1043,6 +1067,12 @@ export function Cards({ scoped = false }) {
             selectFacts(defaultFilters)
           }}
         >
+          {searching && (
+            <div className="gl-row">
+              <p>Clear the toolbar search to apply these filters.</p>
+              <Button onClick={() => setBoardQuery('')}>Clear toolbar search</Button>
+            </div>
+          )}
           <Input
             type="search"
             label="Search cards"
@@ -1086,7 +1116,7 @@ export function Cards({ scoped = false }) {
         {rows.length ? (
           <ListTable
             name="Cards"
-            onFocus={focus.onFocus}
+            onFocus={onListFocus}
             region={tree ? 'Cards by dependency' : 'Cards by priority'}
             className={tree ? 'gl-card-table gl-card-tree' : 'gl-card-table'}
             style={tree ? { '--columns': span - 1, '--levels': levels } : undefined}
@@ -1177,10 +1207,20 @@ export function Cards({ scoped = false }) {
             {(scoped || state.projects.length === 1) && <Intake />}
             <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
           </div>
+        ) : searching ? (
+          <Empty>
+            <div className="gl-stack">
+              <b>No cards match this search.</b>
+              <Button onClick={() => setBoardQuery('')}>Clear search</Button>
+            </div>
+          </Empty>
         ) : (
           <Empty>
             <div className="gl-stack">
               <b>No cards match this view.</b>
+              {query.trim() && (
+                <Button onClick={() => setBoardQuery(query)}>Search without filters</Button>
+              )}
               <Button
                 onClick={() => {
                   search('')
@@ -1587,11 +1627,9 @@ function NextAction({ row, queued, terminal }) {
   const proposer = assigned(row, project.config, 'proposal', 'revise')
   const applying = assigned(row, project.config, 'plan', 'approve')
   const assessor = assigned(row, project.config, 'assessment', 'done')
-  const reviewer = assigned(row, project.config, 'findings')
-  const merger = assigned(row, project.config, 'integration', 'approve')
   const { wait, operation } = row.destination || {}
   const proposing = publishes(node, 'proposal')
-  const integrating = publishes(node, 'integration')
+  const integrating = operation === 'merge'
   function advice() {
     if (row.closed)
       return report
@@ -1611,6 +1649,7 @@ function NextAction({ row, queued, terminal }) {
     }
     if (row.run_state === 'verifying')
       return 'Galère saved the Worker’s reply. It will check the evidence again automatically when GitHub is available. The Worker slot is free. See the run log for details.'
+    if (integrating && row.run) return 'The merge queue is checking the approved delivery. Open the run log to follow its progress.'
     if (row.run_state === 'reserved') return 'A slot has been reserved for ' + row.run_worker + '.'
     if (row.run) return 'A turn is in progress. View the session to follow the work without interrupting it.'
     if (row.stop === 'invalid')
@@ -1629,14 +1668,22 @@ function NextAction({ row, queued, terminal }) {
       return 'Reply on the original issue as @' + project.config.operator +
         '. Approve the proposed plan, reject it or explain what to change. Send questions and corrections to ' +
         proposer + ' there. Final approval authorizes the plan updates and closes this investigation once they are recorded.'
-    if (wait === 'objective')
-      return 'Read the plan and the independent review by ' + reviewer +
-        '. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
+    if (wait === 'objective') {
+      const closure = row.objective_closure
+      const operator = '@' + project.config.operator
+      if (closure?.reason)
+        return closure.reason + ' To approve the whole goal, read the latest review and post a fresh approval comment as ' +
+          operator + '. You can leave the issue closed.'
+      if (closure)
+        return '@' + closure.closed_by + ' closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.'
+      return 'Read the latest independent review. To approve the whole goal as ' + operator +
+        ', close the umbrella as completed on GitHub or post an approval comment on the issue.'
+    }
     if (wait === 'delivery')
       return row.source
         ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
           project.config.operator + '. The GitHub Manager checks for that decision.'
-        : 'Review the linked result. Approve without delivery if there is nothing to merge. Otherwise authorize delivery by ' + merger + '.'
+        : 'Review the linked result. A local approval cannot authorize a remote merge.'
     if (operation === 'subtasks')
       return row.unfinished.length
         ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
@@ -1661,7 +1708,7 @@ function NextAction({ row, queued, terminal }) {
     if (publishes(node, 'plan'))
       return 'You approved the proposal. ' + step +
         ' will update the affected plans and return links to the signed comments. Galère checks those links and your approval before closing this investigation.'
-    if (integrating) return 'Approval recorded. ' + step + ' is next.'
+    if (integrating) return 'Approval recorded. See Merge Queues for the destination order and current checks.'
     if (publishes(node, 'findings'))
       return step + ' will independently verify the entire goal against the integrated project, including requirements shared by several subtasks.'
     if (publishes(node, 'assessment'))
@@ -1685,6 +1732,13 @@ function NextAction({ row, queued, terminal }) {
         {operation === 'subtasks' && <Doc topic="planning">Planning and independent review</Doc>}
         {report && <Doc topic="reports">How report decisions work</Doc>}
       </div>
+      {wait === 'objective' && (
+        <div className="gl-row">
+          <Link url={row.source}>Open umbrella issue</Link>
+          <Link url={row.links.report}>Read latest review</Link>
+          <Link url={row.links.plan}>Read plan</Link>
+        </div>
+      )}
       {report && (
         <div className="gl-row">
           <Link url={row.links.report}>Read report</Link>
@@ -1994,21 +2048,6 @@ export function CardSheet({ card, target }) {
             >
               Approve without delivery
             </Button>
-            <Button
-              tone="primary"
-              onClick={() =>
-                ask(
-                  'Authorize delivery',
-                  'This authorizes ' +
-                    assigned(row, state.project.config, 'merge', 'approve') +
-                    ' to change the repository once the prerequisites are closed and capacity is available.',
-                  () => send('accept', { delivery: true }),
-                  'primary',
-                )
-              }
-            >
-              Authorize delivery
-            </Button>
           </>
         )}
         {!held && !row.source && !row.stop && row.destination?.operation === 'close' && (
@@ -2213,7 +2252,7 @@ export function Session({ run, card, info }) {
                 ['Provider', cfg.provider || null],
                 [
                   'Model',
-                  (cfg.model || (cfg.harness === 'hermes' ? 'Model not recorded' : 'CLI default')) +
+                  meta.kind === 'merge' ? null : (cfg.model || (cfg.harness === 'hermes' ? 'Model not recorded' : 'CLI default')) +
                     ' · ' +
                     cfg.effort,
                 ],
@@ -2225,7 +2264,7 @@ export function Session({ run, card, info }) {
               ].filter(([, v]) => v != null)}
             />
           )}
-          {meta.message && <div className="gl-callout">{meta.message}</div>}
+          {(meta.message || meta.metrics?.detail) && <div className="gl-callout">{meta.message || meta.metrics.detail}</div>}
           <div className="gl-row">
             {row && (
               <Button tone="small" onClick={() => open('card', { card })}>

@@ -40,10 +40,10 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
 
     cfg = Project.parse(
         project(
-            repositories=[
-                dict(name="demo/project"),
-                dict(name="demo/wiki"),
-                dict(name="demo/red", identities={"Reviewer": "review"}),
+            resources=[
+                dict(type="github_repository", name="demo/project"),
+                dict(type="github_repository", name="demo/wiki"),
+                dict(type="github_repository", name="demo/red", identities={"Reviewer": "review"}),
             ],
             apps=dict(
                 default=dict(id=1, installation=10, slug="demoapp"),
@@ -239,9 +239,11 @@ def test_dedicated_app_check_uses_assigned_roles():
     read = dict(contents="read", issues="write", pull_requests="read")
     assert not permission_gaps({"GitHubManager", "Reviewer"}, read)
     assert not permission_gaps({"Architect", "Reviewer", "ProjectManager"}, read)
-    assert permission_gaps({"Merger"}, read) == ["contents (write)"]
     assert permission_gaps({"Developer"}, read) == ["contents (write)", "pull requests (write)"]
     assert permission_gaps({"Reviewer"}, dict(read, issues="read")) == ["issues (write)"]
+    publisher = dict(contents="write", pull_requests="write")
+    assert permission_gaps({"MergeQueue"}, publisher) == ["issues (read)"]
+    assert not permission_gaps({"MergeQueue"}, dict(publisher, issues="read"))
     assert not permission_gaps({"Custom"}, {})
 
 

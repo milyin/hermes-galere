@@ -168,7 +168,7 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
         second = invoke()
         assert second["thread"] == first["thread"] and (folder / "retained").is_file()
         assert "What do the tests exercise?" in str(calls[-1])
-        assert lab.board()[card]["hold"] == "controlled" and lab.board()[card]["step"] == 1
+        assert lab.board()[card]["hold"] == "controlled" and lab.board()[card]["node"] == "review"
         with lab.store.transaction(read=True) as tx:
             dialogue = tx.run(turns[-1]["id"])
             assert not dialogue["context"]

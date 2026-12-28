@@ -22,7 +22,7 @@ def _update_required(client):
         return dict(ok=False, recovery="incomplete", error="Finish installing Galère and reload the tab.")
     if installed != LOADED_BUILD:
         return dict(ok=False, recovery="restart", error="Galère has been updated. " + RESTART)
-    if client is not None and client != LOADED_BUILD:
+    if client != LOADED_BUILD:
         return dict(ok=False, recovery="reload", error="Reload this tab to use the updated Galère.")
     return None
 
@@ -158,19 +158,14 @@ def _call(envelope, *, write):
         store, staff = host.installation()
         app = Service(store)
         if write:
-            if action in ("assign_app", "remove_app") and (staff or not envelope.get("build")):
+            if staff and action in ("assign_app", "remove_app"):
                 raise Error(
                     "Open the current Galère tab in the default Hermes profile to manage GitHub Apps."
                 )
-            if action in ("repair_access", "repair_apply", "repair_publish") and (
-                staff or not envelope.get("build")
-            ):
+            if staff and action in ("repair_access", "repair_apply", "repair_publish"):
                 raise Error("Open the current Galère tab in the default Hermes profile to manage repairs.")
-            if action in ("check_update", "update_plugin"):
-                if staff:
-                    raise Error("Open Galère in the default Hermes profile to manage updates.")
-                if not envelope.get("build"):
-                    raise Error("Supply the current Galère build to manage updates.")
+            if staff and action in ("check_update", "update_plugin"):
+                raise Error("Open Galère in the default Hermes profile to manage updates.")
             with diagnostics.operation(store, action, data, trace=envelope.get("trace")) as operation:
                 if staff and action in owner.OPERATOR:
                     diagnostics.step("Run checks in the default Hermes profile")
@@ -189,7 +184,7 @@ def _call(envelope, *, write):
                         if operation:
                             operation.item["state"] = "attention"
                         diagnostics.step("Message saved. Check delivery on the next scheduler pass.")
-                if action.startswith("card.") or action in ("say", "resume", "remove"):
+                if action.startswith("card.") or action in ("say", "resume", "remove", "merge.pause"):
                     diagnostics.step("Reconcile runs and dispatch eligible work")
                     _wake(app)
         else:

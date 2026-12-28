@@ -35,9 +35,9 @@ steps:
   - {at: 260, send: github.approve, with: {actor: operator, pr: P, head: h1}}
   - {at: 300, expect: staff.request, match: {at: 300}, count: 1, as: approve}
   - {at: 300, send: staff.reply, with: {request: $approve.request, script: confirm}}
-  - {at: 300, expect: worker.request, match: {worker: Merger}, count: 1, as: merge}
+  - {at: 300, expect: merge.start, count: 1, as: merge}
   - {at: 302, send: github.merge, with: {request: $merge.request, pr: P, head: h1}}
-  - {at: 303, send: worker.reply, with: {request: $merge.request, result: ready}}
+  - {at: 303, send: merge.finish, with: {request: $merge.request}}
   - {at: 303, expect: cards, match: {waiting: [$base.id]}, count: 1}
   - {at: 303, expect: slots, match: {used: 0}, count: 1}
   - {at: 360, expect: staff.request, match: {at: 360}, count: 1, as: finish}
