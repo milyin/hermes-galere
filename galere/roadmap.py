@@ -206,7 +206,21 @@ def branches(config):
     return {r["name"]: r["branch"] for r in config["resources"]}
 
 
-def obstacle(manager, plan, heads, *, completed=False, open_review=False):
+def _scoped_review(row, issue, operator):
+    """A confirmed comment still requires path checks after an interrupted GitHub close."""
+    if row["phase"] == "approval":
+        return issue["state"] == "open"
+    accepted = row["acceptance"]
+    return (
+        row["phase"] == "verify"
+        and bool(accepted)
+        and accepted["operator"] == operator
+        and bool(accepted.get("comment"))
+        and "closure" not in accepted["report"]
+    )
+
+
+def obstacle(manager, plan, heads, *, completed=False, scoped_review=False):
     reviewed = plan["targets"]
     # Older assessments only recorded repository names and commit IDs.
     if plan.get("branches") and plan["branches"] != branches(manager.cfg):
@@ -220,7 +234,7 @@ def obstacle(manager, plan, heads, *, completed=False, open_review=False):
         if completed:
             if manager.gh.advanced(name, sha, head):
                 continue
-        elif open_review and review_scope.unrelated_advance(
+        elif scoped_review and review_scope.unrelated_advance(
             manager.gh, name, sha, head, plan.get("unrelated", {}).get(name)
         ):
             continue
@@ -296,7 +310,7 @@ def check(manager, row, issue, expected, *, completed=False):
         latest,
         manager.gh.heads(),
         completed=completed,
-        open_review=issue["state"] == "open" and row["phase"] in {"approval", "verify"},
+        scoped_review=_scoped_review(row, issue, manager.operator),
     ):
         raise Reassess(reason)
     latest["assessed_at"] = expected["assessed_at"]
@@ -422,7 +436,7 @@ def _sync(manager, row, issue, heads):
                     plan,
                     heads,
                     completed=_completed(row, observed, manager.operator),
-                    open_review=issue["state"] == "open" and report is not None,
+                    scoped_review=report is not None and _scoped_review(row, issue, manager.operator),
                 )
     elif old and not reason:
         reason = "The signed plan is missing. Publish a current assessment."

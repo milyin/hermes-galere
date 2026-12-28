@@ -73,5 +73,5 @@ def test_every_changed_repository_needs_its_own_scope():
     plan = {"targets": targets, "unrelated": {REPO: PATHS}}
     for repo in heads:
         manager.gh.comparisons[repo, HEAD, NEW] = {"status": "ahead", "files": [GUIDE]}
-    assert roadmap.obstacle(manager, plan, heads, open_review=True)
+    assert roadmap.obstacle(manager, plan, heads, scoped_review=True)
     assert review_scope.unrelated_advance(manager.gh, REPO, HEAD, NEW, PATHS)

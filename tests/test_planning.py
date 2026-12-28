@@ -771,20 +771,65 @@ def test_open_goal_rechecks_live_evidence_after_unrelated_work(tmp_path, change)
     assert row["phase"] in {"tracking", "work"} and not row["acceptance"]
 
 
+@pytest.mark.parametrize("scan", [False, True])
+@pytest.mark.parametrize("interruption", ["acknowledgement", "commit"])
+def test_scoped_comment_approval_survives_interrupted_close(tmp_path, monkeypatch, scan, interruption):
+    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
+    approve(lab, parent)
+    advance_client(lab, "2")
+    accepted = lab.tool("confirm", card=parent, comment=DECISION)
+    issue = lab.forge.issues[ISSUE]
+    manager = Manager(lab.store, lab.project, lab.forge)
+    if interruption == "acknowledgement":
+        lab.forge.lose_close = True
+    else:
+        check = manager._check_closing
+
+        def interrupt_after_write(tx, row):
+            if issue["state"] == "closed":
+                issue.update(state_reason="completed", closed_by={"login": "example[bot]"})
+                raise Error("interrupted commit")
+            return check(tx, row)
+
+        monkeypatch.setattr(manager, "_check_closing", interrupt_after_write)
+    with pytest.raises(Error, match=interruption):
+        manager.close({"card": parent})
+    assert issue["state"] == "closed" and not lab.board()[parent]["closed"]
+    lab.boot()
+    if scan:
+        lab.reconcile_sources()
+        assert lab.board()[parent]["acceptance"] == accepted
+    lab.tool("close", card=parent)
+    row = lab.board()[parent]
+    assert row["closed"] and row["acceptance"] == accepted
+    assert sum(event.get("action") == "close" for event in lab.trace) == 1
+    assert sum(event["operation"] == "worker.request" for event in lab.trace) == 2
+
+
+@pytest.mark.parametrize("attempt", ["first", "retry", "reconcile"])
 @pytest.mark.parametrize("change", ["shared", "withdraw"])
-def test_comment_approval_still_checked_at_close_after_unrelated_work(tmp_path, change):
+def test_comment_approval_still_checked_at_close_after_unrelated_work(tmp_path, change, attempt):
     lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
     comment = approve(lab, parent)
     lab.tool("confirm", card=parent, comment=DECISION)
     advance_client(lab, "2")
+    if attempt != "first":
+        lab.forge.lose_close = True
+        with pytest.raises(Error, match="acknowledgement"):
+            lab.tool("close", card=parent)
+        lab.boot()
     if change == "shared":
         advance_client(lab, "3", {"filename": "shared/library.rs", "status": "modified"})
+        lab.forge.advances.add(("demo/project", HEAD, "3" * 40))
     else:
         comment["body"] = "Wait"
+    if attempt == "reconcile":
+        lab.reconcile_sources()
     with pytest.raises(Error):
         lab.tool("close", card=parent)
-    assert not lab.board()[parent]["acceptance"]
-    assert lab.forge.issues[ISSUE]["state"] == "open"
+    row = lab.board()[parent]
+    assert not row["closed"] and not row["acceptance"]
+    assert lab.forge.issues[ISSUE]["state"] == ("open" if attempt == "first" else "closed")
 
 
 def test_scope_only_applies_after_independent_acceptance(tmp_path):
