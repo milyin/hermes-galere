@@ -67,6 +67,19 @@ def test_three_short_routes_and_placement_independent_operations():
                 assert reply["contract"][status]["description"] == choice["prompt"]
 
 
+def test_publication_guidance_reaches_developer_and_architect(tmp_path):
+    lab = Lab(tmp_path)
+    start(lab)
+    requests = {e["worker"]: e["prompt"] for e in lab.trace if e["operation"] == "worker.request"}
+    for role in ("Developer", "Architect"):
+        prompt = steps.ROLE_PROMPTS[role]
+        assert prompt in requests[role]
+        assert "issue description" in prompt and "concrete example" in prompt
+        assert "problem" in prompt and "before and after" in prompt
+    assert "PR description" in requests["Developer"] and "final report" in requests["Developer"]
+    assert "umbrella" in requests["Architect"] and "proposal" in requests["Architect"]
+
+
 def test_unlinked_preview_separates_role_from_steps_and_has_no_destination(tmp_path):
     lab = Lab(tmp_path)
     before = config(lab)
