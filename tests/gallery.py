@@ -401,7 +401,7 @@ def staff_gallery(w, capture):
 
 
 def gallery(w, folder):
-    def capture(name, height=900, *, width=1280):
+    def capture(name, height=900, *, width=1280, keep_focus=False):
         w.page.mouse.move(1, 1)
         w.page.set_viewport_size(dict(width=width, height=height))
         if width == 1280 and name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
@@ -409,7 +409,8 @@ def gallery(w, folder):
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))
         w.root.locator(".gl-frame").evaluate("(e)=>e.scrollTo({top:0,behavior:'instant'})")
-        w.page.evaluate("document.activeElement?.blur()")
+        if not keep_focus:
+            w.page.evaluate("document.activeElement?.blur()")
         w.audit(name)
         w.root.screenshot(path=folder / (name + ".png"))
 
@@ -479,9 +480,6 @@ def gallery(w, folder):
     w.page.emulate_media(color_scheme="dark")
     expect(w.button("Open card Support overlapping key rotation")).to_be_visible()
     capture("cards")
-    w.click("Filter")
-    capture("card-filter")
-    w.close()
     w.click("Columns")
     capture("card-columns")
     w.close()
@@ -582,7 +580,12 @@ def gallery(w, folder):
     w.field("Search all cards").fill("PORT-51")
     expect(w.button("Open card #51 Remove expired keys")).to_be_visible()
     capture("card-search", 520)
-    w.field("Search all cards").fill("")
+    w.button("Filter").press("Enter")
+    w.button("Clear toolbar search").press("Enter")
+    expect(w.field("Search cards")).to_be_focused()
+    capture("card-filter", 980, keep_focus=True)
+    w.page.keyboard.press("Escape")
+    expect(w.button("Filter")).to_be_focused()
 
     w.home.now += 1
     handbook = w.home.create(

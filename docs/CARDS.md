@@ -165,7 +165,9 @@ The toolbar searches the whole board, including closed and parked cards. On the 
 
 ### Find cards by workflow details
 
-Open **Cards → Filter** to search within the selected filters. If the search finds nothing, choose **Done** and then **Search without filters** to try the same text across the board.
+Open **Cards → Filter** to search within the selected filters. If the search finds nothing, choose **Done** and then **Search without filters** to try the same text across the board. Both **Search without filters** and **Clear search** move focus to **Search all cards** so you can type another query.
+
+Inside **Filter**, choose **Clear toolbar search** to [return to your previous text in **Search cards**](images/card-filter.png). Press **Escape** once to close the dialog and return focus to **Filter**.
 
 To find the two approved cards in the merge example, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
 
@@ -175,7 +177,7 @@ Under **Columns**, **Clear** keeps just the card, priority and update time. **Se
 
 Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
 
-[View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
+[View the Columns dialog](images/card-columns.png)
 
 ### Check what needs attention
 
