@@ -156,6 +156,124 @@ def check_project_focus(w, handbook, row):
             reset()
 
 
+def check_running_focus(w):
+    """Let the Stats poll remove a focused task, then use Space to find it again."""
+    home = w.home
+    project = home.create(name="Harbor", slots=2, label="harbor")
+    home.service.projects.pause(project, False)
+    keyboard = w.page.keyboard
+    w.page.clock.install()
+    running = w.field("Running tasks only")
+    rows = w.root.locator(".gl-task-row")
+    runs_heading = w.button("Runs · Harbor")
+    slots = w.root.locator(".gl-axis-row:has(.gl-slot-tracks) > div:first-child")
+    total = w.root.get_by_text("tokens in view", exact=False)
+    dialog = w.dialog("Developer")
+
+    def start_pair(trial):
+        home.scheduler(None, True, 1)
+        titles = {}
+        for name in ("Review navigation", "Update the guide"):
+            title = f"{name} ({trial})"
+            card = home.service.operator(
+                "card.create", dict(project=project, title=title, links={"task": f"work:{home.now}"})
+            )
+            titles[card] = title
+            home.now += 1
+        home.engine.dispatch()
+        w.button("Refresh").press("Enter")
+        w.nav("Projects")
+        w.button("Worker slots · Harbor · 2 / 2").press("Enter")
+        w.field("Interval").select_option("3600")
+        expect(rows).to_have_count(2)
+        runs_heading.press("Space")
+        return [titles[run["card"]] for run in home.pending]
+
+    def focus_task(title, mode):
+        row = rows.filter(has_text=title)
+        tab_to(keyboard, w.button(title), "Shift+Tab")
+        if mode != "title":
+            keyboard.press("Tab")
+            expect(row.locator(".gl-lane-events")).to_be_focused()
+        if mode == "inspect":
+            keyboard.press("Enter")
+            expect(dialog).to_be_focused()
+        return row
+
+    def finish_and_poll():
+        home.now += 10
+        turn = home.finish("blocked", reason="Waiting for instructions")
+        w.page.clock.fast_forward(15000)
+        return turn["id"]
+
+    def check_history(row, run):
+        visible_focus(running)
+        expect(running).to_be_checked()
+        tracks = slots.text_content()
+        usage = total.text_content()
+        keyboard.press("Space")
+        expect(row).to_contain_text("312 tokens")
+        expect(w.field("Project")).to_have_value(project)
+        expect(w.field("Interval")).to_have_value("3600")
+        expect(runs_heading).to_have_attribute("aria-expanded", "false")
+        expect(slots).to_have_text(tracks)
+        expect(total).to_have_text(usage)
+        lane = row.locator(".gl-lane-events")
+        lane.press("Enter")
+        group = w.root.locator(".gl-timeline-events")
+        change = group.locator('button[aria-label*="Status change"]')
+        change.press("Enter")
+        expect(w.dialog("Status change")).to_contain_text(run)
+        keyboard.press("Escape")
+        expect(change).to_be_focused()
+        worker = group.locator('button[aria-label*=" · Developer · blocked · "]')
+        worker.press("Enter")
+        expect(dialog).to_contain_text(run)
+        keyboard.press("Escape")
+        expect(worker).to_be_focused()
+        keyboard.press("Escape")
+        expect(lane).to_be_focused()
+        running.press("Space")
+        tab_to(keyboard, runs_heading)
+
+    for width in (320, 1280):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        for mode in ("title", "lane", "inspect"):
+            pair = start_pair(f"{mode} {width}")
+            for remaining, title in zip((1, 0), pair, strict=True):
+                row = focus_task(title, mode)
+                run = finish_and_poll()
+                expect(row).to_have_count(0)
+                expect(rows).to_have_count(remaining)
+                if mode == "inspect":
+                    expect(dialog).to_be_focused()
+                    keyboard.press("Escape")
+                if not remaining:
+                    w.has("No cards in this interval are running now.")
+                    if mode == "inspect" and width == 320:
+                        w.audit("running-task-focus")
+                check_history(row, run)
+
+        # A late reply must respect a new target, including an open surviving lane.
+        first, second = start_pair(f"delayed {width}")
+        for title in (first, second):
+            row = focus_task(title, "lane")
+            delayed = hold_reply(w, "stats")
+            finish_and_poll()
+            w.page.wait_for_function("held => held.value", arg=delayed)
+            tab_to(keyboard, runs_heading)
+            if title == first:
+                survivor = focus_task(second, "inspect")
+            delayed.evaluate("held => held.release()")
+            expect(row).to_have_count(0)
+            if title == first:
+                expect(dialog).to_be_focused()
+                keyboard.press("Escape")
+                expect(survivor.locator(".gl-lane-events")).to_be_focused()
+                keyboard.press("Tab")
+            visible_focus(runs_heading)
+
+
 def recover_card(w, card, project, query, replacement, opener, view):
     """Continue from Escape without focusing anything through Playwright."""
     keyboard = w.page.keyboard
@@ -678,6 +796,8 @@ def scenarios(w):
     expect(w.button("Current pipeline")).to_have_count(0)
 
     w.page.keyboard.press("Escape")
+
+    check_running_focus(w)
 
     # The slot is occupied before claim and released before verification retries.
     home.service.operator(

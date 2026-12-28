@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Runs } from './runs'
 import { eventName } from './work'
 import { ListTable, SearchFilter, projectOptions } from './lists'
@@ -35,6 +35,7 @@ import {
   names,
   paint,
   useApp,
+  useListFocus,
   useQuery,
 } from './common'
 
@@ -658,7 +659,7 @@ function agentColors(usage) {
   return colors
 }
 
-function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }) {
+function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, onTaskFocus }) {
   const { open, state } = useApp()
   const colors = agentColors(stats.usage)
   const color = (agent) => colors.get(agent)
@@ -774,7 +775,11 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
     const hint = card && taskHint(card, report, stats.disk)
     const progress = card && !card.deleted && cardSummary(card, state.catalog)
     return (
-      <div className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'} key={card ? card.id : 'job-' + name}>
+      <div
+        className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'}
+        key={card ? card.id : 'job-' + name}
+        onFocus={card && stats.runningOnly ? onTaskFocus : undefined}
+      >
         <div className="gl-lane-name">
           {card ? (
             <>
@@ -923,12 +928,13 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
   )
 }
 
-function Timeline({ stats: data, projects, list, folded, setFolded, project, runningOnly }) {
+function Timeline({ stats: data, projects, list, folded, setFolded, project, runningOnly, runningFilter }) {
   const { open } = useApp()
   const disk = useQuery('workspace_usage', { project }, 60000)
   const stats = { ...data, disk, runningOnly }
   const [selected, select] = useState()
   const [group, showGroup] = useState()
+  const onTaskFocus = useListFocus(runningFilter)
   return (
     <>
       {list ? (
@@ -941,6 +947,7 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project, run
           setFolded={setFolded}
           select={select}
           showGroup={showGroup}
+          onTaskFocus={onTaskFocus}
         />
       )}
       {group && (
@@ -1271,6 +1278,7 @@ export function Stats() {
   const [step, shift] = useState(0)
   const [view, set] = useState(destination?.tab || 'Timeline')
   const [folded, setFolded] = useState({})
+  const runningFilter = useRef()
   const [runningOnly, setRunningOnly] = useState(!!destination?.running)
   const history = view === 'Runs and skips' || view === 'Event journal'
   const data = useQuery(history ? null : 'stats', { project: scope, span, step }, 15000)
@@ -1326,7 +1334,9 @@ export function Stats() {
             {!!step && <Button onClick={() => shift(0)}>Now</Button>}
           </div>
           {view === 'Timeline' && (
-            <Check checked={runningOnly} onChange={setRunningOnly}>Running tasks only</Check>
+            <Check inputRef={runningFilter} checked={runningOnly} onChange={setRunningOnly}>
+              Running tasks only
+            </Check>
           )}
           {data && (
             <small>
@@ -1353,6 +1363,7 @@ export function Stats() {
             folded={folded}
             setFolded={setFolded}
             runningOnly={runningOnly}
+            runningFilter={runningFilter}
             list={view === 'Events'}
           />
         ) : (

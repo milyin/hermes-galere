@@ -1,6 +1,6 @@
-const GALERE_BUILD = "c1f5d6e016bc59f6";
+const GALERE_BUILD = "53f403ea42fefb82";
 // main.jsx
-import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef12, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
 
 // common.jsx
@@ -461,12 +461,13 @@ function Input({ value, onChange, label: caption, note, error, options, rows, ty
     (v, i) => Array.isArray(v) ? /* @__PURE__ */ React.createElement("option", { key: i, value: v[0] }, v[1]) : /* @__PURE__ */ React.createElement("option", { key: i }, v)
   )) : rows ? /* @__PURE__ */ React.createElement("textarea", { rows, ...bind }) : /* @__PURE__ */ React.createElement("input", { type: type || "text", ...bind }));
 }
-function Check({ checked, onChange, children, disabled = false }) {
+function Check({ checked, onChange, children, disabled = false, inputRef }) {
   const { pending } = useApp();
   return /* @__PURE__ */ React.createElement("label", { className: "gl-check" }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "checkbox",
+      ref: inputRef,
       disabled: disabled || pending,
       checked: !!checked,
       onChange: (e) => onChange(e.target.checked)
@@ -4437,7 +4438,7 @@ function Session({ run, card, info }) {
 }
 
 // stats.jsx
-import React11, { useState as useState9 } from "react";
+import React11, { useRef as useRef7, useState as useState9 } from "react";
 
 // runs.jsx
 import React10, { useState as useState8, useEffect as useEffect7 } from "react";
@@ -5039,7 +5040,7 @@ function agentColors(usage) {
   }
   return colors;
 }
-function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }) {
+function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, onTaskFocus }) {
   const { open, state } = useApp();
   const colors = agentColors(stats.usage);
   const color = (agent) => colors.get(agent);
@@ -5113,15 +5114,24 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
     const report = laneTokens(events);
     const hint = card && taskHint(card, report, stats.disk);
     const progress = card && !card.deleted && cardSummary(card, state.catalog);
-    return /* @__PURE__ */ React11.createElement("div", { className: card ? "gl-axis-row gl-task-row" : "gl-axis-row", key: card ? card.id : "job-" + name }, /* @__PURE__ */ React11.createElement("div", { className: "gl-lane-name" }, card ? /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("div", { className: "gl-task-label" }, /* @__PURE__ */ React11.createElement(CardRef, { name: card.name }), card.deleted ? /* @__PURE__ */ React11.createElement("b", { className: "gl-truncate", title: hint }, name) : /* @__PURE__ */ React11.createElement(
-      "button",
+    return /* @__PURE__ */ React11.createElement(
+      "div",
       {
-        className: "gl-text-btn gl-truncate",
-        title: hint,
-        onClick: () => open("card", { card: card.id, project: card.project })
+        className: card ? "gl-axis-row gl-task-row" : "gl-axis-row",
+        key: card ? card.id : "job-" + name,
+        onFocus: card && stats.runningOnly ? onTaskFocus : void 0
       },
-      name
-    )), progress && /* @__PURE__ */ React11.createElement("p", { className: "gl-truncate", title: progress }, progress)) : /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("b", { title: name }, name), source && /* @__PURE__ */ React11.createElement("p", null, source)), report && /* @__PURE__ */ React11.createElement("small", null, tokenText(report, " tokens"))), track(cardLabel(card) || name, events, { card }));
+      /* @__PURE__ */ React11.createElement("div", { className: "gl-lane-name" }, card ? /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("div", { className: "gl-task-label" }, /* @__PURE__ */ React11.createElement(CardRef, { name: card.name }), card.deleted ? /* @__PURE__ */ React11.createElement("b", { className: "gl-truncate", title: hint }, name) : /* @__PURE__ */ React11.createElement(
+        "button",
+        {
+          className: "gl-text-btn gl-truncate",
+          title: hint,
+          onClick: () => open("card", { card: card.id, project: card.project })
+        },
+        name
+      )), progress && /* @__PURE__ */ React11.createElement("p", { className: "gl-truncate", title: progress }, progress)) : /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("b", { title: name }, name), source && /* @__PURE__ */ React11.createElement("p", null, source)), report && /* @__PURE__ */ React11.createElement("small", null, tokenText(report, " tokens"))),
+      track(cardLabel(card) || name, events, { card })
+    );
   }
   return /* @__PURE__ */ React11.createElement(
     Panel,
@@ -5154,12 +5164,13 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
     )))
   );
 }
-function Timeline({ stats: data, projects, list, folded, setFolded, project, runningOnly }) {
+function Timeline({ stats: data, projects, list, folded, setFolded, project, runningOnly, runningFilter }) {
   const { open } = useApp();
   const disk = useQuery("workspace_usage", { project }, 6e4);
   const stats = { ...data, disk, runningOnly };
   const [selected, select] = useState9();
   const [group, showGroup] = useState9();
+  const onTaskFocus = useListFocus(runningFilter);
   return /* @__PURE__ */ React11.createElement(React11.Fragment, null, list ? /* @__PURE__ */ React11.createElement(TimelineList, { stats, projects, select }) : /* @__PURE__ */ React11.createElement(
     TimelineGraph,
     {
@@ -5168,7 +5179,8 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project, run
       folded,
       setFolded,
       select,
-      showGroup
+      showGroup,
+      onTaskFocus
     }
   ), group && /* @__PURE__ */ React11.createElement(Sheet, { name: "Events \xB7 " + group.name, close: () => showGroup() }, /* @__PURE__ */ React11.createElement(TimelineList, { stats: { ...stats, timeline: group.events }, projects, select })), selected && /* @__PURE__ */ React11.createElement(
     Sheet,
@@ -5356,6 +5368,7 @@ function Stats() {
   const [step, shift] = useState9(0);
   const [view, set] = useState9(destination?.tab || "Timeline");
   const [folded, setFolded] = useState9({});
+  const runningFilter = useRef7();
   const [runningOnly, setRunningOnly] = useState9(!!destination?.running);
   const history = view === "Runs and skips" || view === "Event journal";
   const data = useQuery(history ? null : "stats", { project: scope, span, step }, 15e3);
@@ -5400,7 +5413,7 @@ function Stats() {
         disabled: !step,
         onClick: () => shift(step - 1)
       }
-    ), !!step && /* @__PURE__ */ React11.createElement(Button, { onClick: () => shift(0) }, "Now")), view === "Timeline" && /* @__PURE__ */ React11.createElement(Check, { checked: runningOnly, onChange: setRunningOnly }, "Running tasks only"), data && /* @__PURE__ */ React11.createElement("small", null, timeWindow.formatRange(data.start * 1e3, data.end * 1e3), " \xB7 ", timeWindow.resolvedOptions().timeZone), /* @__PURE__ */ React11.createElement("div", { className: "gl-row gl-toolbar-links" }, /* @__PURE__ */ React11.createElement(Doc, { topic: "stats" }, "Guide"), /* @__PURE__ */ React11.createElement(Doc, { topic: "limits" }, "Limits"))),
+    ), !!step && /* @__PURE__ */ React11.createElement(Button, { onClick: () => shift(0) }, "Now")), view === "Timeline" && /* @__PURE__ */ React11.createElement(Check, { inputRef: runningFilter, checked: runningOnly, onChange: setRunningOnly }, "Running tasks only"), data && /* @__PURE__ */ React11.createElement("small", null, timeWindow.formatRange(data.start * 1e3, data.end * 1e3), " \xB7 ", timeWindow.resolvedOptions().timeZone), /* @__PURE__ */ React11.createElement("div", { className: "gl-row gl-toolbar-links" }, /* @__PURE__ */ React11.createElement(Doc, { topic: "stats" }, "Guide"), /* @__PURE__ */ React11.createElement(Doc, { topic: "limits" }, "Limits"))),
     history ? /* @__PURE__ */ React11.createElement(Runs2, { key: scope, scope, journal: view === "Event journal" }) : data ? view === "Replies" ? /* @__PURE__ */ React11.createElement(Replies, { stats: data, projects }) : view !== "Usage" ? /* @__PURE__ */ React11.createElement(
       Timeline,
       {
@@ -5411,6 +5424,7 @@ function Stats() {
         folded,
         setFolded,
         runningOnly,
+        runningFilter,
         list: view === "Events"
       }
     ) : /* @__PURE__ */ React11.createElement(Usage, { stats: data }) : /* @__PURE__ */ React11.createElement(Empty, null, "Loading statistics\u2026")
@@ -5418,10 +5432,10 @@ function Stats() {
 }
 
 // pipeline-editor.jsx
-import React19, { useEffect as useEffect13, useLayoutEffect as useLayoutEffect5, useRef as useRef10, useState as useState17 } from "react";
+import React19, { useEffect as useEffect13, useLayoutEffect as useLayoutEffect5, useRef as useRef11, useState as useState17 } from "react";
 
 // document-draft.jsx
-import React12, { useEffect as useEffect8, useMemo, useRef as useRef7, useState as useState10 } from "react";
+import React12, { useEffect as useEffect8, useMemo, useRef as useRef8, useState as useState10 } from "react";
 var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var conflict = /^(?:<{7,}|={7,}|>{7,}|\|{7,})(?:[ \t].*)?\r?$/m;
 function useDocument({ file, view, show, start, prepare, failure, afterSave, compatible, clear }) {
@@ -5430,7 +5444,7 @@ function useDocument({ file, view, show, start, prepare, failure, afterSave, com
   const [error, warn] = useState10("");
   const [task, working] = useState10("");
   const [log, diagnostic] = useState10();
-  const focus = useRef7(0);
+  const focus = useRef8(0);
   const base = useMemo(() => start(project.config), [project.revision]);
   const empty = { form: base };
   const saving = history?.submitted === project.revision;
@@ -5698,7 +5712,7 @@ function SaveBar({ editor, disabled = false, alsoProject = false }) {
 }
 
 // yaml-editor.jsx
-import React13, { useEffect as useEffect9, useLayoutEffect as useLayoutEffect4, useRef as useRef8, useState as useState11 } from "react";
+import React13, { useEffect as useEffect9, useLayoutEffect as useLayoutEffect4, useRef as useRef9, useState as useState11 } from "react";
 function Diff({ text }) {
   if (!text) return /* @__PURE__ */ React13.createElement("p", null, "No differences.");
   return /* @__PURE__ */ React13.createElement("pre", { tabIndex: 0, className: "gl-diff" }, text.split("\n").map((line, i) => /* @__PURE__ */ React13.createElement(
@@ -5711,7 +5725,7 @@ function Diff({ text }) {
   )));
 }
 function TextEditor({ text, onChange, editor, input }) {
-  const gutter = useRef8();
+  const gutter = useRef9();
   const [line, point] = useState11(1);
   const [wrap, setWrap] = useState11(false);
   const [copied, report] = useState11("");
@@ -5794,7 +5808,7 @@ function YamlEditor({ editor }) {
   const { file, yaml, revision, change, error, warn, conflictFound, command, stale } = editor;
   const { files, templates, before, merged } = yaml;
   const text = files[file];
-  const input = useRef8();
+  const input = useRef9();
   const [comparing, compare] = useState11();
   const [status, tell] = useState11("");
   const [busy, wait] = useState11("");
@@ -6686,7 +6700,7 @@ function Schedules({ workflow }) {
 }
 
 // pipeline-fields.jsx
-import React16, { createContext as createContext2, useContext as useContext2, useRef as useRef9, useEffect as useEffect11, useState as useState14 } from "react";
+import React16, { createContext as createContext2, useContext as useContext2, useRef as useRef10, useEffect as useEffect11, useState as useState14 } from "react";
 var Designer = createContext2(null);
 var useDesigner = () => useContext2(Designer);
 function TestReply({ id: id2 }) {
@@ -6694,7 +6708,7 @@ function TestReply({ id: id2 }) {
   const step = display(p.states[id2]);
   const pipeline = display(p);
   const [payload] = useState14(() => ({ config: materialize(d, cfg).config, pipeline, state: step }));
-  const alive = useRef9(false);
+  const alive = useRef10(false);
   const { read } = useApp();
   const [test, set] = useState14();
   const [error, warn] = useState14("");
@@ -7484,9 +7498,9 @@ function Workflow() {
     if (destination !== "workflow.yaml" && Object.hasOwn(pages, destination)) return { page: pages[destination] };
     return last || { page: "team" };
   });
-  const savedStep = useRef10({ kind: view.kind, id: view.id });
+  const savedStep = useRef11({ kind: view.kind, id: view.id });
   const [problem, warn] = useState17();
-  const section = useRef10();
+  const section = useRef11();
   const [target, focus] = useState17();
   const page = view.page || "pipeline";
   const library = page === "steps";
@@ -7806,7 +7820,7 @@ function Defaults({ d, cfg, action, saving }) {
 }
 
 // settings.jsx
-import React21, { useEffect as useEffect15, useRef as useRef11, useState as useState19, useSyncExternalStore } from "react";
+import React21, { useEffect as useEffect15, useRef as useRef12, useState as useState19, useSyncExternalStore } from "react";
 import { ToggleRow } from "@hermes/plugin-sdk";
 
 // updates.jsx
@@ -8310,7 +8324,7 @@ function AddApp({ cfg, patch, close }) {
 function AppIdentity({ model, name, added, initialRepo }) {
   const { cfg, patch, errors, check } = model;
   const { perform, write } = useApp();
-  const ref2 = useRef11();
+  const ref2 = useRef12();
   const app = cfg.apps[name];
   const choices2 = [
     ...new Set(
@@ -9005,7 +9019,7 @@ function textSelectionPreference(storage) {
 }
 function App({ ctx, selection }) {
   const selectable = useSyncExternalStore2(selection.subscribe, selection.get);
-  const pointer = useRef12();
+  const pointer = useRef13();
   const [state, setState] = useState21();
   const [project, setProject] = useState21("");
   const [page, setPage] = useState21("Projects");
@@ -9021,22 +9035,22 @@ function App({ ctx, selection }) {
   const [log, showLogs] = useState21("");
   const [unreachable, warn] = useState21("");
   const [recovery, setRecovery] = useState21("");
-  const blocked = useRef12(false);
+  const blocked = useRef13(false);
   const update = useCallback2((reason) => {
     blocked.current = !!reason;
     setRecovery(reason);
   }, []);
   const [confirmation, confirm] = useState21();
-  const drafts = useRef12(/* @__PURE__ */ new Set());
-  const pipelineSelection = useRef12(/* @__PURE__ */ new Map());
+  const drafts = useRef13(/* @__PURE__ */ new Set());
+  const pipelineSelection = useRef13(/* @__PURE__ */ new Map());
   const [cardQuery, setCardQuery] = useState21("");
-  const runFilters = useRef12(/* @__PURE__ */ new Map());
-  const writing = useRef12(false);
-  const seq = useRef12(0);
-  const frame = useRef12();
-  const root = useRef12();
+  const runFilters = useRef13(/* @__PURE__ */ new Map());
+  const writing = useRef13(false);
+  const seq = useRef13(0);
+  const frame = useRef13();
+  const root = useRef13();
   const focusInvalid = useInvalidFocus(root, pending);
-  const direct = useRef12(false);
+  const direct = useRef13(false);
   const transport = useCallback2(
     async (route, payload) => {
       const body = { ...payload, build: GALERE_BUILD };
