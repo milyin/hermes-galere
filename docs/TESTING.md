@@ -29,6 +29,14 @@ Git is needed even for the deterministic tests. Put `codex`, `copilot` and `gh` 
 GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 ```
 
+### Test scratch and recovery
+
+Run pytest directly from the checkout. The [pytest setup](../tests/conftest.py) puts fixture homes, Python temporary files and child process temp directories under a private `.galere-tests` directory beside the checkout. This keeps them in the Worker directory on a card, even when a launcher supplies a different `TMPDIR` every time. Keeping the fixtures outside the Git repository prevents Codex from picking up the enclosing project. Each run has its own directory. Copilot cases share only the unpacked CLI package within that run. Each home keeps its own settings, sessions and other caches.
+
+Pytest releases each passing test’s fixtures at teardown and removes the run directory on success or failure. Save diagnostics outside it, for example with `python -m pytest -q --junitxml=test-results/pytest.xml`. After a hard stop, the next invocation reclaims marked work directories whose locks are free. To recover without running tests, use `python -m pytest --collect-only -q`. If the checkout’s parent is unwritable, use `--basetemp=DIR` with a writable directory outside any Git repository. This puts the private directory under `DIR`. Repeat that option for recovery.
+
+An external launcher owns any extra directories it creates. Remove only its known disposable files after its processes have stopped. Never remove shared temporary directories by name prefix. They can contain active work or independent checkouts.
+
 For the [Staff reasoning round trip](../tests/staff_reasoning.py), activate the Hermes Python environment with its CLI on PATH and run `python -m tests.staff_reasoning`. It uses a temporary home and the real Hermes resolver and configuration commands. It saves and reloads scalar and mapping values for profile-wide reasoning and per-model overrides. It also checks disabled reasoning across model switches and eligibility for `persistent` without a model request. The provider switch cases compare eligibility before and after saving with a retained endpoint, a retained API mode and the default route. Each case then saves another role’s prompt.
 
 ### Local Ollama Workers

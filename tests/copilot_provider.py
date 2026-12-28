@@ -8,6 +8,15 @@ import sys
 from pathlib import Path
 
 
+def share_package(home):
+    """Share only the unpacked CLI package among homes in this pytest base."""
+    package = home.parent / "copilot-pkg"
+    package.mkdir(mode=0o700, exist_ok=True)
+    cache = home / ".cache" / "copilot"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "pkg").symlink_to(package, target_is_directory=True)
+
+
 def install(folder, port, *, login=True):
     """Place in the test PATH, resolving the genuine CLI before creating the launcher."""
     binary = shutil.which("copilot")

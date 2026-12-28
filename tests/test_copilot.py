@@ -16,7 +16,7 @@ from galere import copilot, harness, logs, runtime, workspace
 from galere.config import Project
 from galere.store import Error
 
-from .copilot_provider import install
+from .copilot_provider import install, share_package
 from .fake import Lab, project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
@@ -33,6 +33,17 @@ def mixed():
     workers = Project.parse(project())["workers"]
     workers["Reviewer"].update(harness="copilot", model="gpt-5.4", effort="medium")
     return workers
+
+
+def test_only_copilot_package_is_shared(tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for home in (first, second):
+        share_package(home)
+    cache = Path(".cache/copilot")
+    (first / cache / "pkg" / "binary").touch()
+    (first / cache / "state").touch()
+    assert (second / cache / "pkg" / "binary").samefile(first / cache / "pkg" / "binary")
+    assert not (second / cache / "state").exists()
 
 
 @pytest.mark.skipif(
@@ -65,6 +76,7 @@ def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch, tool, 
     monkeypatch.setattr(workspace, "repository", lambda _: original)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    share_package(tmp_path)
     monkeypatch.setenv("COPILOT_HOME", str(tmp_path / ".copilot"))
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
     card = lab.create()
@@ -194,6 +206,7 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(
     )
     original = repo(tmp_path / "repo")
     monkeypatch.setenv("HOME", str(tmp_path))
+    share_package(tmp_path)
     monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot-home"))
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
     launches = []
