@@ -15,7 +15,7 @@ from galere import copilot, harness, logs, runtime, workspace
 from galere.config import Project
 from galere.store import Error
 
-from .copilot_provider import install
+from .copilot_provider import install, install_for_home
 from .fake import Lab, project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
@@ -32,6 +32,18 @@ def mixed():
     workers = Project.parse(project())["workers"]
     workers["Reviewer"].update(harness="copilot", model="gpt-5.4", effort="medium")
     return workers
+
+
+def test_only_copilot_package_is_shared(tmp_path, monkeypatch):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for home in (first, second):
+        with monkeypatch.context() as patch:
+            install_for_home(home, 65530, patch)
+    cache = Path(".cache/copilot")
+    (first / cache / "pkg" / "binary").touch()
+    (first / cache / "state").touch()
+    assert (second / cache / "pkg" / "binary").samefile(first / cache / "pkg" / "binary")
+    assert not (second / cache / "state").exists()
 
 
 @pytest.mark.skipif(
@@ -98,8 +110,7 @@ Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
         return session, run
 
     with endpoint(respond) as (port, calls):
-        install(tmp_path / "bin", port)
-        monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
+        install_for_home(tmp_path, port, monkeypatch)
         codex_home(tmp_path / ".codex", port)
         dev, first = invoke()
         assert dev["harness"] == "codex" and first["worker"] == "Developer"
@@ -170,8 +181,7 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monke
 
     monkeypatch.setattr(lab, "start", launch)
     with endpoint(respond) as (port, calls):
-        install(tmp_path / "bin", port)
-        monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
+        install_for_home(tmp_path, port, monkeypatch)
         for index in range(2):
             run_id = lab.engine.now(lab.project, "quality")
             lab.engine.reconcile()

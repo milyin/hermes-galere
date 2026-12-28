@@ -1,6 +1,8 @@
 import os
+import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from random import Random
@@ -668,6 +670,74 @@ def test_operator_can_withdraw_waiting_input_while_paused(tmp_path):
     lab.service.projects.pause(lab.project, False)
     lab.engine.tick()
     assert lab.active("Developer")["purpose"] == "resend"
+
+
+def test_pytest_reclaims_only_its_own_idle_scratch(tmp_path):
+    checkout = tmp_path / "checkout"
+    tests = checkout / "tests"
+    tests.mkdir(parents=True)
+    shutil.copy(Path(__file__).with_name("conftest.py"), tests)
+    (tests / "test_example.py").write_text("""
+import os, tempfile, time
+from pathlib import Path
+
+def test_example(tmp_path):
+    work = Path(tempfile.gettempdir())
+    assert tmp_path.is_relative_to(work)
+    assert all(Path(os.environ[k]) == work for k in ("TMPDIR", "TMP", "TEMP"))
+    data = tmp_path / "data"
+    assert not data.exists()
+    data.write_bytes(b"x" * 1048576)
+    if os.environ["CASE"] == "wait":
+        Path("ready").write_text(str(data))
+        time.sleep(60)
+    assert os.environ["CASE"] != "fail", "preserve this diagnosis"
+""")
+    root = tmp_path / ".galere-tests"
+    unrelated = root / "run-checkout"
+    root.mkdir(mode=0o700)
+    unrelated.mkdir()
+    (unrelated / "notes").touch()
+    outside = tmp_path / "outside"
+    (outside / ".galere-pytest-work").mkdir(parents=True)
+    (root / "run-link").symlink_to(outside)
+    args = [sys.executable, "-m", "pytest", "-q"]
+
+    def options(case):
+        outer = tmp_path / case
+        outer.mkdir()
+        return dict(
+            cwd=checkout,
+            env=dict(os.environ, CASE=case, TMPDIR=str(outer), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1"),
+        )
+
+    with subprocess.Popen(args, **options("wait")) as active:
+        try:
+            ready = checkout / "ready"
+            deadline = time.monotonic() + 15
+            while not ready.exists() or not ready.stat().st_size:
+                assert active.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            data = Path(ready.read_text())
+            assert data.is_relative_to(root)
+            failed = subprocess.run(args + ["--junitxml=result.xml"], timeout=30, **options("fail"))
+            assert failed.returncode == 1
+            assert "preserve this diagnosis" in (checkout / "result.xml").read_text()
+            assert list(root.rglob("data")) == [data]
+            assert data.stat().st_size == 1048576
+        finally:
+            active.kill()
+
+    assert data.exists()
+    subprocess.run(args, check=True, timeout=30, **options("pass"))
+    assert set(root.iterdir()) == {unrelated, root / "run-link"}
+    assert (unrelated / "notes").exists()
+    assert (outside / ".galere-pytest-work").is_dir()
+    subprocess.run(args + ["--basetemp=../outside"], check=True, timeout=30, **options("explicit"))
+    assert (outside / ".galere-pytest-work").is_dir()
+    assert not list((outside / ".galere-tests").iterdir())
+    for case in ("wait", "fail", "pass", "explicit"):
+        assert not list((tmp_path / case).iterdir())
 
 
 def test_worker_pytest_files_follow_the_card_through_park_and_close(tmp_path, monkeypatch):
