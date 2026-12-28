@@ -915,7 +915,7 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
   })
 }
 
-function FactFilters({ filters, change, cards, scoped }) {
+function FactFilters({ filters, change, cards, scoped, waitKey }) {
   const { state, project } = useApp()
   const cfg = project.config
   const boards = Object.values(state.boards || {})
@@ -931,7 +931,13 @@ function FactFilters({ filters, change, cards, scoped }) {
   const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
   const steps = !scoped ? names('steps') : placements.map(([key]) => key)
   const outcomes = !scoped ? names('outcomes') : placements.flatMap(([, node]) => Object.keys(node.on))
-  const prerequisites = new Map(cards.flatMap((r) => r.unmet.map((p) => [p.id, cardLabel(p)])))
+  const prerequisites = new Map()
+  for (const row of cards) {
+    for (const p of row.unmet) {
+      const key = waitKey(p.id)
+      if (!p.url || !prerequisites.has(key)) prerequisites.set(key, cardLabel(p))
+    }
+  }
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
     prerequisites.set(filters.prerequisite, 'No longer waiting')
   return (
@@ -1007,7 +1013,7 @@ export function Cards({ scoped = false }) {
     return saved
   })
   const [shortcut, choose] = useState(destination)
-  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
+  const { rows, filters, waitKey, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function applyToolbarSearch(value, target = toolbarSearch) {
@@ -1105,7 +1111,7 @@ export function Cards({ scoped = false }) {
             ))}
           </div>
           <p>Combine filters to narrow the list. Changing a filter replaces the shortcut and saves your choices on this device.</p>
-          <FactFilters filters={filters} change={selectFacts} cards={cards} scoped={scoped} />
+          <FactFilters waitKey={waitKey} filters={filters} change={selectFacts} cards={cards} scoped={scoped} />
         </ListDialog>
         <ListDialog
           name="Columns"

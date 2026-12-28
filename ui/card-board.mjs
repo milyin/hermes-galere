@@ -34,11 +34,20 @@ export const byFact = {
   stop: (r) => r.stop,
 }
 
-function matchesFacts(row, filters) {
+// Intake replaces an issue URL with a local ID. Keep the saved URL as the
+// option key, including when the prerequisite itself is outside the results.
+function prerequisiteKey(cards, selected) {
+  if (!selected?.startsWith('https://')) return (id) => id
+  const issue = selected.toLowerCase()
+  const local = new Set(cards.filter((row) => row.source?.toLowerCase() === issue).map((row) => row.id))
+  return (id) => (local.has(id) || id.toLowerCase() === issue) ? selected : id
+}
+
+function matchesFacts(row, filters, waitKey) {
   if (!filters.scope.includes(row.closed ? 'closed' : 'open')) return false
   if (filters.unmet === 'none' && row.waiting.length) return false
   if (filters.unmet === 'some' && !row.waiting.length) return false
-  if (filters.prerequisite && !row.waiting.includes(filters.prerequisite)) return false
+  if (filters.prerequisite && !row.waiting.some((id) => waitKey(id) === filters.prerequisite)) return false
   return Object.entries(byFact).every(([key, read]) => {
     const value = filters[key]
     if (key === 'hold' && value === 'unparked') return row.hold !== 'parked'
@@ -50,6 +59,7 @@ function matchesFacts(row, filters) {
 export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
   const filters = shortcut === 'All' ? allFilters
     : shortcut ? { ...defaultFilters, project: saved.project } : saved
+  const waitKey = prerequisiteKey(cards, filters.prerequisite)
   const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match
   const customFilters = filters.scope.join() !== 'open' || filters.hold !== 'unparked' ||
     Object.keys(filters).some((k) => !['scope', 'hold'].includes(k) && filters[k])
@@ -59,9 +69,9 @@ export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
   const rows = cards
     .filter(
       (r) =>
-        (searching || ((!special || special(r)) && matchesFacts(r, filters))) &&
+        (searching || ((!special || special(r)) && matchesFacts(r, filters, waitKey))) &&
         matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links)),
     )
     .sort(priorityOrder)
-  return { rows, filters, searching, active: !!(query || special || customFilters) }
+  return { rows, filters, waitKey, searching, active: !!(query || special || customFilters) }
 }

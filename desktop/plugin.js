@@ -1,4 +1,4 @@
-const GALERE_BUILD = "04186178a1cf62e7";
+const GALERE_BUILD = "eeb71f2ef0a6b31b";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1881,11 +1881,17 @@ var byFact = {
   hold: (r) => r.hold,
   stop: (r) => r.stop
 };
-function matchesFacts(row, filters) {
+function prerequisiteKey(cards, selected) {
+  if (!selected?.startsWith("https://")) return (id2) => id2;
+  const issue = selected.toLowerCase();
+  const local = new Set(cards.filter((row) => row.source?.toLowerCase() === issue).map((row) => row.id));
+  return (id2) => local.has(id2) || id2.toLowerCase() === issue ? selected : id2;
+}
+function matchesFacts(row, filters, waitKey) {
   if (!filters.scope.includes(row.closed ? "closed" : "open")) return false;
   if (filters.unmet === "none" && row.waiting.length) return false;
   if (filters.unmet === "some" && !row.waiting.length) return false;
-  if (filters.prerequisite && !row.waiting.includes(filters.prerequisite)) return false;
+  if (filters.prerequisite && !row.waiting.some((id2) => waitKey(id2) === filters.prerequisite)) return false;
   return Object.entries(byFact).every(([key, read]) => {
     const value = filters[key];
     if (key === "hold" && value === "unparked") return row.hold !== "parked";
@@ -1894,14 +1900,15 @@ function matchesFacts(row, filters) {
 }
 function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
   const filters = shortcut === "All" ? allFilters : shortcut ? { ...defaultFilters, project: saved.project } : saved;
+  const waitKey = prerequisiteKey(cards, filters.prerequisite);
   const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match;
   const customFilters = filters.scope.join() !== "open" || filters.hold !== "unparked" || Object.keys(filters).some((k) => !["scope", "hold"].includes(k) && filters[k]);
   const searching = !!boardQuery.trim();
   const term = searching ? boardQuery : query;
   const rows = cards.filter(
-    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
+    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters, waitKey)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
   ).sort(priorityOrder);
-  return { rows, filters, searching, active: !!(query || special || customFilters) };
+  return { rows, filters, waitKey, searching, active: !!(query || special || customFilters) };
 }
 
 // projects.jsx
@@ -3362,7 +3369,7 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
     );
   });
 }
-function FactFilters({ filters, change, cards, scoped }) {
+function FactFilters({ filters, change, cards, scoped, waitKey }) {
   const { state, project } = useApp();
   const cfg = project.config;
   const boards = Object.values(state.boards || {});
@@ -3377,7 +3384,13 @@ function FactFilters({ filters, change, cards, scoped }) {
   const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states));
   const steps = !scoped ? names3("steps") : placements.map(([key]) => key);
   const outcomes3 = !scoped ? names3("outcomes") : placements.flatMap(([, node]) => Object.keys(node.on));
-  const prerequisites = new Map(cards.flatMap((r) => r.unmet.map((p) => [p.id, cardLabel(p)])));
+  const prerequisites = /* @__PURE__ */ new Map();
+  for (const row of cards) {
+    for (const p of row.unmet) {
+      const key = waitKey(p.id);
+      if (!p.url || !prerequisites.has(key)) prerequisites.set(key, cardLabel(p));
+    }
+  }
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
     prerequisites.set(filters.prerequisite, "No longer waiting");
   return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
@@ -3469,7 +3482,7 @@ function Cards({ scoped = false }) {
     return saved;
   });
   const [shortcut, choose] = useState7(destination);
-  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
+  const { rows, filters, waitKey, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
   function applyToolbarSearch(value, target = toolbarSearch) {
@@ -3552,7 +3565,7 @@ function Cards({ scoped = false }) {
         name
       ))),
       /* @__PURE__ */ React9.createElement("p", null, "Combine filters to narrow the list. Changing a filter replaces the shortcut and saves your choices on this device."),
-      /* @__PURE__ */ React9.createElement(FactFilters, { filters, change: selectFacts, cards, scoped })
+      /* @__PURE__ */ React9.createElement(FactFilters, { waitKey, filters, change: selectFacts, cards, scoped })
     ),
     /* @__PURE__ */ React9.createElement(
       ListDialog,

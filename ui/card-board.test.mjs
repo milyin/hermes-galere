@@ -67,3 +67,23 @@ test('toolbar search finds names and numbers outside the view without changing i
   assert.deepEqual(cardBoard(rows, defaultFilters, '', '1163').rows, [])
   assert.deepEqual(cardBoard(rows, { scope: [] }, '', '', '1163').rows, [parked, closed])
 })
+
+test('a saved issue wait follows intake even when its local card is filtered out', () => {
+  const issue = 'https://github.com/demo/project/issues/13'
+  const parent = card('local', 'one', { source: issue, hold: 'parked' })
+  const other = card('other', 'two', { source: issue.replace('demo/project', 'team/guide') })
+  const unrelated = card('unrelated', 'two', { waiting: [other.id] })
+  const child = card('child', 'one', { waiting: [issue] })
+  const bound = { ...child, waiting: [parent.id] }
+  const saved = Object.freeze({ ...defaultFilters, prerequisite: issue.replace('demo', 'Demo') })
+  const board = (rows, filters = saved, search = '') => cardBoard(rows, filters, '', 'notes', search)
+  assert.deepEqual(board([unrelated, other, child]).rows, [child])
+  const sibling = card('sibling', 'one', { waiting: [parent.id, 'manual'] })
+  const rows = [unrelated, other, parent, bound, sibling]
+  assert.deepEqual(board(rows).rows, [bound, sibling])
+  assert.deepEqual(board(rows, { ...saved, project: 'two' }).rows, [])
+  assert.deepEqual(board(rows, saved, '13').rows, [parent, other])
+  assert.deepEqual(board(rows, saved, '').rows, [bound, sibling])
+  assert.deepEqual(board([other, unrelated, parent, { ...bound, waiting: [] }]).rows, [])
+  assert.deepEqual(board(rows, { ...saved, prerequisite: other.id }).rows, [unrelated])
+})
