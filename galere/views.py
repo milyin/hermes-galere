@@ -358,14 +358,22 @@ def validation_failures(tx, project, start, end):
     return failures
 
 
+CARD_STATUS_LABELS = {
+    "closed": "Complete",
+    "blocked": "Blocked",
+    "invalid": "Invalid pipeline",
+    "stalled": "Stalled",
+    "quiet_host": "Wait for quiet host",
+}
+
+
 def _repair_target(details):
     """Expose only the change in card status, never the repair proposal."""
     change = details.get("change", {})
     if change.get("kind") != "cards" or "phase" not in change["after"]:
         return None
-    stops = {"closed": "Complete", "blocked": "Blocked", "invalid": "Invalid pipeline", "stalled": "Stalled"}
-    before = stops.get(change["before"]["phase"], "Open")
-    after = stops.get(change["after"]["phase"], "Open")
+    before = CARD_STATUS_LABELS.get(change["before"]["phase"], "Open")
+    after = CARD_STATUS_LABELS.get(change["after"]["phase"], "Open")
     return after if before != after else None
 
 
@@ -401,12 +409,12 @@ def status_changes(tx, project, start, end):
         worker = row.pop("worker")
         # The initial request also emits host.wait in the same transaction.
         # A lost reply on a later run returns to waiting without a transition.
-        if event == "pipeline.transition" and details.get("target") == "Wait for quiet host":
+        if event == "pipeline.transition" and details.get("target") == CARD_STATUS_LABELS["quiet_host"]:
             quiet_requests.add(row["run"])
         if event == "host.wait":
             if row["run"] in quiet_requests:
                 continue
-            details = {"target": "Wait for quiet host"}
+            details = {"target": CARD_STATUS_LABELS["quiet_host"]}
         if event == "repair.applied":
             target = _repair_target(details)
             if not target:

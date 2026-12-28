@@ -1011,6 +1011,50 @@ def state_tool(lab):
     return call
 
 
+def test_timeline_repair_clears_quiet_host_wait_once(tmp_path):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+    lab.engine.dispatch()
+    lab.t = 1010
+    lab.act("Developer", "blocked", quiet_host={"max_busy_cpus": 1})
+    waiting = lab.board()[card]
+    assert waiting["stop"] == "quiet_host" and not waiting["eligible"]
+
+    tool = state_tool(lab)
+    target = dict(kind="cards", key={"id": card})
+    lab.t = 1015
+    topic = tool(
+        "state.propose",
+        **target,
+        revision=tool("state.inspect", **target)["revision"],
+        changes={"phase": "work"},
+        reason="Release the benchmark from the quiet host wait",
+    )
+    lab.t = 1020
+    lab.operator("forum.reply", topic=topic, body="@RepairService apply")
+    assert tool("state.apply", topic=topic) == {"changed": True}
+    resumed = lab.board()[card]
+    assert resumed["stop"] is None and resumed["eligible"]
+    lab.t = 1025
+    assert tool("state.apply", topic=topic) == {"changed": False}
+    lab.boot()
+    lab.t = 1030
+    lab.engine.dispatch()
+    lab.t = 1040
+    lab.act("Developer")
+
+    for project_id in ("", lab.project):
+        window = dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1021)
+        (repair,) = status_marks(lab.service.read("stats", window))
+        assert repair["card"] == card and repair["at"] == lab.epoch + 1020
+        assert repair["event"] == "repair.applied" and repair["initiator"] == "RepairService"
+        assert repair["details"] == {"target": "Open"}
+        wait, applied, handoff = status_marks(lab.service.read("stats", dict(project=project_id)))
+        assert wait["details"]["target"] == "Wait for quiet host"
+        assert applied == repair and handoff["details"]["result"] == "ready"
+
+
 def test_repair_closes_existing_card_once_with_local_authorization(tmp_path):
     lab = Lab(tmp_path)
     tool = state_tool(lab)
