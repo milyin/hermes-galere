@@ -359,6 +359,7 @@ def status_changes(tx, project, start, end):
            FROM events e LEFT JOIN runs r ON r.id=e.run AND r.card=e.card AND r.project=e.project
            WHERE e.card IS NOT NULL AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
              AND e.kind IN ('pipeline.transition','pipeline.preflight','pipeline.loop','pipeline.invalid',
+                            'pipeline.stalled','plan.reconsider',
                             'card.restart','card.take','card.release','card.park','card.unpark',
                             'card.delete','card.retry','card.route','card.repair','card.tracking')
              AND (e.kind NOT IN ('card.take','card.park') OR e.kind IS NOT (
@@ -377,7 +378,8 @@ def status_changes(tx, project, start, end):
         details = row.pop("details")
         worker = row.pop("worker")
         card = row["card"]
-        if event == "pipeline.transition":
+        if event in {"pipeline.transition", "plan.reconsider"}:
+            # A planner wake-up without a direct move has no positions.
             source = (details.get("pipeline"), details.get("step"))
             destination = (details.get("destination"), details.get("state"))
             if not details.get("target") and source == destination:
@@ -395,7 +397,12 @@ def status_changes(tx, project, start, end):
             previous.pop(card, None)
         # A run can finish outside the window. Never infer its Worker from
         # the current step, the destination Worker or a nearby run.
-        initiator = worker if event == "pipeline.transition" and row["run"] else row["actor"]
+        if event == "pipeline.stalled":
+            initiator = details.get("initiator")
+        elif event == "pipeline.transition" and row["run"]:
+            initiator = worker
+        else:
+            initiator = row["actor"]
         yield dict(
             **row,
             kind="status",
@@ -403,7 +410,16 @@ def status_changes(tx, project, start, end):
             initiator=initiator or None,
             details={
                 key: details[key]
-                for key in ("pipeline", "step", "result", "destination", "state", "target", "generation")
+                for key in (
+                    "pipeline",
+                    "step",
+                    "result",
+                    "destination",
+                    "state",
+                    "target",
+                    "generation",
+                    "cause",
+                )
                 if details.get(key) is not None
             },
         )

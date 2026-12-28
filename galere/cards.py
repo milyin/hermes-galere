@@ -920,6 +920,22 @@ def discuss(tx, row, *, feedback=None, reason=""):
         advance(tx, row, "revise" if feedback else "stale", links=refs, reason=reason)
 
 
+def _return_to_plan_step(tx, row, snap, target, reason):
+    """Keep the original positions when reconsideration bypasses advance()."""
+    enter(tx, row, {**snap, "state": target}, reason=reason)
+    tx.event(
+        "plan.reconsider",
+        row["project"],
+        card=row["id"],
+        reason=reason,
+        generation=row["generation"],
+        pipeline=snap["active"],
+        step=snap["state"],
+        destination=snap["active"],
+        state=target,
+    )
+
+
 def wait_again(tx, row, reason):
     snap = live_position(row, tx.project(row["project"])["config"])
     pipeline = flow.definition(snap)
@@ -927,8 +943,7 @@ def wait_again(tx, row, reason):
     view = plan(tx, row)
     view["candidate"] = None
     tx.set_option("plan-" + row["id"], view)
-    enter(tx, row, {**snap, "state": target}, reason=reason)
-    tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
+    _return_to_plan_step(tx, row, snap, target, reason)
 
 
 def reconsider(tx, row, reason):
@@ -940,11 +955,12 @@ def reconsider(tx, row, reason):
     step = current(row)
     if step.get("wait") == "objective" or step.get("operation") == "close":
         advance(tx, row, "stale", reason=reason)
+        # Wake the planner. The transition already records the change of step.
+        tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
     elif steps.has(step, "findings"):
         reject_evidence(tx, row, reason)
     else:
-        enter(tx, row, {**snap, "state": flow.definition(snap)["entry"]}, reason=reason)
-    tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
+        _return_to_plan_step(tx, row, snap, flow.definition(snap)["entry"], reason)
 
 
 def _repair(tx, row, cfg, name):
@@ -1238,6 +1254,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         step=(row["snapshot"] or row["selection"] or {}).get("state"),
         hold=row["hold"],
         generation=row["generation"],
+        **({"target_run": active["id"]} if action == "terminate" else {}),
     )
     return card
 

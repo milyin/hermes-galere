@@ -93,6 +93,38 @@ def approve(lab, parent):
     return decision
 
 
+@pytest.mark.parametrize("change", ["reopen", "review"])
+def test_timeline_records_one_move_when_reconsidering_an_umbrella(tmp_path, change):
+    lab, parent, _, report = candidate(tmp_path)
+    lab.t = 1010
+    approve(lab, parent)
+    lab.t = 1020
+    if change == "reopen":
+        lab.forge.issues[CHILD]["state"] = "open"
+    else:
+        report["body"] += "\nNew findings"
+    lab.reconcile_sources()
+    target = "tasks" if change == "reopen" else "assess"
+    assert lab.board()[parent]["node"] == target
+    if change == "reopen":
+        lab.t = 1030
+        lab.forge.issues[CHILD]["state"] = "closed"
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+    for project_id in ("", lab.project):
+        past = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1021)
+        )
+        assert past["lanes"][0]["node"] == "assess"
+        (mark,) = past["timeline"]
+        assert mark["kind"] == "status" and mark["card"] == parent
+        assert mark["event"] == ("plan.reconsider" if change == "reopen" else "pipeline.transition")
+        assert mark["at"] == lab.epoch + 1020 and mark["initiator"] == "GitHubManager"
+        details = mark["details"]
+        assert details["pipeline"] == details["destination"] == "umbrella"
+        assert details["step"] == "decision" and details["state"] == target
+
+
 def test_new_project_daily_plan_and_reserving_separate_label():
     config = project()
     del config["schedules"]

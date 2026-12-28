@@ -75,6 +75,7 @@ const activityNames = {
   'pipeline.captured': 'Workflow captured',
   'pipeline.transition': 'Pipeline advanced',
   'pipeline.invalid': 'Invalid pipeline',
+  'pipeline.stalled': 'Card stalled',
   'pipeline.loop': 'Repeated route paused',
   'pipeline.preflight': 'Evidence changed before a turn',
   'pipeline.renamed': 'Pipeline renamed for future starts',

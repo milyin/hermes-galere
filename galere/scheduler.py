@@ -419,10 +419,40 @@ class _CheckScratch:
         )
 
 
+def _stall(tx, row, run, *, cause, initiator, **fields):
+    """Timestamp the actual stop, which can be much later than the request."""
+    stalled = row["phase"] == "stalled"
+    cards.change(tx, row, phase="stalled", **fields)
+    if stalled:
+        return
+    position = row["snapshot"] or row["selection"] or {}
+    tx.event(
+        "pipeline.stalled",
+        row["project"],
+        card=row["id"],
+        run=run["id"],
+        generation=row["generation"],
+        pipeline=position.get("active"),
+        step=position.get("state"),
+        target="Stalled",
+        cause=cause,
+        initiator=initiator,
+    )
+
+
 def _retry(tx, row, run, reason):
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
-        cards.change(tx, row, failures=failures, purpose="resend", phase="stalled", reason=reason)
+        _stall(
+            tx,
+            row,
+            run,
+            cause="Retry limit reached",
+            initiator=tx.actor,
+            failures=failures,
+            purpose="resend",
+            reason=reason,
+        )
         incident(tx, run, "Repeated missing or invalid replies")
     else:
         cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
@@ -1113,7 +1143,25 @@ class Scheduler:
                 if reason == "terminate" and "forum" in run["context"]:
                     forum.finish_turn(tx, run, reason)
                 if reason == "terminate" and row and row["generation"] == run["generation"]:
-                    cards.change(tx, row, phase="stalled", reason="Terminated by Technician")
+                    # Card commands keep their diagnostic log, while Staff stop
+                    # requests link directly to the run. Match only this invocation.
+                    stop = tx.one(
+                        """SELECT actor FROM events WHERE card=? AND (
+                               (kind='run.terminate' AND run=?) OR
+                               (kind='card.terminate' AND json_extract(details,'$.target_run')=?))
+                           ORDER BY seq LIMIT 1""",
+                        card,
+                        key,
+                        key,
+                    )
+                    _stall(
+                        tx,
+                        row,
+                        run,
+                        cause="Run terminated",
+                        initiator=stop and stop["actor"],
+                        reason="Run terminated",
+                    )
             elif run["kind"] == "staff":
                 if "merge" in run["context"] and not reason:
                     try:

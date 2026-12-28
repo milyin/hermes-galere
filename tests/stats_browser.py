@@ -5,6 +5,7 @@ import re
 from playwright.sync_api import expect
 
 from galere import cards
+from galere.scheduler import complete
 
 from .fake import Forge
 from .usability import run_browser_tasks
@@ -617,8 +618,37 @@ def scenarios(w):
     w.click("Idle")
     w.tab("Cards")
     card_tree(w, idle, long_card, title)
-    queued_transfer(w)
+    preview = queued_transfer(w)
     combined_usage(w, project)
+    inspect_recovered_stall(w, preview)
+
+
+def inspect_recovered_stall(w, project):
+    home = w.home
+    run = next(r for r in home.pending if r["project"] == project)
+    data = dict(project=project, card=run["card"])
+    home.service.operator("card.terminate", data)
+    home.now += 10
+    home.pending.remove(run)
+    complete(home.store, run["request"], error="Stopped")
+    assert home.engine.collect(run["request"])
+    home.now += 10
+    home.service.operator("card.retry", data)
+    w.field("Project").select_option(project)
+    w.tab("Timeline")
+    lane = w.root.get_by_role("button", name=re.compile("Inspect lane .*Prepare release · 3 events"))
+    lane.press("Enter")
+    group = w.dialog("Events · PREV-local-1 · Prepare release")
+    change = group.get_by_role("button", name=re.compile("Status change · Run terminated"))
+    change.press("Enter")
+    expect(w.dialog("Status change").locator("dd")).to_have_text(
+        ["Run terminated", "develop / develop", "Stalled", "Operator", "Scheduler", run["id"]]
+    )
+    w.audit("recovered-stall")
+    w.page.keyboard.press("Escape")
+    expect(change).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(lane).to_be_focused()
 
 
 def combined_usage(w, project):
@@ -698,6 +728,7 @@ def queued_transfer(w):
     dialog.get_by_role("button", name="gate / check").click()
     expect(gate.locator("li")).to_be_focused()
     w.close()
+    return project
 
 
 def check_branch(parent, child):

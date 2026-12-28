@@ -270,7 +270,7 @@ function statusChange(r) {
   const { pipeline, step, result, destination, state, target } = r.details
   const position = (route, node) => [route, node].filter(Boolean).join(' / ')
   return {
-    change: result || eventName({ kind: r.event, card: r.card }),
+    change: result || r.details.cause || eventName({ kind: r.event, card: r.card }),
     from: position(pipeline, step),
     to: target || position(destination, state),
     initiator: actorName(r.initiator),

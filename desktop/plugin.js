@@ -1,4 +1,4 @@
-const GALERE_BUILD = "84c76ddf36fb9696";
+const GALERE_BUILD = "6faf9cf30a1bc758";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3017,6 +3017,7 @@ var activityNames = {
   "pipeline.captured": "Workflow captured",
   "pipeline.transition": "Pipeline advanced",
   "pipeline.invalid": "Invalid pipeline",
+  "pipeline.stalled": "Card stalled",
   "pipeline.loop": "Repeated route paused",
   "pipeline.preflight": "Evidence changed before a turn",
   "pipeline.renamed": "Pipeline renamed for future starts",
@@ -4710,7 +4711,7 @@ function statusChange(r) {
   const { pipeline, step, result, destination, state, target } = r.details;
   const position = (route, node) => [route, node].filter(Boolean).join(" / ");
   return {
-    change: result || eventName({ kind: r.event, card: r.card }),
+    change: result || r.details.cause || eventName({ kind: r.event, card: r.card }),
     from: position(pipeline, step),
     to: target || position(destination, state),
     initiator: actorName(r.initiator)

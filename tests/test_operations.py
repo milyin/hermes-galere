@@ -270,6 +270,65 @@ def test_timeline_keeps_simultaneous_changes_and_ignores_duplicate_actions(tmp_p
     assert len(status_marks(lab.service.read("stats", {}))) == 5
 
 
+@pytest.mark.parametrize("initiator", ["operator", "Technician", None])
+def test_timeline_stall_uses_actual_stop_time_and_request_actor(tmp_path, initiator):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")["id"]
+    lab.t = 1010
+    if initiator == "operator":
+        lab.operator("card.terminate", card=card)
+    elif initiator == "Technician":
+        lab.service.staff(profile(lab, "Technician"), "terminate", {"run": run})
+    else:
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run)
+    lab.t = 1020
+    lab.engine.reconcile()
+    assert lab.board()[card]["phase"] == "stalled"
+    lab.t = 1040
+    lab.operator("card.retry", card=card)
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        stall, retry = status_marks(stats)
+        assert stall["event"] == "pipeline.stalled" and stall["at"] == lab.epoch + 1020
+        assert stall["initiator"] == initiator and stall["actor"] == "scheduler"
+        assert stall["run"] == run and stall["details"]["cause"] == "Run terminated"
+        assert retry["event"] == "card.retry"
+        past = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1021)
+        )
+        assert status_marks(past) == [stall] and past["lanes"][0]["stop"] is None
+
+
+def test_timeline_marks_retry_exhaustion_but_not_resends_or_restart_cancellation(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    for _ in range(3):
+        lab.t += 10
+        failed = lab.act("Developer", raw="bad")
+    assert lab.board()[card]["phase"] == "stalled"
+    lab.operator("card.retry", card=card)
+    lab.engine.tick()
+    lab.operator("card.restart", card=card)
+    lab.engine.reconcile()
+    for project_id in ("", lab.project):
+        stall, retry, restart = status_marks(lab.service.read("stats", dict(project=project_id)))
+        assert [stall["event"], retry["event"], restart["event"]] == [
+            "pipeline.stalled",
+            "card.retry",
+            "card.restart",
+        ]
+        assert stall["at"] == lab.epoch + 30 and stall["run"] == failed["id"]
+        assert stall["initiator"] == "scheduler"
+        assert stall["details"] == dict(
+            pipeline="develop", step="develop", generation=1, target="Stalled", cause="Retry limit reached"
+        )
+
+
 def test_chat_hold_and_new_prerequisite_preserve_the_pipeline_position(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
