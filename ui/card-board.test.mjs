@@ -48,6 +48,18 @@ test('dashboard shortcuts reproduce each count and leave saved filters untouched
   assert.deepEqual(cardBoard(cards, saved, '', '').rows, [])
 })
 
+test('saved replies stay in Blocked or waiting and only the verifying run filter', () => {
+  const rows = ['reserved', 'running', 'verifying'].map((run_state) =>
+    card(run_state, 'one', { run: 'run-' + run_state, run_state, run_worker: 'Developer' }))
+  const waiting = metrics.find((m) => m.label === 'Blocked or waiting')
+  assert.deepEqual(rows.filter(waiting.match), [rows[2]])
+  assert.deepEqual(cardBoard(rows, defaultFilters, waiting.shortcut, '').rows, [rows[2]])
+  for (const row of rows) {
+    const filters = { ...defaultFilters, run: row.run_state }
+    assert.deepEqual(cardBoard(rows, filters, '', '').rows, [row])
+  }
+})
+
 test('toolbar search finds names and numbers outside the view without changing it', () => {
   const closed = card('abc', 'one', { name: 'PREB-1163', closed: true, links: {} })
   const parked = card('def', 'two', { name: 'DOCS-1163', hold: 'parked', effective: 5 })

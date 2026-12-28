@@ -386,7 +386,13 @@ def board(tx, project):
                 queue.append(parent_id)
     if visited != len(rows):
         raise Error("A dependency would create a cycle")
-    for run in tx.all("SELECT id,card,state,worker,purpose FROM runs WHERE project=? AND handled=0", project):
+    # Reserving and claiming a verification retry changes the supervisor state only.
+    for run in tx.all(
+        """SELECT id,card,worker,purpose,
+            CASE WHEN json_type(context,'$.pending_check') IS NOT NULL THEN 'verifying' ELSE state END AS state
+            FROM runs WHERE project=? AND handled=0""",
+        project,
+    ):
         if run["card"] in rows:
             rows[run["card"]].update(
                 run=run["id"], run_state=run["state"], run_worker=run["worker"], run_purpose=run["purpose"]
