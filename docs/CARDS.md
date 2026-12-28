@@ -81,7 +81,9 @@ If you switch the configured operator account, a previous operator’s closure c
 
 The GitHub Manager checks the goal, signed plan, review, required tasks, target branches and operator agreement again before closing the card. Once you close the umbrella as **completed** after a successful review, later merges can advance those branches without another review or approval. The reviewed commits must still be in the branch histories and the goal and required work must still match. A priority change alone preserves the review.
 
-While the umbrella is open, a target change still calls for a fresh assessment. Automatic reassessments count toward the workflow’s visit limit. At the limit, the card pauses and shows the repeated steps and what triggered the return. Check the latest changes before using **Retry step**.
+While you decide, unrelated work can continue. For example, a C client benchmark can land without restarting a Kotlin review if the Architect identified that directory as independent in the signed assessment and the Reviewer accepted it. A change to the shared library still triggers reassessment. Check the [unrelated paths](CONTRACTS.md#unrelated-work-while-you-decide) in the assessment alongside the review. You still need to approve the goal explicitly.
+
+Automatic reassessments count toward the workflow’s visit limit. At the limit, the card pauses and shows the repeated steps and what triggered the return. Check the latest changes before using **Retry step**.
 
 ### Convert a task to an umbrella
 
