@@ -165,7 +165,7 @@ For the selected project, read `overview`. Each card exposes `pipeline` for the 
 The card in `detail`, the Staff `cards` response and non-deleted `stats.lanes` share the current workflow facts, even for an earlier timeline window.
 
 - `destination` contains the assigned `worker`, decision `wait` or automatic `operation`. It is null for a closed card or an unavailable step.
-- `run`, `run_state`, `run_worker` and `run_purpose` describe the active run, or are null. The running Worker can differ from the assignment during a dialogue.
+- `run`, `run_state`, `run_worker` and `run_purpose` describe the active run, or are null. The running Worker can differ from the assignment during a dialogue. While Galère holds a saved reply for verification, the card’s `run_state` stays `verifying` even when the supervisor reserves or claims the retry. This uses no Worker slot.
 - `last_outcome` records the latest operation result for this generation, or null before the first result. `last_outcome_pipeline` and `last_outcome_step` identify where that result was recorded. Both are null before the first result or when the source is unknown.
 - `closed`, `hold` and `stop` are independent. A step awaiting intervention has a `stop` of `blocked`, `stalled` or `invalid`.
 - `unmet` lists the `id`, `name` and `title` of each unmet prerequisite. The card's `waiting` lists their IDs. On a timeline lane `waiting` measures seconds in the selected window.

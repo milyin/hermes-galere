@@ -355,10 +355,13 @@ function WorkerTerminal({ detail, selected }) {
   )
 }
 
-function Runs({ runs }) {
+function Runs({ runs, row }) {
   const { state, open, go } = useApp()
   return runs.map((r) => {
-    const card = state.cards.find((c) => c.id === r.card)
+    const card = row || state.cards.find((c) => c.id === r.card)
+    const status = card?.run === r.id && card.run_state === 'verifying'
+      ? tagLabel('verifying')
+      : r.result || r.state
     return (
       <div className="gl-line" key={r.id}>
         <div className="gl-worker">
@@ -375,7 +378,7 @@ function Runs({ runs }) {
           )}
           <p>
             {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
-            {r.awaiting_collection ? 'Reply received · awaiting scheduler' : r.result || r.state}
+            {r.awaiting_collection ? 'Reply received · awaiting scheduler' : status}
           </p>
         </div>
         <Button
@@ -2168,7 +2171,7 @@ export function CardSheet({ card, target }) {
           }
         >
           <WorkerTerminal detail={data} />
-          {data.runs.length ? <Runs runs={data.runs} /> : <Empty>No Worker has started.</Empty>}
+          {data.runs.length ? <Runs runs={data.runs} row={row} /> : <Empty>No Worker has started.</Empty>}
         </Panel>
       </div>
       <Panel name="History">
