@@ -271,6 +271,9 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+.gl-projects .gl-btn {
+  scroll-margin-block: 4px;
+}
 .gl-projects .gl-text-btn {
   font-variant-numeric: tabular-nums;
   min-width: 32px;

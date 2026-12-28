@@ -27,6 +27,10 @@ The top-level **Settings** page applies across projects. Use **System** to check
 
 Use **Projects → Filter** to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the [project name beside the tabs](images/project-navigation.png) before editing. In [Stats](images/stats-navigation.png), the project selector applies to all six tabs. Choose **All projects** to compare them. In narrow panes, controls wrap onto more lines.
 
+If you pause a project while **Automation** is set to **Not paused**, its row disappears and focus returns to **Filter**. Press Enter, change **Automation** to **Paused** and press Escape to find it again. Your search stays in place. Starting the project removes it from **Paused** and returns focus to **Filter** when you close the startup dialog.
+
+[![Filter has keyboard focus after pausing the last matching project](images/project-filter-focus.png)](images/project-filter-focus.png)
+
 Use **Logs** at the top for [recent checks and background operations](SCHEDULES.md#diagnostic-log). In a dialog, **View diagnostic log** opens matching entries. Close the log to return to the same draft or progress checklist.
 
 The status beside **Docs** belongs to the whole installation. Select it to open **Settings → System**. The status beside the project name applies just to that project.

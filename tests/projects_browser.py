@@ -29,13 +29,131 @@ def visible_focus(control):
     assert control.evaluate("el => el.matches(':focus-visible')")
 
 
-def tab_in_filter(keyboard, control):
-    # Firefox also tabs through the scrollable dialog body on small screens.
-    for _ in range(3):
-        keyboard.press("Tab")
+def tab_to(keyboard, control, key="Tab", limit=30):
+    # Allow for the scroll region, repository links and each project's counts.
+    for _ in range(limit):
+        keyboard.press(key)
         if control.evaluate("el => el.matches(':focus')"):
             break
     visible_focus(control)
+
+
+def tab_in_filter(keyboard, control):
+    # Firefox also tabs through the scrollable dialog body on small screens.
+    tab_to(keyboard, control, limit=3)
+
+
+def check_project_focus(w, handbook, row):
+    """Follow focus through both automation changes without targeting the next control."""
+    keyboard = w.page.keyboard
+    opener = w.button("Filter")
+    search = w.field("Search projects")
+    automation = w.field("Automation")
+    pause = row.get_by_role("button", name="Pause project")
+    start = row.get_by_role("button", name="Start automation")
+    dialog = w.dialog("Start automation")
+
+    def check_paused(paused):
+        assert [p["paused"] for p in w.home.overview()["projects"]] == [False, paused]
+
+    def start_project():
+        # The offline GitHub fixture only serves demo/project.
+        checks = {
+            k: {"status": "ready"} for k in ("app", "permissions", "branch", "operator", "label", "umbrella")
+        }
+        reports = [
+            dict(repository=repo, identity="example[bot]", checks=checks, ready=True)
+            for repo in ("team/guide", "team/docs")
+        ]
+        with patch.object(w.home.service.apps, "verify", return_value=reports):
+            w.button("Start project").press("Enter")
+            expect(dialog).to_contain_text("Running")
+        expect(w.button("Done")).to_be_enabled()
+        w.has("No projects match these filters.")
+        expect(dialog.get_by_role("heading", name="Automation started")).to_be_focused()
+
+    def reset():
+        w.home.service.projects.pause(handbook, False)
+        w.button("Refresh").press("Enter")
+        expect(pause).to_be_visible()
+
+    for width, height in ((1280, 860), (320, 610)):
+        w.page.set_viewport_size(dict(width=width, height=height))
+        for query in ("", "team/docs"):
+            opener.press("Enter")
+            search.fill(query)
+            automation.select_option("enabled")
+            keyboard.press("Escape")
+            visible_focus(opener)
+            if query:
+                expect(w.button("Portside")).to_have_count(0)
+            tab_to(keyboard, pause)
+            keyboard.press("Enter")
+            expect(row).to_have_count(0)
+            visible_focus(opener)
+            check_paused(True)
+            if query:
+                w.has("No projects match these filters.")
+                if width == 320:
+                    w.audit("project-filter-focus")
+            else:
+                expect(w.button("Portside")).to_be_visible()
+
+            keyboard.press("Enter")
+            expect(search).to_have_value(query)
+            expect(automation).to_have_value("enabled")
+            tab_in_filter(keyboard, search)
+            keyboard.press("Tab")
+            visible_focus(automation)
+            keyboard.press("End")
+            expect(automation).to_have_value("paused")
+            keyboard.press("Escape")
+            visible_focus(opener)
+            tab_to(keyboard, start)
+            keyboard.press("Enter")
+            expect(dialog).to_contain_text("Handbook")
+            start_project()
+            check_paused(False)
+            keyboard.press("Escape")
+            visible_focus(opener)
+            keyboard.press("Enter")
+            expect(search).to_have_value(query)
+            expect(automation).to_have_value("paused")
+            w.button("Clear").press("Enter")
+            keyboard.press("Escape")
+
+        # Keep the user's new target when the refresh arrives late.
+        opener.press("Enter")
+        automation.select_option("enabled")
+        keyboard.press("Escape")
+        tab_to(keyboard, pause)
+        delayed = hold_reply(w, "overview")
+        keyboard.press("Enter")
+        w.page.wait_for_function("held => held.value", arg=delayed)
+        expect(pause).to_be_focused()
+        add = w.button("Add project")
+        tab_to(keyboard, add, "Shift+Tab")
+        delayed.evaluate("held => held.release()")
+        expect(row).to_have_count(0)
+        visible_focus(add)
+        check_paused(True)
+        reset()
+
+        # Under All projects the same button stays focused, even with the notice visible.
+        opener.press("Enter")
+        w.button("Clear").press("Enter")
+        keyboard.press("Escape")
+        tab_to(keyboard, pause)
+        keyboard.press("Enter")
+        visible_focus(start)
+        w.has("Project paused · current work can finish")
+        keyboard.press("Enter")
+        expect(dialog).to_contain_text("Handbook")
+        keyboard.press("Escape")
+        visible_focus(start)
+        check_paused(True)
+        if width == 1280:
+            reset()
 
 
 def recover_card(w, card, project, query, replacement, opener, view):
@@ -279,17 +397,7 @@ def scenarios(w):
     )
     expect(row).to_contain_text("release")
     expect(row.get_by_role("cell").nth(1).get_by_role("button")).to_have_text("1")
-    row.get_by_role("button", name="Pause project").press("Enter")
-    row.get_by_role("button", name="Start automation").press("Enter")
-    expect(w.dialog("Start automation")).to_contain_text("Handbook")
-    w.page.keyboard.press("Escape")
-    assert [p["paused"] for p in home.overview()["projects"]] == [False, True]
-    press("Filter")
-    w.field("Search projects").fill("team/docs")
-    expect(table.locator("tbody tr")).to_have_count(1)
-    press("Clear")
-    w.page.keyboard.press("Escape")
-    w.page.set_viewport_size(dict(width=320, height=610))
+    check_project_focus(w, second, row)
     w.audit("projects-phone")
     w.button("Portside").press("Enter")
     tabs = w.root.get_by_role("tablist", name="Project pages").get_by_role("tab")

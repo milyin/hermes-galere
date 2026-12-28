@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp,
+  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useListFocus,
 } from './common'
 import { FilterFields, ListTable, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
@@ -39,17 +39,23 @@ export function Resources({ items }) {
 
 export function Automation({ project }) {
   const { act, open, live } = useApp()
+  const button = useRef()
+  useLayoutEffect(() => {
+    // The pause notice can push the still-focused button below the viewport.
+    if (button.current.matches(':focus-visible')) button.current.scrollIntoView({ block: 'nearest' })
+  }, [project.paused])
   return (
     <>
       <Tag tone={project.paused || !live ? 'amber' : 'good'}>
         {project.paused ? 'Paused' : live ? 'Active' : 'Waiting for scheduler'}
       </Tag>
       {project.paused ? (
-        <Button tone="primary" icon="play" onClick={() => open('activation', { project: project.id })}>
+        <Button ref={button} tone="primary" icon="play" onClick={() => open('activation', { project: project.id })}>
           Start automation
         </Button>
       ) : (
         <Button
+          ref={button}
           icon="pause"
           onClick={() => act('pause', { project: project.id })}
           title="Stop new work on this project and let active turns finish"
@@ -87,6 +93,8 @@ export function ChooseProject() {
 export function Projects() {
   const { state, go, open } = useApp()
   const [filters, change] = useState({})
+  const filterButton = useRef()
+  const onListFocus = useListFocus(filterButton)
   const rows = state.projects.filter((p) =>
     (!filters.status || filters.status === (p.paused ? 'paused' : 'enabled')) &&
     matchesSearch(filters.query || '', p.name, ...state.boards[p.id].resources.flatMap((r) => [r.name, r.branch]))
@@ -114,6 +122,7 @@ export function Projects() {
     <>
       <Heading name="Projects" note={limit > 0 && 'Global Worker slots · ' + state.global_used + ' / ' + limit}>
         <ListDialog
+          buttonRef={filterButton}
           active={Object.values(filters).some(Boolean)}
           summary={rows.length + ' of ' + state.projects.length + ' projects'}
           clear={() => change({})}
@@ -133,6 +142,7 @@ export function Projects() {
           <ListTable
             className="gl-card-table gl-projects"
             name="Projects"
+            onFocus={onListFocus}
             rows={rows}
             rowKey={(p) => p.id}
             columns={columns}
