@@ -71,6 +71,9 @@ export function cardDisk(readings, id) {
   if (!readings) return 'Measuring…'
   const bytes = readings[id]
   if (bytes == null) return 'Unavailable'
+  return formatBytes(bytes)
+}
+export function formatBytes(bytes) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
   let unit = 0
   while (unit < units.length - 1 && bytes >= 1024 ** (unit + 1)) unit++

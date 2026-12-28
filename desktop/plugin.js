@@ -1,4 +1,4 @@
-const GALERE_BUILD = "32b1667191ed6a52";
+const GALERE_BUILD = "f512f67176305b88";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -129,6 +129,9 @@ function cardDisk(readings2, id2) {
   if (!readings2) return "Measuring\u2026";
   const bytes = readings2[id2];
   if (bytes == null) return "Unavailable";
+  return formatBytes(bytes);
+}
+function formatBytes(bytes) {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let unit = 0;
   while (unit < units.length - 1 && bytes >= 1024 ** (unit + 1)) unit++;
@@ -3035,6 +3038,7 @@ var activityNames = {
   "card.park": "Card parked",
   "card.unpark": "Card unparked",
   "card.restart": "Card restarted",
+  "workspace.evidence": "Review evidence saved on disk",
   "workspace.saved": "Card scratch directory saved on restart",
   "card.delete": "Card deleted",
   "card.terminate": "Stop requested",
@@ -3077,7 +3081,7 @@ function EventList({ events, cards = null, all = false }) {
   const { state, open, showLogs } = useApp();
   return events.length ? /* @__PURE__ */ React9.createElement("div", null, events.map((x) => {
     const row = (cards || state.cards).find((c) => c.id === x.card);
-    return /* @__PURE__ */ React9.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React9.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React9.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, eventName(x)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React9.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React9.createElement("p", null, label(x.actor), all || !x.project ? " \xB7 " + projectName(state, x.project) : "", x.details.job ? " \xB7 " + x.details.job : "", x.details.pipeline && " \xB7 " + x.details.pipeline + (x.details.step ? " / " + x.details.step : ""), x.kind === "result.invalid" && " \xB7 " + x.details.category + " \xB7 " + x.details.field + " \xB7 Attempt " + x.details.attempt, x.card && !row && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " \xB7 Previous card ", /* @__PURE__ */ React9.createElement(CardRef, { name: x.card_name })), x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.kind === "pipeline.loop" && " \xB7 Limit " + x.details.limit + " \xB7 " + x.details.path.map((s) => s.at + " (" + s.choice + ")").join(" \u2192 "), x.kind === "pipeline.transition" && " \u2192 " + (x.details.target || x.details.destination + " / " + x.details.state), x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.kind === "workspace.saved" ? row && " \xB7 See card details for the recovery location." : x.details.message && " \xB7 " + x.details.message, x.kind === "plan.updated" && x.details.url && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " ", "\xB7 Priority ", x.details.priority, " \xB7 ", /* @__PURE__ */ React9.createElement(Link, { url: x.details.url }, "Read plan")), x.kind === "card.tracking" && x.details.report && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React9.createElement(Link, { url: x.details.report }, "Earlier report")))), row && /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, cardLabel(row)), x.run && /* @__PURE__ */ React9.createElement(
+    return /* @__PURE__ */ React9.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React9.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React9.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, eventName(x)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React9.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React9.createElement("p", null, label(x.actor), all || !x.project ? " \xB7 " + projectName(state, x.project) : "", x.details.job ? " \xB7 " + x.details.job : "", x.details.pipeline && " \xB7 " + x.details.pipeline + (x.details.step ? " / " + x.details.step : ""), x.kind === "result.invalid" && " \xB7 " + x.details.category + " \xB7 " + x.details.field + " \xB7 Attempt " + x.details.attempt, x.card && !row && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " \xB7 Previous card ", /* @__PURE__ */ React9.createElement(CardRef, { name: x.card_name })), x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.kind === "pipeline.loop" && " \xB7 Limit " + x.details.limit + " \xB7 " + x.details.path.map((s) => s.at + " (" + s.choice + ")").join(" \u2192 "), x.kind === "pipeline.transition" && " \u2192 " + (x.details.target || x.details.destination + " / " + x.details.state), x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.kind === "workspace.saved" || x.kind === "workspace.evidence" ? row && " \xB7 See card details for the recovery location." : x.details.message && " \xB7 " + x.details.message, x.kind === "plan.updated" && x.details.url && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " ", "\xB7 Priority ", x.details.priority, " \xB7 ", /* @__PURE__ */ React9.createElement(Link, { url: x.details.url }, "Read plan")), x.kind === "card.tracking" && x.details.report && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React9.createElement(Link, { url: x.details.report }, "Earlier report")))), row && /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, cardLabel(row)), x.run && /* @__PURE__ */ React9.createElement(
       Button,
       {
         tone: "ghost",
@@ -4051,6 +4055,7 @@ function CardSheet({ card, target }) {
   if (!data) return /* @__PURE__ */ React9.createElement(Sheet, { name: "Loading card", close });
   const row = data.card;
   const saved = data.saved_workspaces || [];
+  const evidence = data.saved_evidence || [];
   const send = (action, extra = {}, done) => act("card." + action, { project: row.project, card, ...extra }, done);
   const confirm = (name, note, action) => ask(name, note, () => send(action, {}, action === "delete" ? close : void 0));
   const live = row.hold === "controlled";
@@ -4108,6 +4113,7 @@ function CardSheet({ card, target }) {
     /* @__PURE__ */ React9.createElement("h2", null, row.title),
     /* @__PURE__ */ React9.createElement("p", null, "Card ID \xB7 ", /* @__PURE__ */ React9.createElement(CardRef, { id: row.id })),
     /* @__PURE__ */ React9.createElement("p", null, projectName(state, row.project), " \xB7 Card disk now \xB7 ", cardDisk(disk, card), data.cleanup_pending && " \xB7 Cleanup pending. Gal\xE8re retries after work stops on the next scheduler check."),
+    evidence.length > 0 && /* @__PURE__ */ React9.createElement("details", null, /* @__PURE__ */ React9.createElement("summary", null, "Saved review evidence (", evidence.length, ")"), evidence.map(({ seq, at: at2, details }) => /* @__PURE__ */ React9.createElement("p", { key: seq }, format(at2, true), " \xB7 ", details.worker, " \xB7 ", details.files, " ", details.files === 1 ? "file" : "files", " \xB7", " ", formatBytes(details.size), /* @__PURE__ */ React9.createElement("br", null), /* @__PURE__ */ React9.createElement("code", null, details.folder))), /* @__PURE__ */ React9.createElement("p", null, "Find each folder under the project scratch directory used for that review. These files stay on disk after card cleanup. Remove them when you no longer need them.")),
     saved.length > 0 && /* @__PURE__ */ React9.createElement("details", null, /* @__PURE__ */ React9.createElement("summary", null, "Card scratch directories saved on restart (", saved.length, ")"), saved.map((event) => /* @__PURE__ */ React9.createElement("p", { key: event.seq }, event.message)), /* @__PURE__ */ React9.createElement("p", null, "Saved folders are separate from the disk usage above. Check for unpublished work before removing them. ", /* @__PURE__ */ React9.createElement(Doc, { topic: "restart" }, "Recover local work"))),
     /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("small", null, "Current step \xB7 Route / step"), /* @__PURE__ */ React9.createElement(CardStep, { row, onStep: selectStep })), row.run_state ? /* @__PURE__ */ React9.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React9.createElement("small", null, "No active run"), /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("small", null, "Last outcome \xB7 Route / step"), /* @__PURE__ */ React9.createElement(CardStep, { row, outcome: true, onStep: selectStep })), row.hold && /* @__PURE__ */ React9.createElement(Tag, { value: row.hold })),
     /* @__PURE__ */ React9.createElement(
