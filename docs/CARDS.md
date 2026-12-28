@@ -237,7 +237,11 @@ For a **manual card without a GitHub issue**, verify the result, choose **Approv
 
 ## Merge queues
 
-Open **Merge Queues** for the installation or select **Merging** in the **Projects** table or a project’s **Overview**. The count includes each approved card at the merge step once, even if it has several PRs or is waiting for prerequisites. Each repository and destination branch has one queue. When several projects share a branch, the filtered list includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
+Open **Merge Queues** for the installation or select **Merging** in the **Projects** table or a project’s **Overview**. The count includes each of the project’s approved cards at the merge step once if at least one PR targets a current project branch. A card waiting for prerequisites still counts.
+
+Editing project settings does not rewrite the approved targets. In [this example](images/merge-destinations.png), Release switched from `release` to `main`, so its card targeting `release` no longer counts. Combined removed one of two repositories targeted by its card. The other PR still targets `main`, so Combined’s count stays at one.
+
+Each repository and destination branch has one queue. When several projects share a branch, the filtered list includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
 
 Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. The **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
 

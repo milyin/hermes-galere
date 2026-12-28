@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, terminal
+from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, queues, terminal
 from .app_settings import service_apps
 from .config import settings
 from .scheduler import WORKER_SLOT, slots
@@ -56,6 +56,7 @@ def card_views(tx, project):
     if not rows:
         return rows
     cfg = tx.project(project)["config"]
+    destinations = {queues.destination(repo["name"], repo["branch"]) for repo in cfg["resources"]}
     # Look up the latest operation in this execution via card_history. A decision
     # or automatic check can move the card after the last Worker has finished.
     outcomes = tx.all(
@@ -108,6 +109,9 @@ def card_views(tx, project):
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = _assignment(step)
+            if step.get("operation") == "merge":
+                # Approvals retain their original targets after a project edit.
+                row["in_project_queue"] = not destinations.isdisjoint(queues.targets(row).values())
             if step.get("wait") == "objective":
                 row["objective_closure"] = _objective_closure(tx, row, cfg["operator"])
     return rows

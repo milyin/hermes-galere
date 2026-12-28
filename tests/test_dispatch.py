@@ -550,6 +550,34 @@ def test_atomic_claims_shared_destinations_parallel_branches_and_restart(tmp_pat
     assert shared["items"][0]["run"]["state"] == "reserved"
 
 
+def test_merging_shortcut_matches_owned_cards_on_current_destinations(tmp_path):
+    lab = Lab(tmp_path, resources=[resource("Demo/PROJECT"), resource(SECOND, branch="docs")])
+    other = lab.service.projects.create(
+        project(name="Other", resources=[resource(branch="Main"), resource(SECOND)]), paused=False
+    )
+    with lab.store.transaction() as tx:
+        # The former destinations are still visible globally through the other project.
+        moved = queued_delivery(tx, lab.project, 1, {PR: "Main"})
+        partial = queued_delivery(tx, lab.project, 2, {PR + "1": "main", OTHER: "main"})
+        shared = queued_delivery(tx, other, 3, {PR + "2": "Main"})
+
+    groups = lab.service.read("merge.queues", {})["queues"]
+    assert {item["card"] for group in groups for item in group["items"]} == {moved, partial, shared}
+    overview = lab.service.read("overview", {"project": other, "installation": True})
+    for owner, rows, expected in (
+        (lab.project, overview["boards"][lab.project]["cards"], {partial}),
+        (other, overview["cards"], {shared}),
+    ):
+        visible = {
+            item["card"]
+            for group in groups
+            if owner in group["projects"]
+            for item in group["items"]
+            if item["project"] == owner
+        }
+        assert {row["id"] for row in rows if row["in_project_queue"]} == visible == expected
+
+
 def test_pausing_one_target_holds_the_whole_group_but_other_work_progresses(tmp_path):
     lab = Lab(tmp_path, resources=[resource(), resource(SECOND)])
     with lab.store.transaction() as tx:

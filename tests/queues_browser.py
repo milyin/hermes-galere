@@ -7,7 +7,78 @@ from playwright.sync_api import expect
 from galere.store import encode
 
 from .fake import queued_delivery
+from .test_github import key
 from .usability import run_browser_tasks
+
+
+def changed_destinations(w, folder=None):
+    """Keep approved work waiting while the operator changes the project’s destinations."""
+    home = w.home
+    home.secret = encode({"1": key()[1]})
+    main = dict(type="github_repository", name="demo/project", branch="main")
+    release = dict(main, branch="release")
+    docs = dict(main, name="demo/docs")
+    for number, name, resources, remaining in (
+        (81, "Release", [release], 0),
+        (82, "Combined", [main, docs], 1),
+    ):
+        home.now += 1
+        project = home.create(
+            name=name, resources=resources, apps={"default": dict(id=1, installation=2, slug="example")}
+        )
+        parent = home.service.operator(
+            "card.create", dict(project=project, title="Prerequisite", links={"task": "work:parent"})
+        )
+        urls = {f"https://github.com/{repo['name']}/pull/{number}": repo["branch"] for repo in resources}
+        with home.store.transaction("GitHubManager") as tx:
+            card = queued_delivery(tx, project, number + 10, urls, dependencies=[parent])
+        w.click("Refresh")
+        w.nav("Projects")
+        w.click(f"Merging · {name} · 1")
+        expect(w.field("Project")).to_have_value(project)
+        expect(w.root.locator(".gl-queue-list li")).to_have_count(len(urls))
+        w.contains("Waiting for ")
+
+        current = home.service.read("overview", {"project": project})["project"]
+        current["config"]["resources"] = [main]
+        home.service.operator(
+            "configure", dict(project=project, revision=current["revision"], config=current["config"])
+        )
+        with home.store.transaction(read=True) as tx:
+            pulls = tx.card(card)["acceptance"]["pulls"]
+            assert {url: record["target"] for url, record in pulls.items()} == urls
+        w.click("Refresh")
+        for overview in (False, True):
+            w.nav("Projects")
+            if overview:
+                w.click(name)
+                w.click(f"Merging {remaining}")
+            else:
+                w.click(f"Merging · {name} · {remaining}")
+            expect(w.field("Project")).to_have_value(project)
+            expect(w.root.locator(".gl-panel-title h3")).to_have_text(["demo/project → main"])
+            expect(w.root.locator(".gl-queue-list li")).to_have_count(remaining)
+            if remaining:
+                assert w.link("#82").path == "/demo/project/pull/82"
+                w.contains("Waiting for ")
+            else:
+                w.contains("0 pull requests")
+
+    # Both projects now share main. Only Combined owns a card visible there.
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.nav("Projects")
+    w.click("Filter")
+    w.field("Search projects").fill("demo/project")
+    w.click("Done")
+    w.page.mouse.move(1, 1)
+    expect(w.button("Merging · Release · 0")).to_be_visible()
+    expect(w.button("Merging · Combined · 1")).to_be_visible()
+    w.audit("merge-destinations")
+    if folder:
+        w.root.locator(".gl-projects").screenshot(path=folder / "merge-destinations.png")
+    w.click("Merging · Release · 0")
+    w.contains("Shared by ")
+    assert w.link("#82").path == "/demo/project/pull/82"
 
 
 def scenarios(w, folder=None):
@@ -184,6 +255,7 @@ def scenarios(w, folder=None):
     w.button("Current pipeline").press("Enter")
     expect(breadcrumb).to_have_text("Portside")
     expect(w.root.get_by_role("region", name="Pipeline develop")).to_be_visible()
+    changed_destinations(w, folder)
 
 
 if __name__ == "__main__":

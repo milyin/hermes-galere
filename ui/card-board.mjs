@@ -2,7 +2,6 @@ import { matchesSearch } from './search.mjs'
 
 // These predicates drive both project counts and the matching Cards shortcuts.
 export const currentCard = (r) => !r.closed && r.hold !== 'parked'
-const mergingCard = (r) => r.destination?.operation === 'merge' && Object.keys(r.acceptance?.pulls || {}).length > 0
 const blockedCard = (r) =>
   currentCard(r) && !r.hold && (r.stop === 'blocked' || r.waiting.length > 0 || r.run_state === 'verifying')
 const needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait
@@ -12,7 +11,7 @@ export const metrics = [
   { label: 'Worker slots', slots: true },
   { label: 'Awaiting approval', match: needsApproval, shortcut: 'Decisions' },
   { label: 'Blocked or waiting', match: blockedCard, shortcut: 'Blocked or waiting' },
-  { label: 'Merging', match: mergingCard },
+  { label: 'Merging', match: (r) => r.in_project_queue },
 ]
 
 export const priorityOrder = (a, b) =>

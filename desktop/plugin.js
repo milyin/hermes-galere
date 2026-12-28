@@ -1,4 +1,4 @@
-const GALERE_BUILD = "2ca4231384161053";
+const GALERE_BUILD = "b1b86bc9a5565a1c";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1856,7 +1856,6 @@ import React6, { useState as useState5 } from "react";
 
 // card-board.mjs
 var currentCard = (r) => !r.closed && r.hold !== "parked";
-var mergingCard = (r) => r.destination?.operation === "merge" && Object.keys(r.acceptance?.pulls || {}).length > 0;
 var blockedCard = (r) => currentCard(r) && !r.hold && (r.stop === "blocked" || r.waiting.length > 0 || r.run_state === "verifying");
 var needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait;
 var metrics = [
@@ -1864,7 +1863,7 @@ var metrics = [
   { label: "Worker slots", slots: true },
   { label: "Awaiting approval", match: needsApproval, shortcut: "Decisions" },
   { label: "Blocked or waiting", match: blockedCard, shortcut: "Blocked or waiting" },
-  { label: "Merging", match: mergingCard }
+  { label: "Merging", match: (r) => r.in_project_queue }
 ];
 var priorityOrder = (a, b) => b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id);
 var shortcuts = metrics.filter((metric) => metric.shortcut);

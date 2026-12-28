@@ -48,14 +48,12 @@ test('dashboard shortcuts reproduce each count and leave saved filters untouched
   assert.deepEqual(cardBoard(cards, saved, '', '').rows, [])
 })
 
-test('Merging counts approved cards once across destinations, including waiting cards', () => {
-  const destination = { operation: 'merge' }
-  const acceptance = { pulls: { code: {}, docs: {} } }
+test('Merging counts waiting cards only when visible in their project queue', () => {
+  const waiting = { destination: { operation: 'merge' }, waiting: ['parent'] }
   const rows = [
-    { destination, acceptance, waiting: ['parent'] },
-    { destination, acceptance: { pulls: {} } },
-    { destination },
-    { acceptance },
+    { ...waiting, in_project_queue: true },
+    { ...waiting, in_project_queue: false },
+    card('parent', 'one'),
   ]
   assert.deepEqual(rows.filter(metrics.find((m) => m.label === 'Merging').match), [rows[0]])
 })
