@@ -578,12 +578,13 @@ export function Input({ value, onChange, label: caption, note, error, options, r
     </div>
   )
 }
-export function Check({ checked, onChange, children, disabled = false }) {
+export function Check({ checked, onChange, children, disabled = false, inputRef }) {
   const { pending } = useApp()
   return (
     <label className="gl-check">
       <input
         type="checkbox"
+        ref={inputRef}
         disabled={disabled || pending}
         checked={!!checked}
         onChange={(e) => onChange(e.target.checked)}
