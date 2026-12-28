@@ -93,7 +93,8 @@ To follow live work, choose **Worker slots** in **Projects** or on the project�
   - Select the card name to copy it, or select the title to open the card. The second line shows the [latest outcome, current step, run, holds and unmet prerequisites](CARDS.md#understand-a-cards-status), even when the blocks show an earlier interval. Hover over the title for the card name and full title, time spent working and waiting in this interval, current disk usage and token usage. As in **Usage**, the token count sums available reports for entire runs that overlap the interval.
   - To see what used a project’s slots, fold **Tasks** and **Runs** and leave **Stats** open. Each block represents a Worker run from a card or job. Select it to inspect the run. Staff, skipped jobs and refused starts use no slots.
   - Overlapping runs appear on separate tracks. **Peak** shows the most Workers running at once in this interval. **Limit** is the project’s current setting. A track can show different Workers as slots become free.
-  - Run blocks show the reported token count where space permits. Inspect the block or open **Events** for the full count. **Unavailable** means the run has no report yet. A reported zero is shown as zero.
+  - Read the token count beside a lane when a block is too narrow. The lane adds whole reports for all its overlapping runs. A question mark on a compact count flags a gap. To inspect each turn, focus the lane and press **Enter** or **Space**. If several events share it, choose **Inspect** beside a turn for its full count. **Escape** returns to the list.
+  - In **All projects**, Technician and Repair Service belong to **Installation Staff** even when they answer a project Forum topic. **Standalone Ollama** shows one-off local runs under the agent name **Local**. They use no project slot. You can still inspect these runs while **Shared statistics** is folded. Direct Hermes and CLI chats outside Galère create no run here.
   - **Card disk now** shows the latest size of the [whole card scratch directory](CARDS.md#sessions-and-card-scratch-directories) alongside the run’s token count. Every run on the same card shares this reading, even in past intervals. Scheduled jobs have no card scratch directory.
   - **Estimated tokens** stacks a color for each agent. Point to a time or focus the chart and use the arrow keys to see each agent’s share. Galère spreads the total evenly across each run because individual calls have no timestamps in the timeline. Only the part inside the selected window contributes. The chart omits runs without reports and counts each run once even when it appears in two lanes.
   - **Machine health** shows the current CPU usage and temperature limits and the minimum available memory and free disk space from [Settings → System](#machine-limits). Each dashed red line starts with its limit in %, °C or MiB. The same limits appear over earlier readings. Setting a limit to zero hides both the line and its label.
@@ -104,7 +105,21 @@ To follow live work, choose **Worker slots** in **Projects** or on the project�
 - [**Replies**](images/reply-errors.png) lists each rejected Worker reply, the card name for card runs, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Stats → Event journal**.
 - [**Usage**](images/agent-usage.png) shows each agent’s share of runs, working time, tokens, cost, rework and resends. Each pie shows a total and lists each contributing agent’s value and percentage. A metric appears only if its total is positive.
   - **All projects** combines agents with the same name. Select a project to see its shares or use the table below the charts to compare exact values by project.
-  - Working time counts only the selected interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
+  - Working time counts only the selected interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash in Cost means cost data is missing. Adjacent windows can both include the same run.
+
+### Read token counts
+
+A plain **0** is a measured zero. **Missing** means there was no usable report. **Partial** means some usage is missing. For example, if one call reported 48 tokens and a retry reported only its input, the run contributes **48 · partial**. With only input there is no total to add. **Unknown** marks ambiguous counts, including older runs with no evidence of completeness. **Pending** means work is still in progress. A merge check uses no model and shows a dash.
+
+When reports have gaps, the chart and **Usage** flag the selection as incomplete. Percentages describe the available counts. The warning remains even when no agent has a positive count for a token pie. Use **Events** to find individual reports or select a project to check its totals separately.
+
+For a 45-second run with 1,200 tokens, a window covering the last 15 seconds shows about 400 in **Estimated tokens** and 1,200 in **Usage**. A run that only touches an edge contributes nothing. An instantaneous report belongs to the window starting at that instant.
+
+Time before a Worker starts counts as waiting. If a launch fails before the Worker takes the assignment, **Runs and skips** retains the failure. It adds no work, run or missing report to the timeline or **Usage**. A Worker that starts and then fails still contributes its working time and any reported tokens.
+
+While Galère checks a saved reply, **Events**, **Inspect** and [**View session**](images/verification-session.png) show **Verifying reply** and the original Worker duration. For example, seven seconds of work followed by an hour of verification still shows **7s** and counts the saved 20 tokens once. The retry uses no Worker slot.
+
+[![Four short Forum turns contribute 801 project tokens and 357 installation tokens. A standalone Ollama run adds 42 for 1,200 overall.](images/token-lanes.png)](images/token-lanes.png)
 
 [![Stats timeline for a simulated Galère project, with Worker runs and machine readings](images/stats.png)](images/stats.png)
 

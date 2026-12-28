@@ -318,6 +318,11 @@ def test_staff_usage_in_stats(tmp_path, monkeypatch, tokens, exit_code, expected
         tech = dict(role="Technician", name="tech", project="", managed=1)
         lab.service.staff(tech, "forum.reply", dict(topic=topic, body="Done"))
     lab.engine.reconcile()
-    (run,) = lab.service.read("stats", {})["timeline"]
+    lab.t += 1  # The Stats window excludes its ending instant.
+    stats = lab.service.read("stats", {})
+    (run,) = [row for row in stats["timeline"] if row["kind"] == "run"]
     assert run["state"] == ("failed" if exit_code else "finished")
     assert run["metrics"] == expected
+    (group,) = stats["usage"]
+    assert group["runs"] == 1 and group["tokens"] == expected.get("tokens")
+    assert group["token_status"] == expected["token_status"]

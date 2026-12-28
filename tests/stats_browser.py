@@ -183,9 +183,9 @@ def scenarios(w):
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     task.hover()
     expect(task).to_have_attribute(
-        "title", f"{name} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 token usage"
+        "title", f"{name} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 tokens · partial"
     )
-    expect(task).to_have_accessible_description(re.compile("312 token usage"))
+    expect(task).to_have_accessible_description(re.compile("312 tokens · partial"))
     task.click()
     dialog = w.dialog(f"Card {name}")
     expect(dialog).to_contain_text("Collect notes")
@@ -289,7 +289,7 @@ def scenarios(w):
     expect(slots.locator(".run")).to_have_count(3)
     tracks.last.get_by_role("button").press("Enter")
     expect(w.dialog("Architect")).to_contain_text(plan)
-    expect(w.dialog("Architect")).to_contain_text("Unavailable")
+    expect(w.dialog("Architect")).to_contain_text("Pending")
     expect(w.dialog("Architect")).not_to_contain_text("Card disk")
     w.click("View session")
     w.has("Working on the test task")
@@ -387,7 +387,7 @@ def scenarios(w):
     expect(w.root.locator(".gl-lane-name, .gl-slot-tracks")).to_have_count(0)
     toggle(w, "Tasks · Portside", expand=True)
     task.wait_for()
-    expect(task).to_have_attribute("title", re.compile("Token usage unavailable"))
+    expect(task).to_have_attribute("title", re.compile("Tokens pending"))
     expect(slots).to_have_count(0)
     expect(primary).to_be_visible()
     toggle(w, "Runs · Portside", expand=True)
@@ -410,7 +410,7 @@ def scenarios(w):
     )
     w.click("Refresh")
     w.field("Interval").select_option("3600")
-    expect(task).to_have_attribute("title", re.compile("624 token usage"))
+    expect(task).to_have_attribute("title", re.compile("624 tokens"))
     expect(lane.locator("p")).to_have_text(
         "accept from review → Delivery decision · No active run · develop / decision"
     )
@@ -428,9 +428,7 @@ def scenarios(w):
     archived = w.root.locator(".gl-task-row .gl-lane-name b")
     expect(archived).to_have_text("Deleted card")
     expect(w.button("Copy card name PORT-local-2")).to_be_visible()
-    expect(archived).to_have_attribute(
-        "title", "PORT-local-2 Deleted card\n0s work\n0s wait\nToken usage unavailable"
-    )
+    expect(archived).to_have_attribute("title", "PORT-local-2 Deleted card\n0s work\n0s wait")
     expect(w.button("Copy card name IDLE-local-1")).to_be_visible()
     long_task = w.button(title)
     expect(long_task).to_have_css("text-overflow", "ellipsis")

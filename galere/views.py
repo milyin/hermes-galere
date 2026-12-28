@@ -9,6 +9,7 @@ from .app_settings import service_apps
 from .config import settings
 from .scheduler import WORKER_SLOT, slots
 from .store import Error
+from .usage import merge as merge_usage
 
 EVENT_FIELDS = "e.*, (SELECT name FROM cards WHERE id=e.card) AS card_name"
 
@@ -371,28 +372,42 @@ def stats(tx, project="", start=None, end=None):
         start,
     )
     timeline = []
-    usage = defaultdict(
-        lambda: {"runs": 0, "seconds": 0, "tokens": 0, "cost": None, "retries": 0, "changes": 0}
-    )
+    usage = defaultdict(lambda: {"runs": 0, "seconds": 0, "cost": None, "retries": 0, "changes": 0})
     totals = defaultdict(float)
     for r in runs:
         r = run_view(r)
         if r["metrics"].get("worker_finished") is not None:
             r["finish"] = r["metrics"]["worker_finished"]
-            if r["finish"] < start:
+        elif r["heartbeat"] is None:
+            # Claim sets the first heartbeat and replaces the reservation time.
+            # A failed launch can be collected without ever reaching claim.
+            continue
+        # Finished work belongs to [start, end). Keep a just-started live run
+        # inspectable at Now, but never include it in the preceding window.
+        finish = r["finish"] if r["finish"] is not None else tx.at
+        elapsed = min(end, finish) - max(r["start"], start)
+        if elapsed <= 0:
+            instant = finish == r["start"] and start <= finish < end
+            live = r["finish"] is None and r["start"] == end == tx.at
+            if not (instant or live):
                 continue
-        elapsed = max(0, min(end, r["finish"] if r["finish"] is not None else tx.at) - max(r["start"], start))
         if r["card"]:
             totals[r["card"]] += elapsed
-        if r["state"] == "reserved":
-            continue
         timeline.append({**r, "kind": "run", "agent_type": r["kind"], "run": r["id"], "at": r["start"]})
         group = usage[(r["project"], r["worker"])]
         group["runs"] += 1
         group["seconds"] += elapsed
         group["retries"] += int(r["purpose"] == "resend")
         group["changes"] += int(r["result"] in {"changes_requested", "decline"})
-        group["tokens"] += r["metrics"].get("tokens", 0)
+        # A merge check runs no model. Only combine whole-run totals, never
+        # cumulative session counters or components from different reports.
+        if r["kind"] != "merge":
+            metrics = r["metrics"]
+            fallback = "pending" if r["finish"] is None and "tokens" not in metrics else "unknown"
+            report = {"token_status": metrics.get("token_status", fallback)}
+            if metrics.get("tokens") is not None:
+                report["tokens"] = metrics["tokens"]
+            merge_usage(group, report)
         if r["metrics"].get("cost") is not None:
             group["cost"] = (group["cost"] or 0) + r["metrics"]["cost"]
     refusals = tx.all(
@@ -469,7 +484,10 @@ def stats(tx, project="", start=None, end=None):
         "jobs": tx.all(
             "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
         ),
-        "usage": [dict(project=p, worker=w, **v) for (p, w), v in usage.items()],
+        "usage": [
+            {"project": p, "worker": w, "tokens": None, "token_status": None, **v}
+            for (p, w), v in usage.items()
+        ],
         "samples": [
             dict(at=r["at"], **r["metrics"])
             for r in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)

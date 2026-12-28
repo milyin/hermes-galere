@@ -585,8 +585,10 @@ def scenarios(w):
     home.start(reserved)
     press("Refresh")
     expect(w.button("Check evidence")).to_be_visible()
+    usage = w.root.locator(".gl-task-row").filter(has_text="Check evidence").locator(".gl-lane-name small")
+    expect(usage).to_have_text("Tokens pending")
     run = home.pending.pop()
-    assert runs.defer_check(home.store, run, "reply", {})
+    assert runs.defer_check(home.store, run, "reply", {"tokens": 20, "token_status": "complete"})
     home.now += 61
     home.engine.reconcile()
     retry = home.pending[-1]
@@ -597,6 +599,7 @@ def scenarios(w):
     w.has("No cards in this interval are running now.")
     running.press("Space")
     expect(w.button("Check evidence")).to_be_visible()
+    expect(usage).to_have_text("20 tokens")
 
 
 if __name__ == "__main__":

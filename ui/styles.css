@@ -1116,6 +1116,14 @@
   cursor: pointer;
 }
 
+.gl-token-warning {
+  margin: 0 19px 16px;
+}
+.gl-axis-row small {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .gl-usage-pies {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
@@ -1223,7 +1231,13 @@
   flex: 1 1 5ch;
 }
 .gl-task-row > div:first-child {
-  padding-block: 3px;
+  padding-block: 1px;
+}
+.gl-root .gl-task-row .gl-truncate.gl-text-btn {
+  min-height: 24px;
+}
+.gl-root .gl-task-row :is(small, p) {
+  line-height: 14px;
 }
 .gl-axis-row b,
 .gl-axis-row .gl-text-btn {
