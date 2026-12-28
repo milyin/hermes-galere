@@ -106,7 +106,7 @@
 <tbody>
 <tr>
 <td><strong>Projects</strong></td>
-<td>Compare repository branches, open cards, Worker slots, approvals, blocked work and merging cards. Select a count to inspect it. Pause or start automation on the same row.</td>
+<td>Compare branches, open cards, active Workers, ready work, dependencies, merges and blocks. Select a count to inspect it. Pause or start automation on the same row.</td>
 </tr>
 <tr>
 <td><strong>Cards</strong></td>
@@ -130,7 +130,7 @@
 </tr>
 </tbody>
 </table></div>
-<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/projects.png"><img src="/hermes-galere/pr-preview/pr-206/docs/images/projects.png" alt="Three projects with their repositories, Worker slots, decisions and automation controls" width="1280" height="750" loading="lazy"></a></p>
+<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/projects.png"><img src="/hermes-galere/pr-preview/pr-206/docs/images/projects.png" alt="Three projects with their repositories, Worker slots, decisions and automation controls" width="1280" height="835" loading="lazy"></a></p>
 <p>Select a name in <strong>Projects</strong> to open its three tabs. <strong>Overview</strong> shows decisions and progress. Its five counts match the project row and open <strong>Cards</strong>, <strong>Stats</strong> or <strong>Merge Queues</strong> with that project selected. <strong>Workflow</strong> defines the team, operations, pipelines and schedules. The project’s <strong>Settings</strong> tab contains its resources, access rules, backup and YAML. Use <strong>All projects</strong> to return to the list.</p>
 <p>Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.</p>
 <p>The top-level <strong>Settings</strong> page applies across projects. Use <strong>System</strong> to check prerequisites, start or stop Galère and change machine limits. <strong>Services</strong> manages the shared Technician and Repair Service profiles. <strong>Repairs</strong> lists proposed fixes and controls publication. Open <strong>Updates</strong> to <a href="/hermes-galere/pr-preview/pr-206/docs/maintenance/#verify-an-update">update Galère</a> and review each project’s prompts and templates. The last tab, <strong>Developer settings</strong>, controls text selection in this browser.</p>
@@ -179,15 +179,15 @@
 <li>Choose <strong>Read proposal and reply</strong> to <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#decide-what-to-do-with-a-report">discuss an investigation</a>. Reply on the issue. Approving the plan lets the team apply it and close the investigation.</li>
 <li>For a local patch proposal, open its Forum topic and choose <strong>View repair record</strong>. Review the <a href="/hermes-galere/pr-preview/pr-206/docs/maintenance/#review-a-local-repair">test results and rollback plan</a> before installing it.</li>
 </ul>
-<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/overview.png"><img src="/hermes-galere/pr-preview/pr-206/docs/images/overview.png" alt="Overview of a simulated project showing pending decisions and two busy Worker slots" width="1280" height="1185" loading="lazy"></a></p>
+<p><a href="/hermes-galere/pr-preview/pr-206/docs/images/overview.png"><img src="/hermes-galere/pr-preview/pr-206/docs/images/overview.png" alt="Overview of a simulated project showing pending decisions and two busy Worker slots" width="1280" height="1208" loading="lazy"></a></p>
 <h2 id="where-is-my-task">Where is my task?<a class="permalink" href="#where-is-my-task" aria-label="Link to Where is my task?">#</a></h2>
-<p>In <strong>Projects</strong> or a project’s <strong>Overview</strong>, every card in <strong>Open cards</strong> appears in at least one of the other counts. The counts can overlap. For example, an approved card waiting on a prerequisite can appear in both <strong>Merging</strong> and <strong>Blocked or waiting</strong>.</p>
+<p>In <strong>Projects</strong> or a project’s <strong>Overview</strong>, <strong>Open cards</strong> counts all work except parked and closed cards. Every open card appears in at least one of the next five groups. The counts can overlap. For example, an approved card waiting on a prerequisite appears in both <strong>Merging</strong> and <strong>Dependencies</strong>.</p>
 <ul>
-<li><strong>Worker slots</strong> opens the <a href="/hermes-galere/pr-preview/pr-206/docs/images/running-cards.png">timeline with running tasks expanded</a>. Scheduled jobs can also occupy slots.</li>
-<li><strong>Awaiting approval</strong> shows results and plans awaiting your decision.</li>
-<li><strong>Blocked or waiting</strong> includes <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#check-what-needs-attention">stalled cards</a>, invalid steps, blocked work and waits for prerequisites, a quiet host or reply verification.</li>
+<li><strong>Processing</strong> opens the cards with a Worker turn reserved or in progress. <strong>Stats · Worker slots</strong> opens the <a href="/hermes-galere/pr-preview/pr-206/docs/images/running-cards.png">timeline with running tasks expanded</a>. Scheduled jobs can occupy slots without a card.</li>
+<li><strong>Ready to start</strong> lists cards eligible for a Worker. A paused project, a full set of slots or a machine limit can delay dispatch.</li>
+<li><strong>Dependencies</strong> lists cards waiting on other work. Choose <strong>Tasks</strong> for ordinary prerequisites, including issues awaiting intake, or <strong>Umbrellas</strong> for <a href="/hermes-galere/pr-preview/pr-206/docs/images/planning.png">goals waiting on subtasks</a>. An umbrella waiting on five subtasks counts once.</li>
 <li><strong>Merging</strong> opens the project’s <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#merge-queues">merge queues</a> with each PR’s destination, position and current run.</li>
-<li><strong>Other open</strong> lists the remaining cards, such as work ready to start or under operator control.</li>
+<li><strong>Blocked or waiting</strong> groups cards by reason. Choose <strong>Stalled</strong> to <a href="/hermes-galere/pr-preview/pr-206/docs/cards/#check-what-needs-attention">inspect repeated steps</a>, <strong>Awaiting approval</strong> for decisions, or another reason to see just those cards. <strong>Pending checks</strong> means a local workflow check can advance on a scheduler pass. <strong>Outside project queue</strong> means the approved targets no longer match the project’s branches.</li>
 </ul>
 <p>You can also look up a task directly.</p>
 <ol>
@@ -295,7 +295,7 @@
 </table></div>
 <p>The <strong>Docs</strong> link and linked terms open the public documentation separately. You can leave a setup form open while you read. Help links carry no project or form values. Remove private details from anything you share.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/41c2fce092690a40e1a9d526a3331f51a0f8d5f3/docs/WEBAPP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/a32ae6702c19d3f3f92069e4909e310e4cfc8e99/docs/WEBAPP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-206/docs/first-issue/"><span>Previous</span>Your first issue</a><a href="/hermes-galere/pr-preview/pr-206/docs/cards/"><span>Next</span>Cards and approvals</a>
         </nav>
