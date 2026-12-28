@@ -20,6 +20,107 @@ def compact_navigation(w):
     w.page.set_viewport_size(viewport)
 
 
+def check_card_search(w, handbook=None):
+    """Use the Portside list or the combined tree filtered to Handbook."""
+    keyboard = w.page.keyboard
+    toolbar = w.field("Search all cards")
+    query = w.field("Search cards")
+    opener = w.button("Filter")
+    dialog = w.dialog("Filter")
+    view = w.button("Tree" if handbook else "List")
+    saved = "guide" if handbook else "feature"
+    other = "PORT-42" if handbook else "HAND-42"
+    board = w.root.get_by_role("table", name="Cards")
+
+    def check_focus(control):
+        expect(control).to_be_focused()
+        expect(control).to_be_in_viewport()
+        assert control.evaluate("element => element.matches(':focus-visible')")
+
+    def check_saved_view():
+        expect(view).to_have_attribute("aria-pressed", "true")
+        expect(toolbar).to_have_value("")
+        expect(board).to_contain_text("HAND-42" if handbook else "PORT-42")
+        expect(board).not_to_contain_text(other)
+
+    for width, height in ((1280, 860), (320, 610)):
+        w.page.set_viewport_size(dict(width=width, height=height))
+        opener.press("Enter")
+        if handbook:
+            w.field("Project").select_option(handbook)
+        query.fill(saved)
+        keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        check_saved_view()
+        if handbook:
+            toolbar.fill("port-42")
+            expect(board).to_contain_text("PORT-42")
+            expect(board).not_to_contain_text("HAND-42")
+        toolbar.fill("42")
+        expect(view).to_have_attribute("aria-pressed", "true")
+        expect(board).to_contain_text("PORT-42")
+        if handbook:
+            expect(board).to_contain_text("HAND-42")
+            expect(w.button("Open card demo/project#42 Write the feature")).to_be_visible()
+            expect(w.button("Open card team/guide#42 Write the guide")).to_be_visible()
+            w.audit("card-search-phone" if width == 320 else "card-search-desktop")
+        else:
+            expect(board).not_to_contain_text("HAND-42")
+
+        keyboard.press("Tab")
+        expect(opener).to_be_focused()
+        keyboard.press("Enter")
+        expect(dialog).to_contain_text("Filters paused")
+        expect(dialog).to_contain_text("2 of 2 cards" if handbook else "1 of 1 cards")
+        expect(query).to_have_value(saved)
+        if handbook:
+            expect(w.field("Project")).to_have_value(handbook)
+        # Firefox also tabs through the scrollable dialog body.
+        clear = w.button("Clear toolbar search")
+        for _ in range(3):
+            keyboard.press("Tab")
+            if clear.evaluate("button => button.matches(':focus')"):
+                break
+        expect(clear).to_be_focused()
+        keyboard.press("Enter")
+        check_focus(query)
+        expect(query).to_have_value(saved)
+        expect(dialog).to_contain_text("1 of 2 cards" if handbook else "1 of 1 cards")
+        keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        check_focus(opener)
+        check_saved_view()
+
+        toolbar.fill("no-such-card" if handbook else other)
+        w.has("No cards match this search.")
+        w.button("Clear search").press("Enter")
+        check_focus(toolbar)
+        check_saved_view()
+
+        opener.press("Enter")
+        expect(query).to_have_value(saved)
+        query.fill(other)
+        w.button("Done").press("Enter")
+        w.button("Search without filters").press("Enter")
+        check_focus(toolbar)
+        expect(toolbar).to_have_value(other)
+        expect(view).to_have_attribute("aria-pressed", "true")
+        if handbook:
+            expect(board).to_contain_text("PORT-42")
+            expect(board).not_to_contain_text("HAND-42")
+        else:
+            w.has("No cards match this search.")
+        toolbar.fill("")
+        w.has("No cards match this view.")
+        expect(view).to_have_attribute("aria-pressed", "true")
+        opener.press("Enter")
+        expect(query).to_have_value(other)
+        if handbook:
+            expect(w.field("Project")).to_have_value(handbook)
+        query.fill("")
+        w.button("Done").press("Enter")
+
+
 def scenarios(w):
     def press(name):
         w.button(name).press("Enter")
@@ -92,10 +193,7 @@ def scenarios(w):
     expect(w.button("Open card Write the guide")).to_have_count(0)
     w.button("Open card Write the feature").wait_for()
     check_references(first, "PORT-42")
-    toolbar = w.field("Search all cards")
-    toolbar.fill("HAND-42")
-    w.has("No cards match this search.")
-    press("Clear search")
+    check_card_search(w)
     expect(w.button("Open card Write the feature")).to_be_visible()
     tabs.nth(1).press("End")
     expect(w.field("Project name")).to_have_value("Portside")
@@ -121,34 +219,7 @@ def scenarios(w):
     press("Continue")
     expect(w.dialog("New card")).to_contain_text("Handbook")
     w.page.keyboard.press("Escape")
-    w.button("Filter").press("Enter")
-    w.field("Project").select_option(second)
-    w.field("Search cards").fill("guide")
-    expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
-    w.page.keyboard.press("Escape")
-    expect(w.button("Filter")).to_be_focused()
-    expect(feature).to_have_count(0)
-    toolbar.fill("port-42")
-    expect(feature).to_be_visible()
-    expect(guide).to_have_count(0)
-    toolbar.fill("42")
-    expect(feature).to_be_visible()
-    expect(guide).to_be_visible()
-    w.audit("card-search-phone")
-    press("Filter")
-    expect(w.dialog("Filter")).to_contain_text("2 of 2 cards")
-    expect(w.dialog("Filter")).to_contain_text("Filters paused")
-    expect(w.field("Project")).to_have_value(second)
-    expect(w.field("Search cards")).to_have_value("guide")
-    press("Clear toolbar search")
-    expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
-    w.field("Search cards").fill("PORT-42")
-    press("Done")
-    press("Search without filters")
-    expect(toolbar).to_have_value("PORT-42")
-    expect(feature).to_be_visible()
-    toolbar.fill("")
-    w.has("No cards match this view.")
+    check_card_search(w, handbook=second)
     press("Filter")
     w.field("Search cards").fill("Write")
     press("Done")

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "f8fcc3529c74b2ab";
+const GALERE_BUILD = "02504d2f3172a330";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3430,6 +3430,8 @@ function Cards({ scoped = false }) {
   const disk = useQuery("workspace_usage", { project: scoped ? state.project.id : "" }, 6e4);
   const [query, search] = useState7("");
   const [boardQuery, setBoardQuery] = useState7("");
+  const toolbarSearch = useRef5();
+  const filterSearch = useRef5();
   const storageKey = scoped ? "cardFacts." + state.project.id : "cardFacts.all";
   const [view, setView] = useState7(() => {
     const saved = ctx.storage.get(storageKey, defaultView);
@@ -3441,6 +3443,10 @@ function Cards({ scoped = false }) {
   const [shortcut, choose] = useState7(destination);
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
+  function applyToolbarSearch(value, target = toolbarSearch) {
+    target.current.focus();
+    setBoardQuery(value);
+  }
   function update(patch) {
     const next = { ...view, ...patch };
     setView(next);
@@ -3470,6 +3476,7 @@ function Cards({ scoped = false }) {
       "input",
       {
         type: "search",
+        ref: toolbarSearch,
         size: 17,
         "aria-label": "Search all cards",
         placeholder: "Search all cards",
@@ -3493,11 +3500,12 @@ function Cards({ scoped = false }) {
           selectFacts(defaultFilters);
         }
       },
-      searching && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("p", null, "Clear the toolbar search to apply these filters."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery("") }, "Clear toolbar search")),
+      searching && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("p", null, "Clear the toolbar search to apply these filters."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("", filterSearch) }, "Clear toolbar search")),
       /* @__PURE__ */ React9.createElement(
         Input,
         {
           type: "search",
+          ref: filterSearch,
           label: "Search cards",
           placeholder: "Name, title, ID or link",
           value: query,
@@ -3586,7 +3594,7 @@ function Cards({ scoped = false }) {
         { label: "Updated", narrow: true, render: ({ row }) => /* @__PURE__ */ React9.createElement("small", null, format(row.changed, true)) }
       ]
     }
-  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, (scoped || state.projects.length === 1) && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(
+  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, (scoped || state.projects.length === 1) && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(
     Button,
     {
       onClick: () => {
