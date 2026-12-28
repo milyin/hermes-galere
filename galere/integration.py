@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from . import cards, host, issue_dependencies, logs, queues
 from .github import GitHubResponseError, InvalidAgreement, Unavailable, cli_environment, reference
-from .merge_git import Candidate, MissingGenerators, Rework
+from .merge_git import Candidate, MergeConflict, MissingGenerators, Rework
 from .store import Error, encode
 
 
@@ -142,10 +142,17 @@ class Integration:
                         raise Unavailable("The PR landed during preparation.") from exc
                     self.verify_base(git, branch, original)
                     landed = [link for link, pr in current.items() if pr["merged"]]
+                    # The intermediate merge commits exist only in this disposable checkout.
+                    preceding = [d.head for d in plan if d.repo == name]
+                    self.metrics.update(base=original, preceding_heads=preceding)
                     guidance = "Reproduce against the destination, update the PR and request fresh review."
                     if landed:
                         guidance += " Resubmit only outstanding PRs. Already merged " + ", ".join(landed)
-                    raise Rework(f"{url} at {head} against {name} {branch} {base}. {exc} {guidance}") from exc
+                    elif isinstance(exc, MergeConflict):
+                        self.metrics["conflict"] = dict(url=url, base=original, preceding_heads=preceding)
+                    raise Rework(
+                        f"{url} at {head} against {name} {branch} {original}. {exc} {guidance}"
+                    ) from exc
                 plan.append(Delivery(url, name, branch, number, head, base, candidate, groups, git))
                 base = candidate
         if {d.url for d in plan} != open_pulls.keys():
@@ -342,6 +349,12 @@ def execute(manager, run, check, log, prepare):
         message = str(exc) if isinstance(exc, Error) else "Cannot prepare the integration directory."
         message = message.encode(errors="replace").decode()
         detail = logs.redact(message, manager.gh.grants.values())[:2000]
+        if preceding := job.metrics.get("preceding_heads"):
+            # Keep all pinned inputs even if the diagnostic itself was truncated.
+            detail += (
+                "\nStart at the target above. Before testing the returned PR, merge these PR heads in order.\n"
+                + "\n".join(preceding)
+            )
         log.write("error", detail)
         return dict(job.metrics, merge_result=outcome, detail=detail)
     return dict(job.metrics, merge_result="ready")

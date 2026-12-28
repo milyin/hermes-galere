@@ -102,6 +102,8 @@ def _envelope(run):
             ),
             "memory": c.typed_dict_field(c.str_schema(max_length=4096), required=False),
         }
+        if run["context"].get("conflict") and steps.publication(run["config"], status) == "review":
+            props["keep_approval"] = c.typed_dict_field(c.bool_schema(), required=False)
         if run["card"]:
             props["links"] = c.typed_dict_field(
                 _links(run, status, fields), required=any(k.startswith("links.") for k in fields)

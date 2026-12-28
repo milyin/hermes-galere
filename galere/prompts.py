@@ -97,6 +97,29 @@ def worker(run, memory, directories, *, git_history=None):
             "Return all delivery links with acceptance. If the publication is missing or changed, "
             "request fresh development.\n" + encode(ctx["restart_review"])
         )
+    elif conflict := ctx.get("conflict"):
+        pulls = conflict["evidence"]["pulls"]
+        blocks.append(
+            "The merge queue returned an approved delivery for a conflict. Reconstruct the destination "
+            "from base by merging preceding_heads in order. Compare the full change from the operator's "
+            "original approved heads to the corrected heads, including all earlier resolutions. "
+            "The previous heads identify the last queue attempt. Check for newer operator instructions. "
+            "Publish a fresh signed review for every current head and explain your decision. "
+            "Only on " + ", ".join(positive) + ', include "keep_approval": true if the only change is a '
+            'trivial conflict resolution with no functional effect. Use "keep_approval": false or omit it '
+            "to request fresh operator approval for functional changes or any uncertainty. "
+            "Decline work that still needs correction.\n"
+            + encode(
+                dict(
+                    url=conflict["url"],
+                    base=conflict["base"],
+                    preceding_heads=conflict.get("preceding_heads", []),
+                    approved={url: r.get("approved_head", r["head"]) for url, r in pulls.items()},
+                    previous={url: r["head"] for url, r in pulls.items()},
+                    corrected=conflict["heads"],
+                )
+            )
+        )
     elif ctx.get("fresh_review") and "delivery" in ctx["links"]:
         blocks.append(
             "This card restarted. Publish a fresh signed review for each current PR head, "

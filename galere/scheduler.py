@@ -411,13 +411,19 @@ class _CheckTransition:
     delivery: tuple | None
     error: str = ""
     conflict: str = ""
+    retained: dict | None = None
 
     @classmethod
     def request(cls, tx, row, review, destination, checked, links=None):
         refs = row["links"] if links is None else links
         delivery = None
         if row["source"] and flow.step(destination).get("wait") == "delivery" and any(pull_links(refs)):
-            delivery = (row["id"], row["generation"], row["source"], refs)
+            proposed = review and review["metrics"].get("retained")
+            if proposed:
+                conflict = tx.option("conflict-approval-" + row["id"], {})
+                if conflict.get("run") != proposed["conflict_run"]:
+                    proposed = None
+            delivery = (row["id"], row["generation"], row["source"], refs, proposed)
         if not review and not delivery:
             return
         project = tx.project(row["project"])
@@ -486,15 +492,33 @@ def checked_transition(store, apps, apply, *, github=None):
         if checked.delivery:
             from .manager import Manager
 
-            card, _, source, links = checked.delivery
+            card, generation, source, links, proposed = checked.delivery
             try:
                 gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
                 manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
                 checked.conflict = conflicts.find(manager, card, source, links)
+                if proposed and not checked.conflict:
+                    row = manager.card(card)
+                    if row["generation"] == generation and row["source"] == source:
+                        manager.preflight(dict(row, links=links, acceptance=proposed), review=checked.review)
+                        checked.retained = proposed
             except Error:
                 # An inaccessible PR cannot establish a conflict. The Manager
                 # still has to verify the complete delivery before confirmation.
                 continue
+
+
+def _retain_approval(tx, row, proof):
+    """Follow the decision's configured route without recording a new human decision."""
+    cards.change(tx, row, acceptance=proof)
+    tx.event(
+        "approval.retained",
+        row["project"],
+        card=row["id"],
+        run=proof["conflict_review"],
+        pulls=proof["pulls"],
+    )
+    cards.advance(tx, row, "approve")
 
 
 def before_approval(tx, store, row, destination, checked, reason=""):
@@ -660,6 +684,8 @@ class Scheduler:
                 prior = tx.option("restart-review-" + card["id"])
                 if prior:
                     context["restart_review"] = prior["links"]
+                elif conflict := cards.conflict_review(tx, card):
+                    context["conflict"] = conflict
             if library.has(state, "assessment"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))
             if library.has(state, "findings"):
@@ -800,7 +826,17 @@ class Scheduler:
             if not row["snapshot"]:
                 return True
             dest = flow.destination(row["snapshot"], result)
-            return before_approval(tx, self.store, row, dest, checked)
+            decision = before_approval(tx, self.store, row, dest, checked)
+            if (
+                decision is True
+                and checked
+                and checked.retained
+                and flow.step(dest).get("wait") == "delivery"
+            ):
+                cards.advance(tx, row, result)
+                _retain_approval(tx, row, checked.retained)
+                return False
+            return decision
 
         metrics = self.probe()
         capacity = {root: free for _, root, _, free in workspace_readings(self.store, project)}
@@ -1210,6 +1246,12 @@ class Scheduler:
                         tx.event("approval.invalidated", project, card=card, run=key, reason=detail)
                     elif result == "decline":
                         cards.fresh_publications(tx, row)
+                        conflict = reply["metrics"].get("conflict")
+                        if conflict and library.has(cards.current(row), "delivery"):
+                            tx.set_option(
+                                "conflict-approval-" + card,
+                                dict(conflict, run=key, evidence=run["context"]["evidence"]),
+                            )
                         for target in run["context"]["destinations"]:
                             tx.event(
                                 "merge.returned",
@@ -1261,7 +1303,9 @@ class Scheduler:
                                     raise Error("Missing the publication receipt for this reply.")
                             dest = flow.destination(row["snapshot"], result["status"])
                             review = (
-                                run if publication in {"review", "findings"} else _review_for(tx, row, dest)
+                                dict(run, metrics=reply["metrics"])
+                                if publication in {"review", "findings"}
+                                else _review_for(tx, row, dest)
                             )
                             pending = _CheckTransition.request(
                                 tx, row, review, dest, checked, result.get("links")
@@ -1283,6 +1327,8 @@ class Scheduler:
                             cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
                             if pending and pending.conflict:
                                 cards.return_delivery(tx, row, pending.conflict)
+                            elif pending and pending.retained:
+                                _retain_approval(tx, row, pending.retained)
                     except Error as exc:
                         tx.execute("ROLLBACK TO apply_reply")
                         result = None
