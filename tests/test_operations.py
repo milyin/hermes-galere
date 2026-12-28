@@ -401,10 +401,12 @@ def test_stats_keeps_known_counts_and_uncertain_history(tmp_path):
         lab.pending.clear()
         complete(lab.store, run["request"], error="failed turn", metrics=metrics)
         lab.engine.reconcile()
-        stats = lab.service.read("stats", {})
-        (group,) = stats["usage"]
-        assert group["tokens"] == count and group["token_status"] == status
-        assert stats["timeline"][-1]["metrics"] == metrics
+        for project_id in ("", lab.project):
+            stats = lab.service.read("stats", dict(project=project_id))
+            (group,) = stats["usage"]
+            assert group["tokens"] == count and group["token_status"] == status
+            (entry,) = [row for row in stats["timeline"] if row["kind"] == "run" and row["run"] == run["id"]]
+            assert entry["metrics"] == metrics
 
 
 def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):

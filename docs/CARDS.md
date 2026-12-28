@@ -243,6 +243,8 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 
+**What if the destination changes while I’m deciding?** Galère checks the PRs when the workflow reaches the approval decision, on scheduled GitHub Manager scans and when the Manager confirms approval. If another PR lands and causes a conflict in both source and generated files, the standard pipeline withdraws the approval request and sends the Developer the affected source paths and revisions. Review and approve the updated delivery. If only regular generated outputs conflict, leave them to the [merge queue](#merge-queues).
+
 The Manager checks agreement and records the exact PR revisions and destination branches. Follow [Merge Queues](#merge-queues) until the Manager verifies delivery and closes the issue.
 
 For a **manual card without a GitHub issue**, verify the result, choose **Approve without delivery** and use **Close card** after the prerequisites close. Remote integration requires a GitHub issue and verified PR approvals.
@@ -284,6 +286,16 @@ On the gateway, the [project scratch directory](CONFIGURATION.md#project-scratch
 The reading uses allocated space, skips symbolic link targets and counts hard links within the folder once. A missing folder shows **0 B**. **Unavailable** means Galère could not measure it. Free space can increase by less than the reading if other programs still have files open or other folders share the same data.
 
 A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. [Retention limits](SCHEDULES.md#history-and-retention) apply.
+
+### Saved review evidence
+
+A Reviewer who finds unpublished benchmark timings in the Developer’s temporary files can keep them for you. Galère moves the selected files outside the active card directory and checks the whole card for [remaining files and unpublished commits](CONFIGURATION.md#project-scratch-directory). The evidence remains available even if another check sends the review back for correction.
+
+Open the card and expand **Saved review evidence**. Match the review date, Worker, file count and size. On the gateway, open the displayed folder under the project scratch directory used for that review. The default is `work` in Galère’s plugin data. The card shows the relative location without exposing file names or contents.
+
+![Card showing four saved benchmark files and their recovery folder](images/review-evidence.png)
+
+These files stay local. They survive parking, restart and closure, and use space separately from **Card disk now**. Copy anything you need before deleting the card. Remove the saved folder manually when safe. The entry records the original save and remains in history after you remove the files.
 
 ## Talk to a Worker
 

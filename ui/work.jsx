@@ -31,6 +31,7 @@ import {
   cardDisk,
   copy,
   format,
+  formatBytes,
   id,
   label,
   paint,
@@ -96,6 +97,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
+  'workspace.evidence': 'Review evidence saved on disk',
   'workspace.saved': 'Card scratch directory saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
@@ -170,7 +172,7 @@ function EventList({ events, cards = null, all = false }) {
                 {x.kind === 'pipeline.transition' &&
                   ' → ' + (x.details.target || x.details.destination + ' / ' + x.details.state)}
                 {x.details.revision ? ' · ' + id(x.details.revision) : ''}
-                {x.kind === 'workspace.saved'
+                {x.kind === 'workspace.saved' || x.kind === 'workspace.evidence'
                   ? row && ' · See card details for the recovery location.'
                   : x.details.message && ' · ' + x.details.message}
                 {x.kind === 'plan.updated' && x.details.url && (
@@ -1875,6 +1877,7 @@ export function CardSheet({ card, target }) {
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
   const saved = data.saved_workspaces || []
+  const evidence = data.saved_evidence || []
   const send = (action, extra = {}, done) =>
     act('card.' + action, { project: row.project, card, ...extra }, done)
   const confirm = (name, note, action) =>
@@ -1963,6 +1966,23 @@ export function CardSheet({ card, target }) {
         {projectName(state, row.project)} · Card disk now · {cardDisk(disk, card)}
         {data.cleanup_pending && ' · Cleanup pending. Galère retries after work stops on the next scheduler check.'}
       </p>
+      {evidence.length > 0 && (
+        <details>
+          <summary>Saved review evidence ({evidence.length})</summary>
+          {evidence.map(({ seq, at, details }) => (
+            <p key={seq}>
+              {format(at, true)} · {details.worker} · {details.files} {details.files === 1 ? 'file' : 'files'} ·{' '}
+              {formatBytes(details.size)}
+              <br />
+              <code>{details.folder}</code>
+            </p>
+          ))}
+          <p>
+            Find each folder under the project scratch directory used for that review. These files stay
+            on disk after card cleanup. Remove them when you no longer need them.
+          </p>
+        </details>
+      )}
       {saved.length > 0 && (
         <details>
           <summary>Card scratch directories saved on restart ({saved.length})</summary>

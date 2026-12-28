@@ -11,6 +11,7 @@ from galere.scheduler import complete
 from galere.store import encode
 
 from .fake import Forge, project
+from .stats_browser import toggle
 from .usability import run_browser_tasks
 
 
@@ -82,22 +83,42 @@ def check_totals(w, port, counts):
         w.has("≈ 1,158 tokens in view")
 
     first = standalone(w, 42)
-    w.has("≈ 1,200 tokens in view")
-    expect(w.root.locator(".gl-slot-tracks .run")).to_have_count(0)
-    local.press("Enter")
-    expect(w.dialog("Local")).to_contain_text("Installation · Standalone Ollama")
-    expect(w.dialog("Local")).to_contain_text(first)
-    expect(w.dialog("Local")).to_contain_text("42")
-    w.page.keyboard.press("Escape")
-    expect(local).to_be_focused()
-    w.tab("Usage")
-    expect(tokens.locator("figcaption")).to_have_text("Tokens · 1,200")
-    scope.select_option(port)
-    expect(tokens.locator("figcaption")).to_have_text("Tokens · 801")
-    w.tab("Timeline")
-    w.has("≈ 801 tokens in view")
-    expect(local).to_have_count(0)
-    scope.select_option("")
+    timeline = w.root.locator(".gl-timeline")
+    shared = timeline.locator(".gl-timeline-group").filter(
+        has=w.page.get_by_role("button", name="Shared statistics")
+    )
+    for width in (1280, 320):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        for span in ("900", "21600"):
+            w.field("Interval").select_option(span)
+            w.has("Estimated tokens per " + ("1m" if span == "21600" else "3s"))
+            w.has("≈ 1,200 tokens in view")
+            expect(timeline.locator(".gl-slot-tracks .run")).to_have_count(0)
+            toggle(w, "Shared statistics")
+            expect(timeline.get_by_role("slider")).to_have_count(0)
+            expect(shared.locator('[tabindex="0"]')).to_have_count(0)
+            w.page.keyboard.press("Shift+Tab")
+            expect(local).to_be_focused()
+            w.page.keyboard.press("Enter")
+            dialog = w.dialog("Local")
+            expect(dialog).to_contain_text("Installation · Standalone Ollama")
+            expect(dialog).to_contain_text(first)
+            expect(dialog).to_contain_text("42")
+            w.page.keyboard.press("Escape")
+            expect(local).to_be_focused()
+            w.page.keyboard.press("Tab")
+            expect(w.button("Shared statistics")).to_be_focused()
+            toggle(w, "Shared statistics", expand=True)
+            w.has("≈ 1,200 tokens in view")
+            w.tab("Usage")
+            expect(tokens.locator("figcaption")).to_have_text("Tokens · 1,200")
+            scope.select_option(port)
+            expect(tokens.locator("figcaption")).to_have_text("Tokens · 801")
+            w.tab("Timeline")
+            w.has("≈ 801 tokens in view")
+            expect(local).to_have_count(0)
+            scope.select_option("")
+            w.has("≈ 1,200 tokens in view")
     w.field("Interval").select_option("21600")
     second = standalone(w, 12345)
     w.page.set_viewport_size(dict(width=320, height=700))

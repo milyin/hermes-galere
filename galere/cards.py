@@ -768,12 +768,27 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         ask_approval(tx, row, author)
 
 
-def advance(tx, row, result, *, links=None, reason="", run=None):
+def fresh_publications(tx, row):
+    """After rework, prior reviews and operator comments cannot approve a fix."""
+    tx.set_option(
+        "restart-publications-" + row["id"],
+        dict(generation=row["generation"], pulls=[], existing=[]),
+    )
+
+
+def return_delivery(tx, row, reason):
+    """Follow the decision's revision route without simulating operator feedback."""
+    advance(tx, row, "revise", reason=reason, automatic=True)
+    fresh_publications(tx, row)
+    tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
+
+
+def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False):
     """The single routing rule for Workers, operations and verified events."""
     snap = live_position(row, tx.project(row["project"])["config"])
     new = flow.destination(snap, result)
     route = flow.step(snap)["on"][result]
-    if "wait" in flow.step(snap) and result == "revise":
+    if "wait" in flow.step(snap) and result == "revise" and not automatic:
         # A verified operator correction is new input. A stale publication
         # can also send the card backwards without any such intervention.
         loops.reset(tx, row["id"])

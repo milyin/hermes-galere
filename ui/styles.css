@@ -1195,7 +1195,7 @@
 }
 .gl-axis-row {
   display: grid;
-  grid-template-columns: clamp(150px, 23cqw, 340px) minmax(0, 1fr);
+  grid-template-columns: clamp(172px, 23cqw, 340px) minmax(0, 1fr);
   align-items: center;
   min-height: 48px;
   border-bottom: 1px solid var(--edge);
@@ -1270,23 +1270,48 @@
   padding: 10px 0 7px;
   border-bottom: 1px solid var(--edge);
 }
-.gl-timeline-project h4 {
-  margin: 0;
-  padding: 3px 0;
-  background: var(--quiet);
-  border-bottom: 1px solid var(--edge);
+.gl-timeline-group {
+  margin-top: 12px;
+  outline: 1px solid var(--edge);
+  border-radius: 6px;
 }
-.gl-timeline-project h5 {
+.gl-timeline-group h4 {
   margin: 0;
-  padding-left: 18px;
+  background: var(--tint);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px 6px 0 0;
+}
+.gl-timeline-group h4:only-child {
+  border-radius: 6px;
+}
+.gl-timeline-section h5 {
+  margin: 0;
+  padding-left: 16px;
   font-size: 12px;
+  background: var(--bg);
+  border-block: 1px solid var(--edge);
 }
-.gl-timeline-project > p {
-  padding: 0 0 6px 38px;
+.gl-timeline-group .gl-axis-row:last-child {
+  border-bottom: 0;
+}
+.gl-timeline-group .gl-axis-row > div:first-child,
+.gl-timeline-group .gl-group,
+.gl-timeline-group .gl-sensors {
+  padding-left: 12px;
+}
+.gl-timeline-section .gl-axis-row > div:first-child {
+  padding-left: clamp(16px, 3cqw, 40px);
+}
+.gl-timeline-group > p,
+.gl-timeline-section > p {
+  padding: 6px 12px;
 }
 .gl-root .gl-text-btn.gl-fold {
+  display: flex;
+  flex-flow: row nowrap;
+  max-width: min(100%, 100cqw - 96px);
   min-height: 30px;
-  padding: 0 6px 0 2px;
+  padding: 0 6px;
   text-align: left;
 }
 .gl-fold svg {
