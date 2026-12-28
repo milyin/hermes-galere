@@ -394,13 +394,11 @@ def status_changes(tx, project, start, end):
         start,
         end,
     )
-    previous = {}
     quiet_requests = set()
     for row in rows:
         event = row.pop("kind")
         details = row.pop("details")
         worker = row.pop("worker")
-        card = row["card"]
         # The initial request also emits host.wait in the same transaction.
         # A lost reply on a later run returns to waiting without a transition.
         if event == "pipeline.transition" and details.get("target") == "Wait for quiet host":
@@ -421,19 +419,13 @@ def status_changes(tx, project, start, end):
             # A planner wake-up without a direct move has no positions.
             source = (details.get("pipeline"), details.get("step"))
             destination = (details.get("destination"), details.get("state"))
-            if not details.get("target") and source == destination:
+            if not details.get("target") and not details.get("from_status") and source == destination:
                 continue
-            previous[card] = (row["at"], row["actor"], details.get("generation"), details.get("state"))
-        elif event == "card.route" and previous.get(card) == (
-            row["at"],
-            row["actor"],
-            details.get("generation"),
-            details.get("step"),
-        ):
-            # Returning a decision for revision advances it before recording card.route.
-            continue
-        else:
-            previous.pop(card, None)
+        if event == "card.route":
+            # A receipt alone cannot distinguish a re-send from a move.
+            if not details.get("move"):
+                continue
+            details.update(details["move"])
         # A run can finish outside the window. Never infer its Worker from
         # the current step, the destination Worker or a nearby run.
         if event == "pipeline.stalled":
@@ -443,12 +435,12 @@ def status_changes(tx, project, start, end):
         elif (
             event == "pipeline.transition"
             and row["actor"] == "GitHubManager"
-            and details.get("result") in {"approve", "approve_local"}
+            and details.get("result") in {"approve", "approve_local", "revise"}
         ):
             # Older receipts identify the recorder alone.
             initiator = details.get("initiator")
         else:
-            initiator = row["actor"]
+            initiator = details.get("initiator", row["actor"])
         yield dict(
             **row,
             kind="status",
@@ -462,6 +454,8 @@ def status_changes(tx, project, start, end):
                     "result",
                     "destination",
                     "state",
+                    "from_status",
+                    "to_status",
                     "target",
                     "generation",
                     "cause",

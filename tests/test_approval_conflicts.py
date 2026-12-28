@@ -108,7 +108,15 @@ def test_source_conflict_cannot_reach_the_queue(tmp_path, monkeypatch, stage):
         lab.reconcile_sources()
         assert lab.board()[card]["phase"] == "approval"
         lab.operator("card.unpark", card=card)
+        lab.t += 10
         lab.reconcile_sources()
+        for project_id in ("", lab.project):
+            stats = lab.service.read(
+                "stats", dict(project=project_id, start=lab.now() - 1, end=lab.now() + 1)
+            )
+            (move,) = stats["timeline"]
+            assert move["details"]["result"] == "revise"
+            assert move["initiator"] == move["actor"] == "GitHubManager"
     row = lab.board()[card]
     assert row["node"] == "develop" and not pending(lab, card)
     assert "Source conflicts in src.txt" in row["reason"] and not row["acceptance"]

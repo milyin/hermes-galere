@@ -114,25 +114,33 @@ def bind(tx, row, project):
     )
 
 
+def status_position(row):
+    """Capture a cursor before change() replaces it, including changes under the same key."""
+    position = row["snapshot"] or row["selection"] or {}
+    return position.get("active"), position.get("state"), row["phase"]
+
+
+def _move_details(row, previous):
+    current = status_position(row)
+    if current == previous:
+        return {}
+    pipeline, step, before = previous
+    destination, state, after = current
+    move = dict(pipeline=pipeline, step=step, destination=destination, state=state)
+    if before != after:
+        move.update(
+            from_status=before.replace("_", " ").capitalize(),
+            to_status=after.replace("_", " ").capitalize(),
+        )
+    return move
+
+
 def record_move(tx, row, previous, kind, **details):
     """Record a direct change of position without inventing a pipeline outcome."""
-    position = row["snapshot"] or row["selection"] or {}
-    source = previous.get("active"), previous.get("state")
-    destination = position.get("active"), position.get("state")
+    move = _move_details(row, previous)
     # Reconsideration must also wake the planner when the position stays put.
-    if source == destination and kind != "plan.reconsider":
-        return
-    tx.event(
-        kind,
-        row["project"],
-        card=row["id"],
-        generation=row["generation"],
-        pipeline=source[0],
-        step=source[1],
-        destination=destination[0],
-        state=destination[1],
-        **details,
-    )
+    if move or kind == "plan.reconsider":
+        tx.event(kind, row["project"], card=row["id"], generation=row["generation"], **move, **details)
 
 
 def reselect(tx, project, cfg):
@@ -155,8 +163,9 @@ def reselect(tx, project, cfg):
         if row["phase"] in {"invalid", "stalled", "blocked"}:
             fields.pop("phase")
         if any(row[key] != value for key, value in fields.items()):
+            previous = status_position(row)
             change(tx, row, **fields)
-            record_move(tx, row, selected, "pipeline.reselected")
+            record_move(tx, row, previous, "pipeline.reselected")
             if "wait" in current(row) and row["phase"] == "approval":
                 ask_approval(tx, row)
 
@@ -855,7 +864,7 @@ def fresh_publications(tx, row):
 
 def return_delivery(tx, row, reason):
     """Follow the decision's revision route without simulating operator feedback."""
-    advance(tx, row, "revise", reason=reason, automatic=True)
+    advance(tx, row, "revise", reason=reason, automatic=True, initiator=tx.actor)
     fresh_publications(tx, row)
     tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
 
@@ -1028,8 +1037,9 @@ def discuss(tx, row, *, feedback=None, reason=""):
 
 def _return_to_plan_step(tx, row, snap, target, reason):
     """Keep the original positions when reconsideration bypasses advance()."""
+    previous = status_position(row)
     enter(tx, row, {**snap, "state": target}, reason=reason)
-    record_move(tx, row, snap, "plan.reconsider", reason=reason)
+    record_move(tx, row, previous, "plan.reconsider", reason=reason)
 
 
 def wait_again(tx, row, reason):
@@ -1132,6 +1142,8 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         loops.reset(tx, row["id"])
     if action in {"route", "repair"} or (action == "edit" and "links" in data):
         forget_conflict(tx, row)
+    previous = status_position(row)
+    route_move = {}
     if action == "edit":
         title = data.get("title", row["title"])
         priority = data.get("priority", row["priority"])
@@ -1178,7 +1190,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             fields["name"] = card_names.allocate(tx.conn, cfg, data["name"], current=card)
         change(tx, row, title=title, priority=priority, links=refs, **fields)
         if "selection" in fields and not row["snapshot"] and row["phase"] != "closed":
-            record_move(tx, row, selected, "pipeline.reselected")
+            record_move(tx, row, previous, "pipeline.reselected")
             if row["phase"] == "approval":
                 ask_approval(tx, row)
         if DEPENDENCY_FIELDS.intersection(data):
@@ -1319,6 +1331,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                 )
                 if "wait" in current(row):
                     ask_approval(tx, row)
+            if action == "route":
+                # Only a direct route needs a mark. Decision and planning
+                # routes above already journal their own transitions.
+                route_move = _move_details(row, previous)
     elif action == "accept":
         state = current(row)
         proof = data.get("evidence")
@@ -1362,6 +1378,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         hold=row["hold"],
         generation=row["generation"],
         **({"target_run": active["id"]} if action == "terminate" else {}),
+        **({"move": route_move} if route_move else {}),
     )
     return card
 

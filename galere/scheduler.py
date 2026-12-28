@@ -567,8 +567,8 @@ def _retry(tx, row, run, reason):
 
 def _restore_review(tx, row, review):
     cfg = review["config"]
-    previous = row["snapshot"]
-    snap = {**previous, "active": cfg["pipeline"], "state": cfg["step"]}
+    previous = cards.status_position(row)
+    snap = {**row["snapshot"], "active": cfg["pipeline"], "state": cfg["step"]}
     cards.enter(tx, row, snap)
     cards.record_move(tx, row, previous, "pipeline.review_restored")
     # Intervening steps reset failures. Keep the original review's correction budget.
@@ -648,7 +648,7 @@ def before_approval(tx, store, row, destination, checked, reason=""):
     if request is not checked:
         return request
     if checked.conflict:
-        previous = row["snapshot"] or row["selection"]
+        previous = cards.status_position(row)
         cards.enter(tx, row, destination)
         cards.record_move(tx, row, previous, "pipeline.preflight", cause="Delivery conflict")
         cards.return_delivery(tx, row, checked.conflict)

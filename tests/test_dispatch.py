@@ -13,7 +13,7 @@ from galere.config import Project
 from galere.scheduler import QuietSample, complete, slots
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, project, queued_delivery
+from .fake import ISSUE, PR, Lab, project, queued_delivery, reuse_develop_key
 from .queue_fixture import REPO, SECOND, TARGET, resource
 from .test_cards import change
 from .test_manager import OTHER, intake
@@ -441,10 +441,47 @@ def test_waiting_card_readdresses_a_first_operator_gate(tmp_path, selection):
         assert move["kind"] == "status" and move["card"] == card
         assert move["at"] == lab.epoch + 1010 and move["initiator"] == "operator"
         assert move["details"] == dict(
-            pipeline="develop", step="develop", destination=destination, state="decision", generation=1
+            pipeline="develop",
+            step="develop",
+            destination=destination,
+            state="decision",
+            generation=1,
+            from_status="Work",
+            to_status="Approval",
         )
         assert approval["details"]["result"] == "approve_local"
         assert closure["details"]["target"] == "Complete"
+
+
+def test_timeline_reused_step_key_keeps_change_of_status(tmp_path):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+
+    lab.t = 1010
+    change(lab, reuse_develop_key)
+    assert lab.board()[card]["phase"] == "approval"
+    lab.t = 1020
+    lab.operator("card.accept", card=card)
+    lab.t = 1030
+    lab.operator("card.close", card=card)
+    lab.boot()
+    for project_id in ("", lab.project):
+        stats = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1009, end=lab.epoch + 1011)
+        )
+        (move,) = stats["timeline"]
+        assert move["event"] == "pipeline.reselected" and move["at"] == lab.epoch + 1010
+        assert move["initiator"] == move["actor"] == "operator"
+        assert move["details"] == dict(
+            pipeline="develop",
+            step="develop",
+            destination="develop",
+            state="develop",
+            from_status="Work",
+            to_status="Approval",
+            generation=1,
+        )
 
 
 def test_explicit_choice_of_current_pipeline_and_return_to_default(tmp_path):

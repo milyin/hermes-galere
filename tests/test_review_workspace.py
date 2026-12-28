@@ -354,6 +354,7 @@ def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, auto
             destination="develop",
             state="review",
             generation=1,
+            **(dict(from_status="Prerequisites", to_status="Work") if automatic else {}),
         )
 
 

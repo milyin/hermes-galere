@@ -271,11 +271,12 @@ function actorName(actor) {
 
 function statusChange(r) {
   const { pipeline, step, result, destination, state, target } = r.details
-  const position = (route, node) => [route, node].filter(Boolean).join(' / ')
+  const position = (route, node, status) =>
+    [status, [route, node].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
   return {
     change: result || r.details.cause || eventName({ kind: r.event, card: r.card }),
-    from: position(pipeline, step),
-    to: target || position(destination, state),
+    from: position(pipeline, step, r.details.from_status),
+    to: target || position(destination, state, r.details.to_status),
     initiator: actorName(r.initiator),
   }
 }

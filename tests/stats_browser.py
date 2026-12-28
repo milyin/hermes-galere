@@ -5,10 +5,11 @@ import re
 from playwright.sync_api import expect
 
 from galere import cards
+from galere.manager import Manager
 from galere.scheduler import QuietSample, complete
 from galere.store import encode
 
-from .fake import Forge
+from .fake import ISSUE, Forge, item, reuse_develop_key
 from .usability import run_browser_tasks
 
 IDLE = "Idle international shipping operations and logistics planning for the winter release cycle"
@@ -712,7 +713,7 @@ def inspect_queued_approval(w):
     move = group.get_by_role("button", name=re.compile("Status change · Queued step changed"))
     move.press("Enter")
     expect(w.dialog("Status change").locator("dd")).to_have_text(
-        ["Queued step changed", "develop / develop", "approval / decision", "Operator"]
+        ["Queued step changed", "Work · develop / develop", "Approval · approval / decision", "Operator"]
     )
     w.audit("queued-approval")
     w.page.keyboard.press("Escape")
@@ -724,7 +725,7 @@ def inspect_queued_approval(w):
 def inspect_decisions_and_waits(w):
     home = w.home
     cfg = home.overview()["project"]["config"]
-    cfg.update(name="Benchmarks", slots=1)
+    cfg.update(name="Benchmarks", slots=1, operator="benchmark-owner")
     cfg["pipelines"]["approval"] = {**cfg["pipelines"]["develop"], "entry": "decision"}
     project = home.service.projects.create(cfg, paused=False)
 
@@ -753,6 +754,7 @@ def inspect_decisions_and_waits(w):
     # Replay the two journal records made by a conflicting prerequisite check.
     conflict = task("Rework release")
     with home.store.transaction() as tx:
+        cards.bind(tx, tx.card(conflict), tx.project(project))
         tx.event(
             "pipeline.preflight",
             project,
@@ -761,6 +763,8 @@ def inspect_decisions_and_waits(w):
             step="check",
             destination="develop",
             state="decision",
+            from_status="Prerequisites",
+            to_status="Approval",
             cause="Delivery conflict",
         )
         tx.event(
@@ -779,6 +783,27 @@ def inspect_decisions_and_waits(w):
     home.now += 10
     with home.store.transaction("GitHubManager") as tx:
         cards.command(tx, project, accepted, "close")
+
+    # An edited workflow reuses the same key for approval. A verified
+    # operator reply then routes the queued card to the renamed Worker step.
+    forge = Forge(lambda *args, **kw: None)
+    manager = Manager(home.store, project, forge)
+    forge.open(author=manager.operator, label=manager.cfg["label"])
+    forge.issues[ISSUE]["title"] = "Revise benchmark"
+    queued = manager.intake(dict(issue=ISSUE))
+    with home.store.transaction(read=True) as tx:
+        saved = tx.project(project)
+    reuse_develop_key(saved["config"])
+    home.service.projects.save(project, saved["config"], saved["revision"])
+    home.now += 10
+    reply = ISSUE + "#issuecomment-42"
+    forge.issues[ISSUE]["comments_log"].append(item(manager.operator, reply, "Please revise"))
+    assert manager.feedback(dict(card=queued, evidence=reply)) == "routed"
+    for number in (43, 44):
+        home.now += 10
+        reply = ISSUE + f"#issuecomment-{number}"
+        forge.issues[ISSUE]["comments_log"].append(item(manager.operator, reply, "Please review"))
+        assert manager.feedback(dict(card=queued, evidence=reply, worker="Reviewer")) == "routed"
     w.click("Refresh")
     w.field("Project").select_option("")
     w.has("Approve release")
@@ -789,11 +814,11 @@ def inspect_decisions_and_waits(w):
         lane.press("Enter")
         buttons = w.root.get_by_role("button", name=re.compile(f"^Inspect .* · {title} · Status change"))
         expect(buttons).to_have_count(len(expected))
-        for button, values in zip(buttons.all(), expected, strict=True):
+        for index, (button, values) in enumerate(zip(buttons.all(), expected, strict=True)):
             button.press("Enter")
             expect(w.dialog("Status change").locator("dd")).to_have_text(values)
-            if capture and values[0] == "approve_local":
-                w.audit(capture)
+            if capture:
+                w.audit(f"{capture[index]}-{width}")
             w.page.keyboard.press("Escape")
             expect(button).to_be_focused()
         w.page.keyboard.press("Escape")
@@ -808,12 +833,37 @@ def inspect_decisions_and_waits(w):
                 ["closed", "approval / close", "Complete", "GitHub Manager"],
                 ["approve_local", "approval / decision", "approval / close", "Operator", "GitHub Manager"],
             ],
-            f"verified-approval-{width}",
+            ("local-closure", "verified-approval"),
+        )
+        inspect(
+            "Revise benchmark",
+            [
+                [
+                    "Card returned to a Worker",
+                    "develop / implement",
+                    "develop / review",
+                    "Operator",
+                    "GitHub Manager",
+                ],
+                ["revise", "develop / develop", "develop / implement", "Operator", "GitHub Manager"],
+                [
+                    "Queued step changed",
+                    "Work · develop / develop",
+                    "Approval · develop / develop",
+                    "Operator",
+                ],
+            ],
+            ("verified-route", "verified-feedback", "reused-step"),
         )
         inspect(
             "Rework release",
             [
-                ["Delivery conflict", "develop / check", "develop / decision", "Scheduler"],
+                [
+                    "Delivery conflict",
+                    "Prerequisites · develop / check",
+                    "Approval · develop / decision",
+                    "Scheduler",
+                ],
                 ["revise", "develop / decision", "develop / develop", "Scheduler"],
             ],
         )

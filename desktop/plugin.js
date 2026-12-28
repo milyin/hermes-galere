@@ -1,4 +1,4 @@
-const GALERE_BUILD = "5b476d3e8ca6e752";
+const GALERE_BUILD = "c1f5d6e016bc59f6";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef12, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4755,11 +4755,11 @@ function actorName(actor) {
 }
 function statusChange(r) {
   const { pipeline, step, result, destination, state, target } = r.details;
-  const position = (route, node) => [route, node].filter(Boolean).join(" / ");
+  const position = (route, node, status) => [status, [route, node].filter(Boolean).join(" / ")].filter(Boolean).join(" \xB7 ");
   return {
     change: result || r.details.cause || eventName({ kind: r.event, card: r.card }),
-    from: position(pipeline, step),
-    to: target || position(destination, state),
+    from: position(pipeline, step, r.details.from_status),
+    to: target || position(destination, state, r.details.to_status),
     initiator: actorName(r.initiator)
   };
 }
