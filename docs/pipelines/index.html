@@ -260,6 +260,21 @@
 <li><a href="/hermes-galere/docs/pipelines/#test-a-reply">Test a reply</a> on <code>develop</code> and choose <strong>Save changes</strong>. The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/conditional-testing.yaml">offline scenario</a> demonstrates this route across a gateway restart.</li>
 </ol>
 <p>To remove the benchmark path, remove the <code>needs_benchmark</code> choice, remove the <code>measure</code> position and save. Delete unused operations in <strong>Operations</strong> if you no longer need them.</p>
+<h3 id="request-a-quiet-host">Request a quiet host<a class="permalink" href="#request-a-quiet-host" aria-label="Link to Request a quiet host">#</a></h3>
+<p>Use this when temporary CPU contention is the only obstacle. The Worker saves partial evidence, returns its links and describes how to continue. A normal <code>blocked</code> reply with just a reason waits for resolution. Adding <code>quiet_host</code> asks the scheduler to <a href="/hermes-galere/docs/cards/#wait-for-a-quiet-host">resume the same step automatically</a>. Try this sample in <strong>Test reply</strong> at <code>develop</code>.</p>
+<pre><code class="language-json">{
+  &quot;request&quot;: &quot;preview&quot;,
+  &quot;status&quot;: &quot;blocked&quot;,
+  &quot;reason&quot;: &quot;Eight pairs qualified. Resume at the fifth block and recheck load throughout.&quot;,
+  &quot;links&quot;: {&quot;task&quot;: &quot;work:example&quot;, &quot;delivery&quot;: &quot;work:partial-results&quot;},
+  &quot;quiet_host&quot;: {
+    &quot;max_busy_cpus&quot;: 1,
+    &quot;per_cpu&quot;: {&quot;ids&quot;: [1, 5], &quot;max_percent&quot;: 10}
+  }
+}
+</code></pre>
+<p>The example allows at most one busy logical CPU across the host, equivalent to 12.5% overall on eight threads. CPUs 1 and 5 must each be at most 10% busy. Use the actual workload’s limits. Omit <code>per_cpu</code> for a host-wide check alone. On Linux, Galère matches logical CPU IDs across both counter readings and waits if the set changes. When the platform cannot identify individual CPUs, only host-wide checks can pass. The sample only determines when to schedule work. Keep the original benchmark and acceptance rules.</p>
+<p>This option is available on Worker choices that require only <code>reason</code>, have no publication check and lead to <strong>Wait for resolution</strong>. Keep operator questions and missing prerequisites separate. Scheduled jobs and merge queues have their own rules.</p>
 <h2 id="test-a-reply">Test a reply<a class="permalink" href="#test-a-reply" aria-label="Link to Test a reply">#</a></h2>
 <p>Choose <strong>Test reply</strong> beside a Worker in the diagram, then choose a <strong>Sample choice</strong>. Inspect the example and choose <strong>Check reply</strong>. For the testing step above, use this reply at <code>develop</code>.</p>
 <pre><code class="language-json">{
@@ -319,7 +334,7 @@
           <a href="/hermes-galere/docs/delivery/"><span>Previous</span>Follow a delivery</a><a href="/hermes-galere/docs/schedules/"><span>Next</span>Schedules and Stats</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#follow-the-three-supplied-pipelines">Follow the three supplied pipelines</a><a class="h2" href="#edit-a-worker-step">Edit a Worker step</a><a class="h2" href="#results-and-destinations">Results and destinations</a><a class="h3" href="#step-types">Step types</a><a class="h2" href="#choose-a-model-and-instructions">Choose a model and instructions</a><a class="h2" href="#add-a-testing-step">Add a testing step</a><a class="h2" href="#test-a-reply">Test a reply</a><a class="h2" href="#stop-repeated-work">Stop repeated work</a><a class="h2" href="#route-issues-by-label">Route issues by label</a><a class="h2" href="#change-a-running-pipeline">Change a running pipeline</a><a class="h2" href="#worker-memory">Worker memory</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#follow-the-three-supplied-pipelines">Follow the three supplied pipelines</a><a class="h2" href="#edit-a-worker-step">Edit a Worker step</a><a class="h2" href="#results-and-destinations">Results and destinations</a><a class="h3" href="#step-types">Step types</a><a class="h2" href="#choose-a-model-and-instructions">Choose a model and instructions</a><a class="h2" href="#add-a-testing-step">Add a testing step</a><a class="h3" href="#request-a-quiet-host">Request a quiet host</a><a class="h2" href="#test-a-reply">Test a reply</a><a class="h2" href="#stop-repeated-work">Stop repeated work</a><a class="h2" href="#route-issues-by-label">Route issues by label</a><a class="h2" href="#change-a-running-pipeline">Change a running pipeline</a><a class="h2" href="#worker-memory">Worker memory</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
