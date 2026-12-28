@@ -902,6 +902,11 @@ def test_repair_closes_existing_card_once_with_local_authorization(tmp_path):
     lab.boot()
     assert tool("state.apply", topic=topic) == {"changed": False}
     assert lab.trace == trace
+    for project_id in ("", lab.project):
+        marks = status_marks(lab.service.read("stats", dict(project=project_id)))
+        (closure,) = [mark for mark in marks if mark["event"] == "repair.applied"]
+        assert closure["card"] == key and closure["initiator"] == "RepairService"
+        assert closure["details"] == {"target": "Complete"}
     with lab.store.transaction(read=True) as tx:
         row = tx.card(key)
         assert row["phase"] == "closed"
@@ -1041,6 +1046,7 @@ def test_repair_updates_dependencies_and_checks_outstanding_prerequisites(tmp_pa
     lab.create(name="parent")
     lab.operator("forum.reply", topic=topic, body="@RepairService apply")
     tool("state.apply", topic=topic)
+    assert not status_marks(lab.service.read("stats", {}))
     view = tool("state.inspect", **target)
     assert view["state"]["dependencies"] == view["state"]["require_closed"] == [parent]
     with pytest.raises(Error, match="prerequisites"):

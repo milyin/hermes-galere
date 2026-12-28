@@ -76,6 +76,8 @@ const activityNames = {
   'pipeline.transition': 'Pipeline advanced',
   'pipeline.invalid': 'Invalid pipeline',
   'pipeline.stalled': 'Card stalled',
+  'pipeline.reselected': 'Queued step changed',
+  'pipeline.review_restored': 'Workspace check failed',
   'pipeline.loop': 'Repeated route paused',
   'pipeline.preflight': 'Evidence changed before a turn',
   'pipeline.renamed': 'Pipeline renamed for future starts',

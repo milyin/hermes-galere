@@ -348,6 +348,17 @@ def validation_failures(tx, project, start, end):
     return failures
 
 
+def _repair_target(details):
+    """Expose only the change in card status, never the repair proposal."""
+    change = details.get("change", {})
+    if change.get("kind") != "cards" or "phase" not in change["after"]:
+        return None
+    stops = {"closed": "Complete", "blocked": "Blocked", "invalid": "Invalid pipeline", "stalled": "Stalled"}
+    before = stops.get(change["before"]["phase"], "Open")
+    after = stops.get(change["after"]["phase"], "Open")
+    return after if before != after else None
+
+
 def status_changes(tx, project, start, end):
     """Project historical changes without consulting the card's current workflow."""
     # Approval and closure always advance the pipeline. Their card.accept and
@@ -359,7 +370,8 @@ def status_changes(tx, project, start, end):
            FROM events e LEFT JOIN runs r ON r.id=e.run AND r.card=e.card AND r.project=e.project
            WHERE e.card IS NOT NULL AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
              AND e.kind IN ('pipeline.transition','pipeline.preflight','pipeline.loop','pipeline.invalid',
-                            'pipeline.stalled','plan.reconsider',
+                            'pipeline.stalled','pipeline.reselected','pipeline.review_restored',
+                            'plan.reconsider','plan.cycle','repair.applied',
                             'card.restart','card.take','card.release','card.park','card.unpark',
                             'card.delete','card.retry','card.route','card.repair','card.tracking')
              AND (e.kind NOT IN ('card.take','card.park') OR e.kind IS NOT (
@@ -378,6 +390,14 @@ def status_changes(tx, project, start, end):
         details = row.pop("details")
         worker = row.pop("worker")
         card = row["card"]
+        if event == "repair.applied":
+            target = _repair_target(details)
+            if not target:
+                continue
+            details = {"target": target}
+        if event == "plan.cycle" and not details.get("target"):
+            # Repeated scans observe the same block without entering it again.
+            continue
         if event in {"pipeline.transition", "plan.reconsider"}:
             # A planner wake-up without a direct move has no positions.
             source = (details.get("pipeline"), details.get("step"))

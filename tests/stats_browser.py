@@ -621,6 +621,7 @@ def scenarios(w):
     preview = queued_transfer(w)
     combined_usage(w, project)
     inspect_recovered_stall(w, preview)
+    inspect_queued_approval(w)
 
 
 def inspect_recovered_stall(w, project):
@@ -651,6 +652,22 @@ def inspect_recovered_stall(w, project):
     expect(lane).to_be_focused()
 
 
+def inspect_queued_approval(w):
+    queued = w.root.get_by_role("button", name=re.compile("Inspect lane .*Publish release · 2 events"))
+    queued.press("Enter")
+    group = w.dialog("Events · PREV-local-2 · Publish release")
+    move = group.get_by_role("button", name=re.compile("Status change · Queued step changed"))
+    move.press("Enter")
+    expect(w.dialog("Status change").locator("dd")).to_have_text(
+        ["Queued step changed", "develop / develop", "approval / decision", "Operator"]
+    )
+    w.audit("queued-approval")
+    w.page.keyboard.press("Escape")
+    expect(move).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(queued).to_be_focused()
+
+
 def combined_usage(w, project):
     # The same agent ran in Portside and Preview routes. Only one project reported cost.
     with w.home.store.transaction() as tx:
@@ -679,6 +696,7 @@ def queued_transfer(w):
     home = w.home
     cfg = home.overview()["project"]["config"]
     cfg.update(name="Preview routes", slots=1)
+    cfg["pipelines"]["approval"] = {**cfg["pipelines"]["develop"], "entry": "decision"}
     cfg["pipelines"]["gate"] = {
         "entry": "check",
         "states": {
@@ -728,6 +746,8 @@ def queued_transfer(w):
     dialog.get_by_role("button", name="gate / check").click()
     expect(gate.locator("li")).to_be_focused()
     w.close()
+    home.now += 10
+    home.service.operator("card.edit", dict(project=project, card=queued, pipeline="approval"))
     return project
 
 

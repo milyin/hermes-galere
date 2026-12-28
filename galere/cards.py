@@ -113,6 +113,27 @@ def bind(tx, row, project):
     )
 
 
+def record_move(tx, row, previous, kind, **details):
+    """Record a direct change of position without inventing a pipeline outcome."""
+    position = row["snapshot"] or row["selection"] or {}
+    source = previous.get("active"), previous.get("state")
+    destination = position.get("active"), position.get("state")
+    # Reconsideration must also wake the planner when the position stays put.
+    if source == destination and kind != "plan.reconsider":
+        return
+    tx.event(
+        kind,
+        row["project"],
+        card=row["id"],
+        generation=row["generation"],
+        pipeline=source[0],
+        step=source[1],
+        destination=destination[0],
+        state=destination[1],
+        **details,
+    )
+
+
 def reselect(tx, project, cfg):
     """Activate a workflow and update every unstarted card in the same transaction."""
     for row in tx.all(
@@ -134,6 +155,7 @@ def reselect(tx, project, cfg):
             fields.pop("phase")
         if any(row[key] != value for key, value in fields.items()):
             change(tx, row, **fields)
+            record_move(tx, row, selected, "pipeline.reselected")
             if "wait" in current(row) and row["phase"] == "approval":
                 ask_approval(tx, row)
 
@@ -152,6 +174,7 @@ def record_plan(tx, row, update, prior, *, batch=None):
         view = (board(tx, project) if batch is None else batch)[card]
     except Error as exc:
         tx.set_option(key, prior)
+        entering = row["phase"] != "blocked"
         change(tx, row, phase="blocked", reason=str(exc), acceptance=None)
         tx.notice(
             "cycle-" + card,
@@ -161,7 +184,16 @@ def record_plan(tx, row, update, prior, *, batch=None):
             card=card,
             url=row["source"],
         )
-        tx.event("plan.cycle", project, card=card)
+        position = row["snapshot"] or row["selection"] or {}
+        tx.event(
+            "plan.cycle",
+            project,
+            card=card,
+            generation=row["generation"],
+            pipeline=position.get("active"),
+            step=position.get("state"),
+            target="Blocked" if entering else None,
+        )
         return False
     tx.clear("cycle-" + card)
     tx.event(
@@ -923,17 +955,7 @@ def discuss(tx, row, *, feedback=None, reason=""):
 def _return_to_plan_step(tx, row, snap, target, reason):
     """Keep the original positions when reconsideration bypasses advance()."""
     enter(tx, row, {**snap, "state": target}, reason=reason)
-    tx.event(
-        "plan.reconsider",
-        row["project"],
-        card=row["id"],
-        reason=reason,
-        generation=row["generation"],
-        pipeline=snap["active"],
-        step=snap["state"],
-        destination=snap["active"],
-        state=target,
-    )
+    record_move(tx, row, snap, "plan.reconsider", reason=reason)
 
 
 def wait_again(tx, row, reason):
@@ -1079,8 +1101,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         if "name" in data and data["name"] != row["name"]:
             fields["name"] = card_names.allocate(tx.conn, cfg, data["name"], current=card)
         change(tx, row, title=title, priority=priority, links=refs, **fields)
-        if "pipeline" in fields and row["phase"] == "approval" and not row["snapshot"]:
-            ask_approval(tx, row)
+        if "selection" in fields and not row["snapshot"] and row["phase"] != "closed":
+            record_move(tx, row, selected, "pipeline.reselected")
+            if row["phase"] == "approval":
+                ask_approval(tx, row)
         if DEPENDENCY_FIELDS.intersection(data):
             targets = data.get("dependencies")
             if "dependencies" not in data:

@@ -461,8 +461,10 @@ def _retry(tx, row, run, reason):
 
 def _restore_review(tx, row, review):
     cfg = review["config"]
-    snap = {**row["snapshot"], "active": cfg["pipeline"], "state": cfg["step"]}
+    previous = row["snapshot"]
+    snap = {**previous, "active": cfg["pipeline"], "state": cfg["step"]}
     cards.enter(tx, row, snap)
+    cards.record_move(tx, row, previous, "pipeline.review_restored")
     # Intervening steps reset failures. Keep the original review's correction budget.
     cards.change(tx, row, failures=cfg.get("attempt", 1) - 1)
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])

@@ -408,19 +408,41 @@ def test_technician_repair_before_admission_keeps_a_card_on_the_live_queue(tmp_p
     assert "Check the latest revision." in lab.trace[-1]["prompt"]
 
 
-def test_waiting_card_readdresses_a_first_operator_gate(tmp_path):
+@pytest.mark.parametrize("selection", ["workflow", "edit"])
+def test_waiting_card_readdresses_a_first_operator_gate(tmp_path, selection):
     lab = Lab(tmp_path)
+    lab.t = 1000
     card = lab.create()
+    destination = "develop" if selection == "workflow" else "second"
 
     def reverse(cfg):
-        cfg["pipelines"]["develop"]["entry"] = "decision"
+        pipelines = cfg["pipelines"]
+        pipelines["second"] = deepcopy(pipelines["develop"])
+        pipelines[destination]["entry"] = "decision"
 
+    lab.t = 1010
     change(lab, reverse)
+    if selection == "edit":
+        lab.operator("card.edit", card=card, pipeline=destination)
     assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["snapshot"]
+    lab.t = 1020
+    lab.operator("card.edit", card=card, title="Rename only")
     lab.operator("card.accept", card=card)
     assert lab.board()[card]["snapshot"] and lab.board()[card]["acceptance"]
+    # A captured workflow keeps its position when the next restart changes.
+    lab.operator("card.edit", card=card, pipeline="second" if destination == "develop" else "develop")
     lab.operator("card.close", card=card)
     assert lab.board()[card]["closed"]
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        move, approval, closure = stats["timeline"]
+        assert move["kind"] == "status" and move["card"] == card
+        assert move["at"] == lab.epoch + 1010 and move["initiator"] == "operator"
+        assert move["details"] == dict(
+            pipeline="develop", step="develop", destination=destination, state="decision", generation=1
+        )
+        assert approval["details"]["result"] == "approve_local"
+        assert closure["details"]["target"] == "Complete"
 
 
 def test_explicit_choice_of_current_pipeline_and_return_to_default(tmp_path):

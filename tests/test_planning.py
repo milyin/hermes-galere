@@ -125,6 +125,36 @@ def test_timeline_records_one_move_when_reconsidering_an_umbrella(tmp_path, chan
         assert details["step"] == "decision" and details["state"] == target
 
 
+def test_timeline_marks_a_circular_plan_only_when_it_blocks_the_card(tmp_path):
+    lab = Lab(tmp_path, schedules=PLAN_JOB)
+    lab.t = 1000
+    objective(lab)
+    card = objective(lab, CHILD)
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assessment(lab, run, ISSUE, children=[CHILD])
+    assessment(lab, run, CHILD, children=[ISSUE])
+    lab.reply(run["request"], reason="Plan updated")
+    lab.engine.reconcile()
+    for at in (1020, 1030):
+        lab.t = at
+        lab.reconcile_sources()
+        assert lab.board()[card]["phase"] == "blocked"
+    lab.t = 1040
+    lab.operator("card.retry", card=card)
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        block, retry = [e for e in stats["timeline"] if e["kind"] == "status"]
+        assert block["card"] == card and block["at"] == lab.epoch + 1020
+        assert block["initiator"] == "GitHubManager" and block["event"] == "plan.cycle"
+        assert block["details"] == dict(pipeline="umbrella", step="tasks", target="Blocked", generation=1)
+        assert retry["event"] == "card.retry"
+        repeated = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1029, end=lab.epoch + 1031)
+        )
+        assert not repeated["timeline"]
+
+
 def test_new_project_daily_plan_and_reserving_separate_label():
     config = project()
     del config["schedules"]

@@ -225,6 +225,10 @@ def test_unverified_completion_cannot_advance(tmp_path):
     lab.engine.collect(run["request"])
     assert "Missing the publication receipt" in lab.board()[card]["reason"]
     assert lab.board()[card]["purpose"] == "resend"
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        (move,) = [e for e in stats["timeline"] if e["kind"] == "status"]
+        assert move["details"]["result"] == "ready"
 
 
 @pytest.mark.parametrize("automatic", [False, True])
@@ -260,6 +264,7 @@ def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, auto
         lab.engine.reconcile()
         assert lab.board()[card]["node"] == "check"
         lab.boot()
+    lab.t = 1040
     artifact.write_text("keep")
     if automatic:
         lab.engine.tick()
@@ -271,10 +276,26 @@ def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, auto
     assert retry["purpose"] == "resend" and retry["session"] == reviewer["session"]
     assert "outside the card checkouts" in retry["context"]["previous_error"]
     assert artifact.read_text() == "keep"
+    lab.t = 1050
     artifact.unlink()
     lab.act("Reviewer", "accept")
     lab.act("Tester")
     assert lab.board()[card]["phase"] == "approval"
+    for project_id in ("", lab.project):
+        stats = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1039, end=lab.epoch + 1041)
+        )
+        assert stats["lanes"][0]["node"] == "decision"
+        (move,) = [e for e in stats["timeline"] if e["kind"] == "status"]
+        assert move["card"] == card and move["at"] == lab.epoch + 1040
+        assert move["initiator"] == "scheduler"
+        assert move["details"] == dict(
+            pipeline="develop",
+            step="check" if automatic else "test",
+            destination="develop",
+            state="review",
+            generation=1,
+        )
 
 
 def test_saved_clean_receipt_does_not_survive_new_files(tmp_path):
