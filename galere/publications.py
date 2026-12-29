@@ -15,6 +15,8 @@ UPDATE = "## Prerequisites update"
 EDGE = re.compile(r"- Blocked by (\S+) — (After review|Wait for merge) — (\S.*)")
 MARKER = re.compile(r"\b(?:Blocked by|Wait for merge)\b", re.I)
 HTML = re.compile(r"<!--|<(?:pre|code|blockquote|script|style|textarea)\b", re.I)
+INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
+QUOTE = re.compile(r"[ \t]*(?:(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*>")
 SHA = re.compile("[0-9a-f]{40}")
 
 
@@ -23,9 +25,11 @@ def _lines(item):
 
     Keep a barrier at examples so removing them cannot join two fragments.
     An unclosed fence hides the rest of the publication, including its signature.
+    Return None if raw HTML makes the scope of a declaration uncertain.
     """
     lines = []
     fence = ""
+    quoted = False
     for line in (item.get("body") or "").split("\n"):
         line = line.rstrip()
         if fence:
@@ -35,12 +39,21 @@ def _lines(item):
             continue
         if match := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
             fence = match[1]
+            quoted = False
             lines.append("#")
-        elif HTML.search(line):
-            # Leave raw HTML examples and hidden content for manual interpretation.
-            return []
-        elif line:
-            lines.append("#" if line.startswith((" ", "\t", ">")) else line)
+        elif HTML.search(INLINE_CODE.sub("", line)):
+            # An opaque publication may still supersede earlier prerequisites.
+            return None
+        elif not line:
+            quoted = False
+        else:
+            # Markdown allows lazy paragraph continuations without another >.
+            # A top-level heading starts a new block even without a blank line.
+            if QUOTE.match(line):
+                quoted = True
+            elif re.match(r"^#{1,6}(?:[ \t]|$)", line):
+                quoted = False
+            lines.append("#" if quoted or line.startswith((" ", "\t")) else line)
     return lines
 
 
@@ -102,8 +115,13 @@ def prerequisites(cfg, issue, authors):
     for number in sorted(notes, reverse=True):
         item = notes[number]
         lines = _lines(item)
-        headings = [i for i, line in enumerate(lines) if line.startswith(INITIAL)]
         url = item["html_url"]
+        if lines is None:
+            body = item.get("body") or ""
+            if item is not issue and (INITIAL in body or MARKER.search(body)):
+                return dict(status="conflict", source=url)
+            continue
+        headings = [i for i, line in enumerate(lines) if line.startswith(INITIAL)]
         if not headings:
             if any(MARKER.search(line) for line in lines):
                 ambiguous = ambiguous or url
@@ -135,7 +153,7 @@ def delivery_references(cfg, source, links, pulls, developer, heads, *, stack_ba
     source = _url(cfg, source, "issues")
     if not steps.has(developer, "delivery"):
         raise Error("Expected a delivery run")
-    names = {name for name in links if name == "delivery" or name.startswith("delivery-")}
+    names = {name for name in links if re.fullmatch(r"delivery(?:-\d+)?", name)}
     expected = {"delivery", *(f"delivery-{i}" for i in range(2, len(names) + 1))}
     if _url(cfg, links.get("task"), "issues") != source or names != expected:
         raise Error("Inconsistent task or delivery names")
@@ -160,7 +178,7 @@ def delivery_references(cfg, source, links, pulls, developer, heads, *, stack_ba
             raise Error("The published head changed")
         if not repo.get("branch") or not base or base not in (repo["branch"], (stack_bases or {}).get(url)):
             raise Error("Unknown delivery base")
-        lines = _lines(pull)
+        lines = _lines(pull) or []
         refs = [line for line in lines if line.startswith("Refs ")]
         if (
             len(refs) != 1

@@ -379,7 +379,7 @@ base_prompts:
     - Blocked by https://github.com/acme/build/issues/37 — Wait for merge — Only the target build signs packages.
     ```
 
-    Publish these sections without quotes or code fences. Include the full original issue URL in each PR body as an ordinary reference on its own line just before attribution, for example
+    Publish these sections without quotes or code fences. Leave a blank line after quoted text before a section, PR reference or review. Include the full original issue URL in each PR body as an ordinary reference on its own line just before attribution, for example
 
     Refs https://github.com/acme/client/issues/42
 

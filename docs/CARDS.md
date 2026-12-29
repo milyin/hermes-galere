@@ -140,7 +140,7 @@ A Developer who discovers a prerequisite includes its URL and any merge requirem
 
 Operators can keep writing ordinary issues and comments like the examples above. The default Worker instructions in **Workflow** give agents a consistent way to distinguish a parent objective from a real dependency. For example, a client can use a reviewed API branch, but its package test needs a signed build from the target branch. Both repositories use issue number 37. Existing projects can [merge the workflow update](CONFIGURATION.md#merge-a-template-update) after reviewing any local edits. Active cards retain their captured wording.
 
-End a new agent issue with one section like this, followed by the supplied attribution on its own line. Keep the parent link in the introduction. Copy the text without the code fences.
+End a new agent issue with one section like this, followed by the supplied attribution on its own line. Keep the parent link in the introduction. Copy the text without the code fences. Leave a blank line after any quotation so Markdown keeps the section, PR reference or review outside the quote.
 
 ```markdown
 ## Prerequisites

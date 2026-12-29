@@ -139,6 +139,28 @@ def test_no_partial_facts_from_ambiguous_sections(body):
     assert result["status"] == "conflict" and "requirements" not in result
 
 
+def test_inline_html_before_update_does_not_restore_an_older_empty_list():
+    issue = signed_issue(NONE)
+    note = item(
+        BOT,
+        ISSUE + "#issuecomment-2",
+        f"The package needs <code>sign</code>.\n\n## Prerequisites update\n{EDGE}\n\n{AUTHOR['signature']}",
+    )
+    issue["comments_log"] = [note]
+    result = publications.prerequisites(project(), issue, [AUTHOR])
+    assert result["source"] == note["html_url"]
+    assert result["status"] == "explicit" and result["requirements"][ISSUE + "0"]["merge"]
+
+
+@pytest.mark.parametrize("body", [f"<pre>\n## Prerequisites update\n{EDGE}", "<!--\n" + EDGE])
+def test_uncertain_html_scope_cannot_reinstate_an_earlier_declaration(body):
+    issue = signed_issue(NONE)
+    note = item(BOT, ISSUE + "#issuecomment-3", body + "\n" + AUTHOR["signature"])
+    issue["comments_log"] = [note]
+    result = publications.prerequisites(project(), issue, [AUTHOR])
+    assert result == dict(status="conflict", source=note["html_url"])
+
+
 def test_forgery_conflicting_comment_and_unrelated_update():
     issue = signed_issue(MIXED, "stranger")
     assert publications.prerequisites(project(), issue, [AUTHOR])["status"] == "conflict"
@@ -169,6 +191,56 @@ def test_existing_plan_order_is_separate_from_dependencies():
     issue["comments_log"].append(note)
     assert roadmap.parse(cfg, ISSUE, issue, note)["remaining"] == [ISSUE + "2"]
     assert publications.prerequisites(cfg, issue, [AUTHOR])["requirements"] == {}
+
+
+def test_delivery_notes_are_context_in_the_worker_result_and_the_reader(tmp_path):
+    lab = Lab(tmp_path)
+    intake(lab)
+    developer = lab.active("Developer")
+    lab.forge.publish(developer)
+    links = {"task": ISSUE, "delivery": PR, "delivery-notes": ISSUE + "#issuecomment-7"}
+    lab.act("Developer", links=links)
+    reviewer = lab.active("Reviewer")
+    with lab.store.transaction(read=True) as tx:
+        heads = tx.run(developer["id"])["metrics"]["delivery_heads"]
+    assert heads == {PR: HEAD}
+    assert reviewer["context"]["links"] == links
+
+    def read(refs):
+        return publications.delivery_references(
+            reviewer["context"]["project"], ISSUE, refs, lab.forge.pulls, developer["config"], heads
+        )
+
+    assert read(links) == {PR: dict(head=HEAD, base="main", target="main")}
+    with pytest.raises(Error, match="delivery names"):
+        read({**links, "delivery-3": PR + "0"})
+    with pytest.raises(Error, match="delivery set"):
+        read({**links, "delivery-2": PR + "0"})
+
+
+@pytest.mark.parametrize("kind", ["task", "review"])
+@pytest.mark.parametrize(
+    "quote", ["> Example from another discussion", "  > A quote\ncontinued", "- > Example", "1. > Example"]
+)
+def test_blockquote_continuations_are_not_publications(kind, quote):
+    developer = dict(AUTHOR, signature="Developer signature", publications={"ready": "delivery"})
+    reviewer = dict(AUTHOR, signature="Reviewer signature", publications={"accept": "review"})
+    pull = item(BOT, PR, head=dict(sha=HEAD), base=dict(ref="main"), reviews=[])
+
+    def read(separator):
+        lead = quote + separator
+        if kind == "task":
+            pull["body"] = lead + f"Refs {ISSUE}\n\n{developer['signature']}"
+            return publications.delivery_references(
+                project(), ISSUE, dict(task=ISSUE, delivery=PR), {PR: pull}, developer, {PR: HEAD}
+            )[PR]
+        note = item(BOT, PR + "#issuecomment-1", lead + HEAD + "\n" + reviewer["signature"])
+        pull["comments_log"] = [note]
+        return publications.review_reference(project(), pull, note, reviewer)
+
+    assert read("\n\n")["head"] == HEAD
+    with pytest.raises(Error):
+        read("\n")
 
 
 def test_current_delivery_set_and_independent_review_with_shared_app(tmp_path):
