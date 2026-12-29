@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import cards, conflicts, issue_dependencies, reports, roadmap, scheduler, steps
+from . import cards, conflicts, issue_dependencies, mergeability, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -123,7 +123,7 @@ class Manager:
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
-    def reconcile(self):
+    def reconcile(self, check=lambda: None):
         """Refresh tracked evidence before the scheduled Manager turn."""
         with self.store.transaction(read=True) as tx:
             if tx.project(self.project)["paused"]:
@@ -134,6 +134,8 @@ class Manager:
         conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
+        if self.cfg.get("mergeability_analysis"):
+            mergeability.reconcile(self, check)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:

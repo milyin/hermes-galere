@@ -21,7 +21,7 @@ def _inspect(manager, repo, base, head):
         with tempfile.TemporaryDirectory(prefix="galere-merge-") as root:
             env = workspace.git_environment(manager.store, Path(root))
             env.update(GIT_COMMITTER_NAME=actor, GIT_COMMITTER_EMAIL=actor + "@users.noreply.github.com")
-            git = Candidate(root, env)
+            git = Candidate(root, env, analyze=manager.cfg.get("mergeability_analysis"))
             git.git("init", "--quiet")
             with git_auth(manager.gh.grants.get(name), actor) as auth:
                 git.git("fetch", "--no-tags", workspace.repository(name), base, head, extra=auth)

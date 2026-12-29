@@ -703,10 +703,14 @@ def gallery(w, folder):
     capture("running-cards", 560, width=1000)
     w.nav("Project")
     capture("project-navigation", 388, width=668)
+    analysis = w.field("Analyze recurring merge conflicts")
+    expect(analysis).not_to_be_checked()
+    analysis.check()
     w.field("Project priority").fill("9")
     w.click("Save changes")
     w.has("Saved to project Git")
     assert w.home.overview()["project"]["config"]["priority"] == 9
+    assert w.home.overview()["project"]["config"]["mergeability_analysis"] is True
     capture("project-priority")
     w.click("Add GitHub repository")
     w.field("GitHub repository 2").fill("portside/docs")
