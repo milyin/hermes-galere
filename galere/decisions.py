@@ -110,8 +110,10 @@ def _pull(url, pull, receipt, operator):
     review = next((n for n in notes if n["html_url"] == receipt["review"]), None)
     if (
         not receipt["published"]
+        or "prior_decisions" not in receipt
         or not review
-        or receipt["description"] != digest(pull)
+        or not pull.get("title")
+        or receipt["description"] != roadmap.scope_revision(pull)
         or actor(review) == operator
         or digest(review) != receipt["review_digest"]
         or review.get("state") in {"DISMISSED", "PENDING", "CHANGES_REQUESTED"}
@@ -132,7 +134,11 @@ def _pull(url, pull, receipt, operator):
     ):
         return "judgment", None
     if actor(pull) == operator and comments and not reviews:
-        if len(comments) != 1 or "pull_request_review_id" in comments[0]:
+        if (
+            len(comments) != 1
+            or "pull_request_review_id" in comments[0]
+            or comments[0]["html_url"] in receipt["prior_decisions"]
+        ):
             return "judgment", None
         return _reply(comments[0], url, _pr(url, head), pull["pushed_at"])
     if comments or any(r["state"] not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"} for r in reviews):
@@ -142,6 +148,7 @@ def _pull(url, pull, receipt, operator):
     last = reviews[-1]
     if (
         actor(pull) == operator
+        or last["html_url"] in receipt["prior_decisions"]
         or not re.fullmatch(re.escape(url) + r"#pullrequestreview-[1-9][0-9]*", last["html_url"], re.I)
         or last.get("commit_id") != head
         or (last.get("updated_at") and last["updated_at"] != last.get("submitted_at"))
@@ -167,7 +174,7 @@ def _deliveries(case, operator):
         or case["review"].keys() != pulls.keys()
         or case["issue"]["state"] != "open"
         or any(
-            proof["task_revision"] != roadmap.fingerprint(case["issue"]["title"], case["issue"]["body"])
+            proof["task_revision"] != roadmap.scope_revision(case["issue"])
             for proof in case["review"].values()
         )
         or any(actor(n) == operator for n in case["issue"]["comments_log"])

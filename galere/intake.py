@@ -171,6 +171,7 @@ def _delivery(manager, row, url, heads, *, inspect=True):
         raise Unavailable("Missing review state or approved revision.")
     result = dict(
         **_discussion(manager, url, pull),
+        title=pull.get("title"),
         head=dict(sha=head["sha"], ref=head.get("ref"), repository=(head.get("repo") or {}).get("full_name")),
         base=dict(ref=base["ref"], sha=base.get("sha")),
         pushed_at=manager.gh.head_pushed_at(pull),

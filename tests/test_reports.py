@@ -226,13 +226,15 @@ def test_recover_a_newly_published_proposal_after_a_lost_reply_and_reboot(tmp_pa
     assert len(lab.forge.issues[ISSUE]["comments_log"]) == 3
 
 
-def test_edited_report_during_review_requires_a_new_proposal(tmp_path):
+@pytest.mark.parametrize("source", ["report", "task"])
+def test_edit_during_review_requires_a_new_proposal(tmp_path, source):
     from .test_cards import change
 
     lab = Lab(tmp_path)
     change(lab, lambda c: c["prompt_templates"].update(approval_changed="Revisit consent"))
     key = start(lab)
-    note = lab.forge.issues[ISSUE]["comments_log"][0]
+    issue = lab.forge.issues[ISSUE]
+    note = issue["comments_log"][0] if source == "report" else issue
     note["body"] = "New evidence\n" + note["body"]
     propose(lab)
     assert lab.board()[key]["phase"] == "report_review"

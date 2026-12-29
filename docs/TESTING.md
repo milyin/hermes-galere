@@ -92,6 +92,10 @@ Only pending decisions appear in the preview. Apply one source at a time. The ha
 
 In the withdrawal replay, an operator adds an inline hold after the initial scan and the card stays at the decision. Repeat the hold after confirmation and the queue supervisor stops before checkout. Edit the task between the signed review and collection, omit the branch or review time, or include “Hold until tomorrow” in a change request. Each case must return `judgment`. After a reviewed conflict correction, edit the PR description or push the same head again. Both changes must stop queue preflight.
 
+An early approval after the Developer’s publication can pass if the task stays unchanged. Edit the task before Reviewer dispatch or put a hold in the operator’s PR title and the card must stay out of the queue. Try that title change again after confirmation and check that checkout never starts. In a two-repository conflict, push the unaffected head again before or after review collection. Both automatic and Manager-confirmed approvals must stop. The control changes only the conflicted branch.
+
+Edit a report issue’s title or body before scanning, after confirmation or during application. The original issue must stay open in each case.
+
 On a reviewed goal, close as **not planned** before scanning or between confirmation and card closure. A copied approval from before the closure must fail in both cases. A new reply after closure can succeed. An interrupted close by the App must recover without a second write. Repeat the contrary closure on a report before dispatch and check that the Architect does not start.
 
 The conflict replay advances the real target while keeping the PR’s old base SHA. A generated conflict reaches the queue and a source conflict returns to development with the filename.

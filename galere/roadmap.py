@@ -38,6 +38,11 @@ def fingerprint(*items):
     return hashlib.sha256(encode(items).encode()).hexdigest()
 
 
+def scope_revision(record):
+    """Issue and PR titles can carry instructions just like their descriptions."""
+    return fingerprint(record.get("title"), record["body"])
+
+
 def marker(label):
     return "Galère plan / " + label
 

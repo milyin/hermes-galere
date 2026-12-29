@@ -180,12 +180,14 @@ def test_other_deliveries_must_be_unchanged_and_freshly_reviewed(tmp_path, chang
     lab = Lab(tmp_path)
     other = PR + "1"
     card = deliver(lab, (PR, other))
+    for url in (PR, other):
+        lab.forge.pulls[url]["head"]["pushed_at"] = "2026-03-01T09:00:00Z"
     lab.forge.approve()
     lab.forge.approve(url=other)
     lab.tool("confirm", card=card)
     lab.engine.tick()
     return_conflict(lab)
-    lab.forge.pulls[PR]["head"]["sha"] = FIX
+    lab.forge.pulls[PR]["head"].update(sha=FIX, pushed_at="2026-03-01T11:00:00Z")
     links = dict(task=ISSUE, delivery=PR)
     if change != "omitted":
         links["delivery-2"] = other

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from galere import loops, prompts, protocol, runtime, steps, workspace
+from galere import loops, prompts, protocol, roadmap, runtime, steps, workspace
 from galere import pipelines as flow
 from galere.config import InvalidFields, Project
 from galere.github import GitHubResponseError
@@ -827,7 +827,13 @@ def test_pending_mergeability_does_not_block_independent_review(tmp_path, monkey
     result = runtime.verify_available(
         lambda: runtime.verify_worker(manager, dev, raw), lambda: None, runtime.logs.Log(lab.store, dev)
     )
-    assert delays == [] and result == {"published": "delivery", "delivery_heads": {PR: pull["head"]["sha"]}}
+    assert delays == []
+    assert result == dict(
+        published="delivery",
+        delivery_heads={PR: pull["head"]["sha"]},
+        delivery_scopes={PR: dict(description=roadmap.scope_revision(pull), prior_decisions=[])},
+        task_revision=roadmap.scope_revision(lab.forge.issues[ISSUE]),
+    )
 
 
 def test_quiet_host_is_explicit_bounded_and_only_for_resolution_waits():

@@ -320,12 +320,20 @@ class Manager:
 
     def check_delivery(self, run, links):
         """Record the signed heads and any consent that predates an unreviewed correction."""
+        task_revision = self._task_revision(run)
         heads = {}
+        scopes = {}
         notes = []
         for url in deliveries(self.cfg, links):
             pull = self.gh.pull(url)
             heads[url] = pull["head"]["sha"]
-            notes.extend(pull["comments_log"] + pull["reviews"])
+            discussion = pull["comments_log"] + pull["reviews"]
+            notes.extend(discussion)
+            # A decision already visible here may predate the first verified scope.
+            scopes[url] = dict(
+                description=roadmap.scope_revision(pull),
+                prior_decisions=[n["html_url"] for n in discussion if actor(n) == self.operator],
+            )
             repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
@@ -336,7 +344,7 @@ class Manager:
 
         # A delivery without a review step has no before_review hook. Pin
         # the republished set and exclude consent already present at publication.
-        receipt = {"delivery_heads": heads}
+        receipt = dict(delivery_heads=heads, delivery_scopes=scopes, task_revision=task_revision)
         card = run["card"]
         if self._excluded_publications(card, run["generation"]) is not None and not self._assigned(
             self.card(card), "review"
@@ -349,7 +357,7 @@ class Manager:
 
     def _task_revision(self, run):
         issue = self.gh.issue_record(run["context"]["source"])
-        return roadmap.fingerprint(issue["title"], issue["body"])
+        return roadmap.scope_revision(issue)
 
     def before_review(self, run):
         """Keep the original scope even if checking the reply has to be retried."""
@@ -499,7 +507,9 @@ class Manager:
             delivery = cards.latest_publication(tx, run["card"], run["generation"])
         published = delivery.get("delivery_heads", {})
         task_revision = (original or {}).get("task_revision")
-        if task_revision != self._task_revision(run):
+        if task_revision != self._task_revision(run) or (
+            not restarted and task_revision != delivery.get("task_revision")
+        ):
             task_revision = None
         reviews = {}
         for url in urls:
@@ -520,6 +530,8 @@ class Manager:
                 )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
+            scope = delivery.get("delivery_scopes", {}).get(url, {})
+            description = roadmap.scope_revision(pull)
             reviews[url] = dict(
                 head=pull["head"]["sha"],
                 review=note["html_url"],
@@ -528,8 +540,13 @@ class Manager:
                 pushed_at=self.gh.head_pushed_at(pull) if run["context"].get("conflict") else None,
                 task_revision=task_revision,
                 published=bool(restarted)
-                or (published.keys() == set(urls) and published[url] == pull["head"]["sha"]),
-                description=digest(pull),
+                or (
+                    published.keys() == set(urls)
+                    and published[url] == pull["head"]["sha"]
+                    and description == scope.get("description")
+                ),
+                prior_decisions=scope.get("prior_decisions", []),
+                description=description,
                 base=pull["base"]["ref"],
                 target=repo["branch"],
             )
@@ -754,7 +771,7 @@ class Manager:
                 raise Error("A report needs the operator's agreement on the issue")
             accepted["report"] = self._report(row, issue, decision, automatic=bool(automatic))
         if automatic and urls:
-            accepted["task_revision"] = roadmap.fingerprint(issue["title"], issue["body"])
+            accepted["task_revision"] = roadmap.scope_revision(issue)
         if urls or (automatic and cards.tracking(row)):
             accepted["operator_activity"] = self._operator_activity(issue)
         for url in urls:
@@ -768,6 +785,7 @@ class Manager:
                 if (
                     receipt["task_revision"] != accepted["task_revision"]
                     or receipt["head"] != pull["head"]["sha"]
+                    or receipt["description"] != roadmap.scope_revision(pull)
                     or receipt["base"] != pull["base"]["ref"]
                     or automatic.case["pulls"][url]["operator_activity"] != self._operator_activity(pull)
                 ):
@@ -779,6 +797,9 @@ class Manager:
                     description=receipt["description"],
                     pushed_at=automatic.case["pulls"][url]["pushed_at"],
                 )
+            elif len(urls) > 1:
+                # A later conflict may excuse a new push on just one of these PRs.
+                proof.update(description=roadmap.scope_revision(pull), pushed_at=self.gh.head_pushed_at(pull))
             if conflict := conflicts.check(self, row["id"], url, pull):
                 if automatic:
                     automatic.recheck(self, row)
@@ -829,9 +850,7 @@ class Manager:
         proof = row["acceptance"]
         if proof.get("operator") != self.operator:
             raise InvalidAgreement("The configured operator has changed")
-        if "task_revision" in proof and proof["task_revision"] != roadmap.fingerprint(
-            issue["title"], issue["body"]
-        ):
+        if "task_revision" in proof and proof["task_revision"] != roadmap.scope_revision(issue):
             raise InvalidAgreement("The approved task changed.")
         if ("operator_activity" in proof or "conflict_review" in proof) and proof.get(
             "operator_activity"
@@ -849,8 +868,8 @@ class Manager:
             raise InvalidAgreement("Operator input changed after the original approval.")
         if "author" not in record:
             return
-        if digest(pull) != record["description"]:
-            raise InvalidAgreement("The reviewed PR description changed.")
+        if roadmap.scope_revision(pull) != record["description"]:
+            raise InvalidAgreement("The reviewed PR title or description changed.")
         if actor(pull) != record["author"] or (
             not pull["merged"]
             and (not record.get("pushed_at") or self.gh.head_pushed_at(pull) != record["pushed_at"])

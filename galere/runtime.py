@@ -381,9 +381,22 @@ def _review_receipt(run, result, reviews):
             not fresh["published"] or fresh["task_revision"] != previous["task_revision"]
         ):
             return receipt
-        if "author" in old or "comment_digest" in old:
+        if "author" in old and fresh["author"] != old["author"]:
+            return receipt
+        if url != conflict["url"]:
+            # An unaffected branch must still match its original approval, even
+            # when another push left its SHA unchanged. Keep that evidence intact.
+            if (
+                not old.get("pushed_at")
+                or old["pushed_at"] != fresh["pushed_at"]
+                or old.get("description") != fresh["description"]
+                or old["head"] != fresh["head"]
+            ):
+                return receipt
+            resolution["author"] = fresh["author"]
+        elif "pushed_at" in old or "comment_digest" in old:
             # Keep consent tied to the original push. Bind queue checks to the correction.
-            if not fresh["pushed_at"] or fresh["author"] != old.get("author", previous["operator"]):
+            if not fresh["pushed_at"]:
                 return receipt
             if (
                 "comment_digest" in old

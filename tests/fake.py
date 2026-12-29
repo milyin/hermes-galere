@@ -164,6 +164,7 @@ class Forge:
             url,
             "Refs " + issue + "\n" + prompts.signature(run),
             state="open",
+            title="Example delivery",
             merged=False,
             mergeable=True,
             head=dict(sha=head),
