@@ -464,3 +464,32 @@ def test_pause_then_resume_invalidates_only_the_interrupted_scan(tmp_path):
     interrupted = replay.scan()
     assert interrupted["status"] == "stale" and not interrupted["cases"]
     assert intake.preview(replay.scan()) == {ISSUE: "intake"}
+
+
+@pytest.mark.parametrize("advance", [False, True])
+def test_conflict_scan_with_lagging_pr_base(tmp_path, monkeypatch, advance):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    pull = lab.forge.pulls[PR]
+    pull.update(mergeable=False, base=dict(ref="main", sha="a" * 40))
+    replay = Replay(lab)
+    live = replay.routes["demo/project/branches/main"]["commit"]
+    live["sha"] = "b" * 40
+
+    def inspect(manager, repo, base, head):
+        assert base == live["sha"] and head == HEAD
+        # The PR snapshot catches up in both cases. Only a branch move invalidates the trial.
+        pull["base"]["sha"] = base
+        if advance:
+            live["sha"] = "c" * 40
+        return MergeConflict("source conflict")
+
+    monkeypatch.setattr(conflicts, "_inspect", inspect)
+    scan = replay.scan()
+    assert replay.reads["demo/project/pulls/2", 1] == replay.reads["demo/project/branches/main", 1] == 2
+    if advance:
+        assert scan["status"] == "partial" and intake.preview(scan) == {ISSUE: "retry"}
+    else:
+        assert intake.preview(scan) == {ISSUE: "conflict"}
+        assert scan["cases"][ISSUE]["pulls"][PR]["conflict"]["rework"]["base"] == live["sha"]
+    assert lab.board()[card]["phase"] == "approval"
