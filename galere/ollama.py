@@ -63,6 +63,28 @@ def _call(args, data, check, timeout):
         raise Error("Could not start the Ollama client. Check curl and the local installation.") from None
 
 
+def _response(body):
+    if len(body) > MAX_BODY:
+        return None
+    try:
+        result = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    return result if isinstance(result, dict) else None
+
+
+def _chat_usage(response):
+    return usage.report(input=response.get("prompt_eval_count"), output=response.get("eval_count"))
+
+
+class _ChatError(Error):
+    """Carry only validated counters alongside the safe diagnostic."""
+
+    def __init__(self, message, response):
+        super().__init__(message)
+        self.report = _chat_usage(response)
+
+
 def _request(store, check, timeout, *, backend="http", payload=None, endpoint="/api/tags"):
     """Use only the native loopback API. No redirects, proxies, pulls or cloud authentication."""
     if payload is not None:
@@ -92,20 +114,23 @@ def _request(store, check, timeout, *, backend="http", payload=None, endpoint="/
     code, body, status = _call(args, data, check, timeout)
     if backend == "http" and code == 7 and payload is None:
         raise ConnectionRefusedError
+    # A transport failure can leave a truncated body, even if it looks like JSON.
+    result = None if code else _response(body)
     if code or (backend == "http" and status != b"200"):
         # Never echo an error body. It may contain part of the prompt.
         if status == b"404":
-            raise Error("Local model unavailable. Check ollama list and update Ollama for :local support.")
-        if status == b"400" or (backend == "cpu" and code == 5):
-            raise Error("Ollama rejected the request. Check the model capabilities and shorten the prompt.")
-        raise Error("Local Ollama request failed. Check the service, model and available memory.")
-    try:
-        result = json.loads(body)
-        if not isinstance(result, dict) or result.get("error") or len(body) > MAX_BODY:
-            raise ValueError
+            message = "Local model unavailable. Check ollama list and update Ollama for :local support."
+        elif status == b"400" or (backend == "cpu" and code == 5):
+            message = "Ollama rejected the request. Check the model capabilities and shorten the prompt."
+        else:
+            message = "Local Ollama request failed. Check the service, model and available memory."
+    elif result is None or result.get("error"):
+        message = "Invalid response from local Ollama."
+    else:
         return result
-    except (ValueError, RecursionError):
-        raise Error("Invalid response from local Ollama.") from None
+    if payload is not None and result is not None:
+        raise _ChatError(message, result)
+    raise Error(message)
 
 
 def service_version(store):
@@ -399,11 +424,13 @@ def _execute(store, run, workspace, log, check, timeout, metrics, on_abort):
             payload["options"]["num_ctx"] = 8192
         try:
             response = _request(store, check, deadline - time.monotonic(), backend=backend, payload=payload)
+        except _ChatError as exc:
+            usage.merge(metrics, exc.report)
+            raise
         except (Error, KeyboardInterrupt):
             usage.merge(metrics, usage.report())
             raise
-        observed = usage.report(input=response.get("prompt_eval_count"), output=response.get("eval_count"))
-        usage.merge(metrics, observed)
+        usage.merge(metrics, _chat_usage(response))
         message = response.get("message")
         if (
             response.get("done") is not True

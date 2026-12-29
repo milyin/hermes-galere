@@ -1336,25 +1336,39 @@ def test_real_ollama(guarded_store):
     assert result["metrics"]["tokens"] > 0
 
 
-def run_project_tool(tmp_path, monkeypatch, plan):
+def script_chat(monkeypatch, reply):
+    """Script the transport so discovery, parsing and error handling still run."""
+    rounds = []
+
+    def call(args, data, check, timeout):
+        check()
+        if not data:
+            tags = dict(installed(TAG), prompt_eval_count=100, eval_count=200)
+            return 0, json.dumps(tags).encode(), b"200"
+        payload = json.loads(data)
+        rounds.append(payload)
+        status, response = reply(payload)
+        return 0, json.dumps(response).encode(), status
+
+    monkeypatch.setattr(ollama, "_call", call)
+    return rounds
+
+
+def run_project_tool(tmp_path, monkeypatch, plan, *, follow_up=None):
     workers = Project.parse(project())["workers"]
     workers["Librarian"] = dict(role="Custom", harness="ollama", model=TAG, ollama_shell=True)
     job = dict(agent="Librarian", cron="0 9 * * *", enabled=False, prompt="Read the checklist.")
     lab = Lab(tmp_path / "store", workers=workers, schedules=dict(audit=job))
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
     (tmp_path / "checklist").write_text("Q57 complete\n")
-    rounds = []
 
-    def request(store, check, timeout, *, backend="http", payload=None):
-        if payload is None:
-            return installed(TAG)
-        rounds.append(json.loads(json.dumps(payload)))
+    def reply(payload):
         if len(rounds) == 1:
             assert "oneOf" in payload["format"] and "tools" not in payload
             final = payload["format"]["oneOf"][1]
             req = final["properties"]["request"]["enum"][0]
             text = plan(req)
-            return dict(
+            return b"200", dict(
                 model=TAG,
                 message={"role": "assistant", "content": text},
                 done=True,
@@ -1364,7 +1378,7 @@ def run_project_tool(tmp_path, monkeypatch, plan):
         assert "tools" not in payload and "oneOf" not in payload["format"]
         assert payload["messages"][-2]["role"] == "tool"
         assert "Q57 complete" in payload["messages"][-2]["content"]
-        return respond(payload, reason="Q57 complete")
+        return follow_up or (b"200", respond(payload, reason="Q57 complete"))
 
     def start(run):
         runtime.supervise(
@@ -1374,26 +1388,67 @@ def run_project_tool(tmp_path, monkeypatch, plan):
             prepare=lambda *_: (tmp_path, dict(PATH=os.defpath), []),
         )
 
-    monkeypatch.setattr(ollama, "_request", request)
+    rounds = script_chat(monkeypatch, reply)
     monkeypatch.setattr(lab, "start", start)
     ident = lab.engine.now(lab.project, "audit")
     lab.engine.reconcile()
     with lab.store.transaction(read=True) as tx:
         run = tx.run(ident)
-    return run, rounds, logs.transcript(lab.store, run)["items"]
+    return lab, run, rounds, logs.transcript(lab.store, run)["items"]
+
+
+def checklist(req):
+    return json.dumps(dict(name="shell", arguments=dict(command="cat checklist")))
 
 
 def test_project_shell_routine_uses_real_evidence(tmp_path, monkeypatch):
-    def plan(req):
-        return json.dumps(dict(name="shell", arguments=dict(command="cat checklist")))
-
-    run, rounds, items = run_project_tool(tmp_path, monkeypatch, plan)
+    _, run, rounds, items = run_project_tool(tmp_path, monkeypatch, checklist)
     assert len(rounds) == 2 and run["result"] == "ready"
     assert run["metrics"] == dict(
         input=50, output=13, tokens=63, token_status="complete", backend="http", commands=1
     )
     assert any(item["kind"] == "command" for item in items)
     assert "fixture-grant" not in str(items) + str(rounds)
+
+
+@pytest.mark.parametrize("status", [b"200", b"500"])
+@pytest.mark.parametrize(
+    "counts,expected",
+    [
+        (
+            dict(prompt_eval_count=40, eval_count=8),
+            dict(input=50, output=13, tokens=63, token_status="complete"),
+        ),
+        (
+            dict(prompt_eval_count=0, eval_count=0),
+            dict(input=10, output=5, tokens=15, token_status="complete"),
+        ),
+        (dict(prompt_eval_count=40), dict(input=50, output=5, tokens=15, token_status="partial")),
+        ({}, dict(input=10, output=5, tokens=15, token_status="partial")),
+    ],
+)
+def test_project_chat_error_usage(tmp_path, monkeypatch, status, counts, expected):
+    tool = dict(function=dict(name="shell", arguments=dict(command="touch wrong")))
+    response = dict(
+        model=TAG,
+        done=True,
+        error="private diagnostic",
+        message=dict(role="assistant", content="bad json", tool_calls=[tool]),
+        **counts,
+    )
+    lab, run, rounds, items = run_project_tool(tmp_path, monkeypatch, checklist, follow_up=(status, response))
+    assert run["state"] == "failed" and run["handled"] and len(rounds) == 2
+    assert sum(item["kind"] == "command" for item in items) == 1 and not (tmp_path / "wrong").exists()
+    assert "private diagnostic" not in str(run) + str(items)
+    assert run["metrics"] == dict(backend="http", commands=1, **expected)
+    lab.t += 1  # Include the instantaneous run before the end of the Stats window.
+    for scope in ({}, dict(project=lab.project)):
+        stats = lab.service.read("stats", scope)
+        (entry,) = [row for row in stats["timeline"] if row["kind"] == "run"]
+        assert entry["run"] == run["id"] and entry["metrics"] == run["metrics"]
+        (total,) = stats["usage"]
+        assert total["runs"] == 1 and total["tokens"] == expected["tokens"]
+        assert total["token_status"] == expected["token_status"]
 
 
 @pytest.mark.parametrize("extra_call", [False, True], ids=["final-reply", "command-13"])
@@ -1440,7 +1495,7 @@ def test_no_success_when_tool_was_skipped(tmp_path, monkeypatch):
     def answer(req):
         return json.dumps(dict(request=req, status="ready", reason="Done"))
 
-    run, rounds, items = run_project_tool(tmp_path, monkeypatch, answer)
+    _, run, rounds, items = run_project_tool(tmp_path, monkeypatch, answer)
     assert run["state"] == "failed" and run["result"] is None
     assert "without a successful command" in run["message"]
     assert len(rounds) == 1 and not any(item["kind"] == "command" for item in items)
@@ -1450,7 +1505,7 @@ def test_project_shell_can_decline_without_running_a_command(tmp_path, monkeypat
     def decline(req):
         return json.dumps(dict(request=req, status="blocked", reason="Missing authorization."))
 
-    run, rounds, items = run_project_tool(tmp_path, monkeypatch, decline)
+    _, run, rounds, items = run_project_tool(tmp_path, monkeypatch, decline)
     assert run["result"] == "blocked" and len(rounds) == 1
     assert not any(item["kind"] == "command" for item in items)
 
@@ -1459,7 +1514,7 @@ def test_fenced_text_cannot_launch_a_shell(tmp_path, monkeypatch):
     def malformed(req):
         return "Here is an example\n" + json.dumps(dict(name="shell", arguments=dict(command="touch wrong")))
 
-    run, _, items = run_project_tool(tmp_path, monkeypatch, malformed)
+    _, run, _, items = run_project_tool(tmp_path, monkeypatch, malformed)
     assert run["state"] == "failed" and not (tmp_path / "wrong").exists()
     assert not any(item["kind"] == "command" for item in items)
 
@@ -1733,6 +1788,14 @@ def test_routine_rejects_mixed_plan_and_native_tool():
 
 
 @pytest.mark.parametrize(
+    "status,error,diagnostic",
+    [
+        (b"200", {}, "Invalid JSON"),
+        (b"200", dict(error="private diagnostic"), "Invalid response from local Ollama"),
+        (b"500", dict(error="private diagnostic"), "Local Ollama request failed"),
+    ],
+)
+@pytest.mark.parametrize(
     "counts,expected",
     [
         (
@@ -1740,19 +1803,41 @@ def test_routine_rejects_mixed_plan_and_native_tool():
             dict(input=40, output=8, tokens=48, token_status="complete"),
         ),
         (dict(prompt_eval_count=0, eval_count=0), dict(input=0, output=0, tokens=0, token_status="complete")),
+        (dict(prompt_eval_count=40), dict(input=40, token_status="partial")),
+        (dict(prompt_eval_count=-1, eval_count=8), dict(output=8, token_status="partial")),
+        (dict(prompt_eval_count="40", eval_count=1.5), dict(token_status="missing")),
         (dict(prompt_eval_count=40, eval_count=False), dict(input=40, token_status="partial")),
         ({}, dict(token_status="missing")),
     ],
 )
-def test_malformed_local_reply_retains_usage(store, monkeypatch, counts, expected):
-    def request(*args, payload=None, **kwargs):
-        if not payload:
-            return installed(TAG)
-        return dict(model=TAG, done=True, message=dict(role="assistant", content="bad json"), **counts)
-
-    monkeypatch.setattr(ollama, "_request", request)
-    with pytest.raises(Error, match="Invalid JSON"):
+def test_malformed_local_reply_retains_usage(store, monkeypatch, counts, expected, status, error, diagnostic):
+    response = dict(
+        model=TAG, done=True, message=dict(role="assistant", content="bad json"), **counts, **error
+    )
+    rounds = script_chat(monkeypatch, lambda payload: (status, response))
+    with pytest.raises(Error, match=diagnostic) as exc:
         local.run_task(store, "Report")
     run = local.status(store)
-    assert run["state"] == "failed"
+    assert run["state"] == "failed" and len(rounds) == 1
     assert run["metrics"] == dict(backend="http", **expected)
+    with store.transaction(read=True) as tx:
+        saved = tx.run(run["run"])
+    assert "private diagnostic" not in str(exc.value) + str(saved) + str(logs.transcript(store, saved))
+
+
+@pytest.mark.parametrize("failure", ["oversized", "truncated", "transport"])
+def test_unusable_chat_error_body_supplies_no_usage(store, monkeypatch, failure):
+    def call(args, data, check, timeout):
+        if not data:
+            return 0, json.dumps(installed(TAG)).encode(), b"200"
+        body = b'{"error":"private diagnostic","prompt_eval_count":40,"eval_count":8}'
+        if failure == "oversized":
+            body += b" " * ollama.MAX_BODY
+        if failure == "truncated":
+            body = body[:-1]
+        return 18 if failure == "transport" else 0, body, b"500"
+
+    monkeypatch.setattr(ollama, "_call", call)
+    with pytest.raises(Error, match="Local Ollama request failed"):
+        local.run_task(store, "Report")
+    assert local.status(store)["metrics"] == dict(backend="http", token_status="missing")
