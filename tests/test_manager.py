@@ -175,8 +175,22 @@ def test_restart_review_superseded_by_report_dispatches_architect(tmp_path, star
 def test_restart_review_republished_same_head_needs_a_new_signed_review(tmp_path, start):
     lab = Lab(tmp_path)
     card = deliver(lab)
+    change(
+        lab,
+        lambda cfg: cfg["prompt_templates"].update(
+            restart_review="Check previous links {{links}}",
+            fresh_review="Review the new publication.",
+        ),
+    )
     restart_for_rework(lab, card, start)
+    if start == "review":
+        prior = next(
+            e["prompt"] for e in reversed(lab.trace) if e.get("worker") == "Reviewer" and "prompt" in e
+        )
+        assert "Check previous links" in prior and "Review the new publication." not in prior
     republish(lab, HEAD)
+    assert "Review the new publication." in lab.trace[-1]["prompt"]
+    assert "keep_approval" not in lab.trace[-1]["prompt"]
     lab.act("Reviewer", "accept")
     assert lab.active("Reviewer")["purpose"] == "resend"
     assert not lab.service.read("overview", {})["notices"]

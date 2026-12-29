@@ -166,7 +166,7 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `3` | File format of `workflow.yaml`. [Versions 1 and 2 remain readable](#upgrading-an-existing-workflow). |
+| `version` | Integer `4` | File format of `workflow.yaml`. [Versions 1–3 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
@@ -181,13 +181,32 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 ## Conditional prompts
 
+A Reviewer may be asked whether a conflict resolution preserves an earlier approval. To inspect that instruction, open **Workflow → Team → Conditional prompts** and select **conflict review**. For example, add a sentence asking the Reviewer to list every file affected by the resolution. Keep `{{choices}}` and `{{comparison}}` once each. Save the draft to use it on future cards.
+
+[![Conflict review editor with the approval rule and the slots for eligible choices and revisions](images/conflict-review.png)](images/conflict-review.png)
+
+Galère supplies the actual positive review choices, the target base, any preceding heads in stack order and three sets of PR heads. After a second conflict, **approved** still points to the original operator-approved revision, **previous** identifies the first correction and **corrected** identifies the new one. An ordinary review, a restart or a failed check alone cannot offer `keep_approval`. Galère checks the current revisions, signed reviews and operator agreement independently of the prompt.
+
+The same selector edits shared text such as **app access**, **checkouts**, **git history**, **attribution** and **dialogue**. Editing instructions cannot change which App Galère selects. For individual assignments, use these groups.
+
+| To change | Entries in `prompt_templates` |
+| --- | --- |
+| The goal inherited by a Worker with an empty role prompt | `role_developer`, `role_reviewer`, `role_architect` or `role_custom`. Choose **Use default role prompt** on a Worker to follow that default. An explicit goal stays with its Worker. |
+| Starting text for **New operation** | Edit `new_operation`, `new_ready` and `new_blocked` before creating the operation. Existing operations and clones keep their own text. The blocked choice still requires a reason. |
+| How Workers see the choices and example reply | Edit `choices`, `choice`, `required_fields` and `reply`. Galère fills in the valid statuses and example object for this turn. `example_link` sets the sample publication value on one line of up to 2,048 characters. `example_reason`, `new_ready` and `new_blocked` allow up to 4,096 characters each. |
+| Review and resumption | `private_evidence`, `restart_review`, `fresh_review`, `conflict_review`, `quiet_host` and `quiet_resume`. |
+| Scheduled work and planning | `scheduled_ready`, `scheduled_blocked`, `scheduled_links`, `planning_context` and `plan_header`. |
+| Report discussions and umbrella decisions | `held_issues`, `report_reason`, `discussion_memory`, `assessment`, `assessment_exceptions`, `verification` and `verify_exceptions`. |
+
+### Quiet-host example
+
 A Developer who can only finish a benchmark on a quiet machine may ask Galère to try again when CPU use drops. To change how Workers explain this wait, open **Workflow → Team → Conditional prompts** and select **Quiet host · Wait for resolution**. Edit the text and keep `{{example}}` once. Galère fills it with example CPU limits.
 
 [![Conditional prompt editor showing the quiet-host instructions and required example slot](images/conditional-prompts.png)](images/conditional-prompts.png)
 
 Choose **Operations → develop → Preview prompt** to see the draft with the example filled in. Operations can be reused. This preview assumes a resolution wait for each eligible choice. Check the actual destination in **Pipelines**. Galère includes the guidance at dispatch only when the choice requires just a reason, publishes nothing and waits for resolution. Editing the text cannot authorize a retry, change the route or relax CPU limits.
 
-You can also edit the same entry in **workflow.yaml**. For example, a project might use this shorter instruction.
+In **workflow.yaml**, replace just the `quiet_host` entry under `prompt_templates`. Keep the other entries in the map. A project might use this shorter instruction.
 
 ```yaml
 prompt_templates:
@@ -208,9 +227,13 @@ The **correction** template combines the safe field path and the selected guidan
 
 ### Upgrading an existing workflow
 
-Existing workflows and accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update) to see the new entries, merge the new version into the draft and inspect local edits. **Save changes** adopts the result for this project. For an older file imported into a project whose base is already current, copy the missing entries from the installed template and change the workflow version to 3 in the same draft.
+Workflows in versions 1–3 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 4` in the same draft.
 
-Version 2 added `prompt_templates.quiet_host`. Version 3 adds editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
+Version 2 added `prompt_templates.quiet_host`. Version 3 added editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
+
+If you edited the last line of a version 2 workflow, Git may mark your quiet-host text and the incoming corrections as a conflict. Keep your `quiet_host` text and the new entries starting with `resend`. Remove the conflict markers and validate the draft before saving.
+
+Version 4 adds editable Worker instructions, including defaults for blank goals and new operations. Versions 1–3 use the [archived 0.9 wording](../galere/prompts/0.9/worker.yaml) for these entries. Saved quiet-host guidance and corrections take precedence. Existing goals, base prompts, operations and scheduled contracts keep their saved text. Local changes to the earlier Python code cannot be recovered from a project file.
 
 Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 

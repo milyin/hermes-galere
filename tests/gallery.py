@@ -940,9 +940,11 @@ def pipeline_guide(w, folder):
     w.nav("Team")
     w.page.mouse.move(1, 1)
     w.audit("team")
-    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
-        path=folder / "conditional-prompts.png"
-    )
+    conditional = w.root.locator(".gl-panel").filter(has_text="Conditional prompts")
+    for key, name in (("quiet_host", "conditional-prompts"), ("conflict_review", "conflict-review")):
+        w.field("Template").select_option(key)
+        w.page.evaluate("document.activeElement?.blur()")
+        conditional.screenshot(path=folder / (name + ".png"))
     correction_guide(w, folder)
     w.root.locator(".gl-panel").filter(has_text="Each Worker has separate checkouts").screenshot(
         path=folder / "team.png"

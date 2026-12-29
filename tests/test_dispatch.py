@@ -781,6 +781,10 @@ def test_quiet_host_wait_rechecks_load_after_reboot_and_continues_partial_delive
     assert resumed["context"]["links"] == refs and resumed["context"]["reason"] == reason
     assert resumed["config"]["graph_revision"] == first["config"]["graph_revision"]
     assert "Keep all original measurement and acceptance criteria" in lab.trace[-1]["prompt"]
+    assert (
+        prompt_templates.render(first["context"]["prompt_templates"], "quiet_resume", {"limits": QUIET})
+        in lab.trace[-1]["prompt"]
+    )
     lab.engine.tick(timers=False)
     assert len([e for e in lab.trace if e["operation"] == "worker.request"]) == 2
     lab.act("Developer", links=refs)
@@ -1166,3 +1170,37 @@ def test_legacy_installation_reservations_keep_historical_forum_text(tmp_path, m
     assert "Next installation forum" not in original
     assert "Check authors. Only the Operator" in original
     assert "Next installation forum" in prompts.staff(current)
+
+
+@pytest.mark.parametrize("assignment", ["routine", "plan"])
+def test_worker_reservation_pins_blank_goal_and_scheduled_contract(tmp_path, assignment):
+    cfg = Project.parse(
+        project(schedules={"job": {"agent": "Architect", "assignment": assignment, "cron": "0 9 * * *"}})
+    )
+    cfg["workers"]["Architect"]["prompt"] = ""
+    cfg["prompt_templates"].update(
+        role_architect="Reserved goal",
+        scheduled_ready="Reserved success",
+        scheduled_blocked="Reserved obstacle",
+        scheduled_links="Reserved summary",
+        planning_context="Reserved plans {{planning}}",
+        plan_header="Reserved header {{marker}}",
+    )
+    lab = Lab(tmp_path, **cfg)
+    with lab.store.transaction() as tx:
+        run = lab.engine._reserve(tx, lab.project, "Architect", job="job")
+
+    def update(cfg):
+        for key, text in cfg["prompt_templates"].items():
+            cfg["prompt_templates"][key] = text.replace("Reserved", "Future")
+
+    change(lab, update)
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(run["id"])
+    text = prompts.worker(run, "", [])
+    assert "Reserved goal" in text and "Reserved summary" in text and "Future" not in text
+    assert '"ready":{"description":"Reserved success"}' in text
+    assert '"blocked":{"description":"Reserved obstacle","require":["reason"]}' in text
+    assert ("Reserved plans " in text) == (assignment == "plan")
+    assert ("Reserved header Galère plan / build" in text) == (assignment == "plan")
