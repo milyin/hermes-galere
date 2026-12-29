@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import cards, conflicts, issue_dependencies, reports, roadmap, scheduler, steps
+from . import cards, conflicts, issue_dependencies, mergeability, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -138,7 +138,7 @@ class Manager:
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
-    def reconcile(self):
+    def reconcile(self, check=lambda: None):
         """Refresh tracked evidence and retry eligible closes before the scheduled Manager turn."""
         from . import completion
 
@@ -151,6 +151,8 @@ class Manager:
         conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
+        if self.cfg.get("mergeability_analysis"):
+            mergeability.reconcile(self, check)
         if any(r["phase"] == "verify" for r in table.values()):
             return completion.reconcile(self, prerequisite_problems=problems)
         return {}

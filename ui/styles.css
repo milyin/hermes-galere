@@ -242,7 +242,7 @@
 }
 .gl-head {
   min-height: 52px;
-  gap: 0 clamp(12px, 2.4cqw, 32px);
+  gap: 0 18px;
   border-bottom: 1px solid var(--edge);
   background: var(--bg);
 }
@@ -256,6 +256,11 @@
 .gl-brand svg {
   width: 28px;
   height: 28px;
+}
+.gl-root .gl-project-selector {
+  width: clamp(120px, 14cqw, 210px);
+  padding-block: 4px;
+  text-overflow: ellipsis;
 }
 .gl-head-tools {
   display: flex;
@@ -322,7 +327,7 @@
 .gl-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 clamp(12px, 2cqw, 28px);
+  gap: 0 16px;
   align-self: stretch;
 }
 .gl-nav button {
@@ -1535,7 +1540,11 @@
     gap: 8px;
   }
 }
-@container (max-width:1020px) {
+@container (max-width:1230px) {
+  .gl-head,
+  .gl-nav {
+    column-gap: 12px;
+  }
   .gl-nav button svg {
     display: none;
   }
@@ -1543,7 +1552,7 @@
     gap: 6px;
   }
 }
-@container (max-width:830px) {
+@container (max-width:1020px) {
   .gl-head .gl-brand span {
     display: none;
   }
@@ -1566,14 +1575,45 @@
     margin-inline: 0;
   }
 }
+@container (min-width:641px) and (max-width:730px) {
+  .gl-head .gl-brand {
+    display: none;
+  }
+  .gl-head,
+  .gl-nav {
+    column-gap: 6px;
+  }
+}
+@container (min-width:641px) and (max-width:860px) {
+  .gl-root .gl-signal {
+    min-width: 24px;
+    justify-content: center;
+  }
+  .gl-root .gl-signal span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .gl-root .gl-project-selector {
+    width: 108px;
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+}
 @container (max-width:640px) {
   .gl-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     padding-top: 4px;
   }
-  .gl-nav {
+  .gl-root .gl-project-selector {
     grid-area: 2 / 1 / 3 / -1;
+    width: 100%;
+  }
+  .gl-nav {
+    grid-area: 3 / 1 / 4 / -1;
     justify-content: space-between;
     column-gap: 4px;
   }
@@ -2777,11 +2817,6 @@
   gap: 0 20px;
   border-bottom: 1px solid var(--edge);
 }
-.gl-root .gl-tab-bar > select {
-  max-width: min(250px, 100%);
-  padding-block: 4px;
-  margin-block: 4px;
-}
 .gl-subtabs {
   display: flex;
   align-items: center;
@@ -3132,9 +3167,6 @@
   }
   .gl-tab-bar {
     column-gap: 12px;
-  }
-  .gl-root .gl-tab-bar > select {
-    max-width: min(160px, 100%);
   }
   .gl-subtabs {
     column-gap: 12px;

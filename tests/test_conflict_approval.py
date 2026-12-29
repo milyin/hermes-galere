@@ -155,6 +155,7 @@ def test_failed_checks_cannot_offer_retention_even_if_output_mentions_a_conflict
     republish(lab, FIX)
     review = lab.active("Reviewer")
     assert "keep_approval" not in str(protocol.schema(review))
+    assert "keep_approval" not in lab.trace[-1]["prompt"]
 
 
 def test_only_positive_review_can_preserve_consent_and_decline_ends_the_offer(tmp_path):
@@ -356,3 +357,56 @@ def test_workspace_retry_preserves_only_the_dispatched_correction(tmp_path, chan
         assert pending(lab, card) and not lab.board()[card]["acceptance"]
     else:
         assert lab.active("Merge queue")["context"]["evidence"]["pulls"][PR]["head"] == FIX
+
+
+def test_conflict_uses_captured_rule_and_actual_review_choice(tmp_path):
+    cfg = defaults()
+    choices = cfg["steps"]["review"]["choices"]
+    routes = cfg["pipelines"]["develop"]["states"]["review"]["on"]
+    choices["verified"] = choices.pop("accept")
+    routes["verified"] = routes.pop("accept")
+    cfg["prompt_templates"].update(
+        conflict_review="Compare before keep_approval on {{choices}}.\n{{comparison}}",
+        private_evidence="Archive for {{choices}} in {{folder}}",
+        fresh_review="Check this revision again.",
+    )
+    lab = Lab(tmp_path, **cfg)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    lab.forge.publish(lab.active("Developer"))
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    ordinary = lab.active("Reviewer")
+    assert "Archive for verified" in lab.trace[-1]["prompt"]
+    assert "keep_approval" not in lab.trace[-1]["prompt"] and "keep_approval" not in str(
+        protocol.schema(ordinary)
+    )
+    lab.forge.report(ordinary)
+    lab.act("Reviewer", "verified")
+    lab.forge.approve()
+    lab.tool("confirm", card=card)
+    lab.engine.tick()
+    return_conflict(lab)
+    edit = lab.tool("configuration")
+    edit["config"]["prompt_templates"]["conflict_review"] = "New rule {{choices}} {{comparison}}"
+    lab.operator("configure", **edit)
+    republish(lab, FIX)
+    review = lab.active("Reviewer")
+    text = lab.trace[-1]["prompt"]
+    assert "Compare before keep_approval on verified." in text
+    assert "New rule" not in text and "Check this revision again." not in text
+    assert review["context"]["prompt_templates"] == lab.board()[card]["snapshot"]["prompt_templates"]
+    assert review_plan(lab) == dict(
+        url=PR,
+        base="c" * 40,
+        preceding_heads=[],
+        approved={PR: HEAD},
+        previous={PR: HEAD},
+        corrected={PR: FIX},
+    )
+    lab.act("Reviewer", "verified", keep_approval=True)
+    retry = lab.active("Reviewer")
+    assert "signed Reviewer" in retry["context"]["previous_error"]
+    lab.forge.report(retry, head=FIX)
+    lab.act("Reviewer", "verified", keep_approval=True)
+    assert lab.active("Merge queue")["context"]["evidence"]["pulls"][PR]["head"] == FIX

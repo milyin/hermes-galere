@@ -253,10 +253,22 @@ def worker_origin(tmp_path, monkeypatch, **config):
     "copilots", [(), ("Reviewer",), tuple(documents.seed()["workers"])], ids=["codex", "mixed", "copilot"]
 )
 def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
-    workers = documents.seed()["workers"]
+    workflow = documents.seed()
+    workers = workflow["workers"]
+    texts = workflow["prompt_templates"]
+    texts["attribution"] = "Project signature · {{signature}}"
+    texts["private_evidence"] = "Review archive for {{choices}} in {{folder}}"
+    texts["choices"] = "Project outcomes\n{{choices}}"
     for key in copilots:
         workers[key]["harness"] = "copilot"
-    with worker_origin(tmp_path, monkeypatch, workers=workers) as (lab, api, script, calls, apps, checkout):
+    with worker_origin(tmp_path, monkeypatch, workers=workers, prompt_templates=texts) as (
+        lab,
+        api,
+        script,
+        calls,
+        apps,
+        checkout,
+    ):
         card = lab.tool("intake", issue=ISSUE)
         for role in ("Developer", "Reviewer", "Merge queue"):
             r = lab.engine.reserve_next(lab.project)
@@ -290,6 +302,11 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
         assert api.git.git("-C", api.git.name, "show", "main:feature.txt") == "tested"
         assert api.git.git("-C", api.git.name, "log", "-1", "--format=%an", "feature") == "example[bot]"
         assert not api.unexpected and len(calls) == 4 and len(script.results) == 2
+        for role, turn in zip(("Developer", "Reviewer"), calls[::2]):
+            sent = str(turn["input"])
+            assert f"Project signature · {role}" in sent and "Project outcomes" in sent
+            assert ("Review archive for accept" in sent) == (role == "Reviewer")
+            assert "keep_approval" not in sent
         assert "fixture-grant" not in str(calls) and "fixture-manager" not in str(calls)
         assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PUT", "PATCH"]
 

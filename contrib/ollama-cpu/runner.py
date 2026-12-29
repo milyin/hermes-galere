@@ -67,6 +67,10 @@ def chatml(request):
     return "".join(parts) + "<|im_start|>assistant\n"
 
 
+def encode(response):
+    return json.dumps(response, ensure_ascii=False).encode("utf-8")
+
+
 def infer(model, request):
     if request["model"] != TAG + ":local" or request["stream"] is not False:
         raise ValueError
@@ -77,9 +81,30 @@ def infer(model, request):
         input=prompt.encode(),
         capture_output=True,
     )
-    if result.returncode:
+    # Only normal completion and the output limit finish the native counter report.
+    if result.returncode not in (0, 10):
         raise SystemExit(result.returncode)
-    counters = json.loads(result.stderr.splitlines()[-1])
+    report = json.loads(result.stderr.splitlines()[-1])
+    if not isinstance(report, dict):
+        raise ValueError
+    counters = {
+        key: value
+        for key, value in report.items()
+        if key in ("prompt_eval_count", "eval_count", "prompt_eval_duration", "eval_duration")
+        and type(value) is int
+        and value >= 0
+    }
+    # Deliver errors as complete responses without generated text or tool calls.
+    if result.returncode == 10:
+        return encode(dict(error="CPU output limit reached", **counters))
+    try:
+        # JSON escapes can decode to unpaired surrogates. Encode before writing any bytes.
+        return encode(reply(request, result, counters))
+    except (ValueError, RecursionError):
+        return encode(dict(error="Invalid CPU reply", **counters))
+
+
+def reply(request, result, counters):
     content = result.stdout.decode().strip()
     message = dict(role="assistant", content=content)
     if request.get("tools") and content.startswith("<tool_call>"):
@@ -93,11 +118,8 @@ def infer(model, request):
 def main():
     model = weights()
     if sys.argv[1:] == ["/api/tags"]:
-        return {
-            "models": [
-                dict(name=TAG, model=TAG, size=model.stat().st_size, capabilities=["completion", "tools"])
-            ]
-        }
+        info = dict(name=TAG, model=TAG, size=model.stat().st_size, capabilities=["completion", "tools"])
+        return encode({"models": [info]})
     if sys.argv[1:] == ["/api/chat"]:
         return infer(model, json.load(sys.stdin))
     raise ValueError
@@ -105,6 +127,6 @@ def main():
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(), ensure_ascii=False))
-    except (ValueError, KeyError, TypeError, OSError, IndexError):
+        sys.stdout.buffer.write(main() + b"\n")
+    except (ValueError, KeyError, TypeError, OSError, IndexError, RecursionError):
         raise SystemExit(2) from None

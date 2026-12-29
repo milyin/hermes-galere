@@ -71,7 +71,7 @@ Galère counts scheduled failures and skips across services, excluding skips due
 
 ### Find a run
 
-Open **Stats**. The project selector applies to every tab and starts at **All projects**. A link from a project opens that project’s history. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
+Open **Stats** to inspect the project selected in the [WebApp header](WEBAPP.md#what-belongs-to-a-project). The selection applies to all six tabs. Choose **All projects** to compare projects and see installation activity. A link from a project opens that project’s history. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
 
 - Choose **Filter** and use **Find runs** to search the history for a card name, title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching tabs keeps the run filters and page for each project selection. **Filter → Clear** returns to the complete list.
 - Use **Trigger → Repair reassessment** for automatic post-update tests. The [repair notebook](SETUP.md#review-a-local-repair) records the decision even when the run log expires.

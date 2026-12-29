@@ -13,6 +13,9 @@ github_card_name: issue  # issue or repository-issue
 slots: 1
 external_issues: authorize
 
+# Let the GitHub Manager open unlabeled issues for recurring source conflicts.
+mergeability_analysis: false
+
 # Relative weight when choosing a project for each card start (1–9999).
 priority: 1
 

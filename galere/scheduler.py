@@ -805,6 +805,7 @@ class Scheduler:
                 if "prompt_version" in snap:
                     agent["prompt_version"] = snap["prompt_version"]
             if name == "GitHubManager":
+                context["project"]["mergeability_analysis"] = cfg.get("mergeability_analysis", False)
                 for key in ("default_pipeline", "external_issues", "umbrella_pipeline"):
                     context["project"][key] = cfg[key]
             if not staff and job:
@@ -856,7 +857,7 @@ class Scheduler:
                     )
                 ]
         elif not staff and (job or local):
-            context["contract"] = protocol.schedule()
+            context["contract"] = protocol.schedule(context.get("prompt_templates"))
         if card:
             context["source"] = card["source"]
             if card["purpose"] == "resend" and card["reason"]:
