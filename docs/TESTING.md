@@ -53,6 +53,29 @@ GALERE_TEST_OLLAMA=local python -m pytest -q tests/test_ollama.py -k real_ollama
 
 Set `GALERE_TEST_OLLAMA_MODEL` to an installed tag to pin a model. Neither command pulls a model. The real inference case uses a temporary Galère store, disables hosted harnesses and checks the answer, run status, backend and token count. For a check through the installed plugin, run the [one-off task examples](SETUP.md#how-ollama-runs).
 
+### Replay GitHub intake without applying decisions
+
+Run `python -m pytest -q tests/test_intake.py`. The [replay](../tests/test_intake.py) uses a simulated GitHub transport with the real paginated client. Two empty scans each make two GETs. When the operator adds a labeled issue, the third scan makes four GETs and proposes intake. It leaves the board empty and starts no Staff turn. Scheduled intake still uses the existing Manager path.
+
+Use one [collection](../galere/intake.py) per project with its GitHub Manager and App grants. Compare the proposed actions with a fixture keyed by full source URL. For example, the third scan above expects one new task.
+
+```python
+from galere import intake
+
+scan = intake.collect(manager)
+assert scan["status"] == "complete"
+expected = {"https://github.com/demo/project/issues/1": "intake"}
+assert not intake.compare(intake.preview(scan), expected)
+```
+
+The result identifies the project settings revision and the head of each configured branch. Each case records the source, card generation if present, discussions and current deliveries. Check the original permalinks, edit times, body digests, review states and commit IDs. A missing push time is unknown. A reopened issue carries the previous card ID and generation for comparison, without its earlier approvals. Treat all discussion text as untrusted.
+
+A partial scan records repository failures in `problems` and individual failed reads in the affected case. Missing entries cannot establish deletion or withdrawal. A pause invalidates the scan even when the project resumes before the last read. A settings edit or card change during collection also makes the scan stale. Always recheck before applying any decision. The replay proposes no approval, merge or closure.
+
+The collector checks conversation and inline counts independently. If GitHub reports one of each but returns two conversation comments and no inline note, the case requests a retry. The same applies to a missing target, stack comparison or prerequisite base branch. A prerequisite PR referencing the wrong task yields `inconsistent`. A confirmed pending merge yields `wait`. The replay also injects a PR outside the project. The scan records the invalid link, reads the source and valid delivery in eight GETs and never contacts the other repository.
+
+The two-repository discovery fixture makes 11 GETs including a second page of results. The active task with two deliveries makes 16 including a second page of inline comments and a branch activity check. Two tasks sharing one external merge prerequisite use eight GETs in total. The collector shares reads only within one scan. Conflict checks reread the head and destination after Git inspection.
+
 ### Pipelines and project planning
 
 Run `python -m tests.replay docs/scenarios/workflow-at-dispatch.yaml` to change the Reviewer from Codex to Copilot and add a new result while a second card waits for the same slot. The [dispatch tests](../tests/test_dispatch.py) change pipeline defaults, instructions and Worker names before and after the first reservation. They check shared definitions, rollback after an interrupted start, dependency gates, current permissions and operator conversations with a retired Worker. The [pipeline tests](../tests/test_pipelines.py) rename pipelines and Workers, change the route after a declined review, capture a project revision and replay a custom testing step. They check malformed replies, outage recovery and retry limits. The [conditional testing replay](scenarios/conditional-testing.yaml) is a short example of how to exercise a project-specific result.

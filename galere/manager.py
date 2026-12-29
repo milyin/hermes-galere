@@ -57,6 +57,15 @@ def approval_links(urls, comment):
     return None, selected
 
 
+def needs_authorization(cfg, issue):
+    bots = {a["slug"].casefold() + "[bot]" for a in cfg["apps"].values()}
+    return (
+        actor(issue) != cfg["operator"].casefold()
+        and actor(issue) not in bots
+        and cfg["external_issues"] != "allow"
+    )
+
+
 def dependency_fields(tx, project, data, *, external=False):
     """Resolve Staff-selected references against this project's current cards under the write lock."""
     fields = {}
@@ -154,12 +163,7 @@ class Manager:
             if prev:
                 return prev["id"]
             raise Error("Only open issues with this installation's intake label are eligible")
-        bots = {a["slug"].casefold() + "[bot]" for a in self.cfg["apps"].values()}
-        if (
-            actor(issue) != self.operator
-            and actor(issue) not in bots
-            and self.cfg["external_issues"] != "allow"
-        ):
+        if needs_authorization(self.cfg, issue):
             evidence(issue["comments_log"], data.get("authorization"), self.operator)
         with self.store.transaction("GitHubManager") as tx:
             # A Manager turn can straddle a settings edit. Pick the route under
