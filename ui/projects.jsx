@@ -8,23 +8,40 @@ import { metrics } from './card-board.mjs'
 
 export function Metric({ metric, project, cards, compact }) {
   const { state, go } = useApp()
-  const { label, match, shortcut, slots } = metric
+  const { label, match, shortcut, slots, parts } = metric
   const limit = state.settings.global_slots
-  const count = slots ? project.used + ' / ' + (project.slots ?? project.config.slots) : cards.filter(match).length
-  const visit = () => {
-    if (shortcut) go('Cards', { project: project.id, key: shortcut })
-    else if (slots) go('Stats', { project: project.id, running: true })
-    else go('Merge Queues', { project: project.id }, project.id)
-  }
-  return compact ? (
-    <button className="gl-text-btn" aria-label={label + ' · ' + projectName(state, project.id) + ' · ' + count}
-      onClick={visit}>{count}</button>
-  ) : (
-    <button onClick={visit}>
-      <span>{label}</span>
-      <strong>{count}</strong>
-      {slots && limit > 0 && <span>Global · {state.global_used} / {limit}</span>}
-    </button>
+  const rows = cards.filter(match)
+  const owner = compact && projectName(state, project.id)
+  const detail = (title, count) => compact ? title + ' ' + count + ' · ' + owner : undefined
+  const showCards = (key) => go('Cards', { project: project.id, key })
+  const usage = slots && project.used + ' / ' + (project.slots ?? project.config.slots)
+  return (
+    <div className="gl-metric">
+      <button className="gl-metric-count" aria-label={compact ? label + ' · ' + owner + ' · ' + rows.length : undefined}
+        onClick={() => shortcut ? showCards(shortcut) : go('Merge Queues', { project: project.id }, project.id)}>
+        {!compact && <span>{label}</span>}
+        <strong>{rows.length}</strong>
+      </button>
+      {slots && (
+        <>
+          <button className="gl-text-btn" aria-label={detail('Stats · Worker slots', usage)}
+            onClick={() => go('Stats', { project: project.id, running: true })}>
+            <span>Stats · Worker slots <span className="gl-slot-usage">{usage}</span></span>
+          </button>
+          {!compact && limit > 0 && <span>Global · {state.global_used} / {limit}</span>}
+        </>
+      )}
+      {parts?.map((part) => {
+        const count = rows.filter(part.match).length
+        if (!count && !metric.showEmpty) return null
+        return (
+          <button key={part.shortcut} className="gl-text-btn" aria-label={detail(part.label, count)}
+            onClick={() => showCards(part.shortcut)}>
+            {part.label} {count}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
