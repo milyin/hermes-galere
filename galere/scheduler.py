@@ -805,6 +805,7 @@ class Scheduler:
                 if "prompt_version" in snap:
                     agent["prompt_version"] = snap["prompt_version"]
             if name == "GitHubManager":
+                context["project"]["mergeability_analysis"] = cfg.get("mergeability_analysis", False)
                 for key in ("default_pipeline", "external_issues", "umbrella_pipeline"):
                     context["project"][key] = cfg[key]
             if not staff and job:

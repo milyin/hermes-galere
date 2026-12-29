@@ -92,6 +92,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `github_card_name` | `issue` or `repository-issue` | Use the issue number by default, or include the repository name before it. See [Card names](CARDS.md#card-names). |
 | `project_scratch_directory` | Absolute folder path, empty | Optional [project scratch directory](#project-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
+| `mergeability_analysis` | Boolean, `false` | Let the GitHub Manager [report recurring source conflicts](#recurring-merge-conflicts). |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
 | `resources` | Required list | 1–50 distinct [project resources](#project-resources-and-identities). |
@@ -131,6 +132,19 @@ An App entry requires positive integer `id` and `installation` values and a `slu
 A repository requires `name` in `owner/repository` form. Its `branch` defaults to `main` and its `app` alias defaults to `default`. Optional `identities` maps agent names to App aliases. Galère tries the repository’s assignment for that agent first, then `worker_apps` for a Worker, then the repository default. Each referenced alias must exist.
 
 A backup is separate from project resources and uses the repository fields without `type`. Its `branch` is the base to merge from. Its additional `backup` field names the branch to push to and defaults to `galere/active`. The two branches must differ. Use a private, dedicated repository.
+
+## Recurring merge conflicts
+
+Two Developers edit different sentences in a guide. Git asks each of them to resolve a conflict because the sentences share a line. Galère can replay those conflicts with one sentence per line and open an issue showing which PRs would have merged the file cleanly.
+
+In [**Project settings → General**](images/project-priority.png), select **Analyze recurring merge conflicts** and save, or set `mergeability_analysis: true` in `project.yaml`. Leave it off to skip collection and reporting. The [GitHub Manager](TEAM.md#github-manager) needs a schedule and issue write access in each participating repository. No new service or model is required.
+
+- Collection starts when enabled. Galère counts confirmed source conflicts that send work back for a new delivery before approval or in the queue. It skips dirty hints, failed checks, structural conflicts, intermediate stack merges and outputs already marked as generated on the destination.
+- The Manager considers the latest 100 project returns within 90 days. The same PR head and target pair counts once per PR. A suggestion needs the same file as the sole source conflict on at least two distinct PRs with different heads targeting the same repository and branch.
+- For text, Git must merge cleanly in a temporary replay after adding line breaks. For possible generated outputs, all three versions must identify themselves as generated in their opening comment. The issue asks maintainers to prove reproducibility before proposing [queue settings](#merge-checks-and-generated-files). These checks skip binary files, large files and paths that cannot be quoted safely. After a rename, Galère skips the example unless the same path points to the tested content in both linked revisions.
+- Each Manager run can open one unlabeled issue in the affected repository. It includes counts, PRs and exact revisions. Galère checks open and closed issues for prior reports and waits at least an hour before rechecking an interrupted publication. If it cannot check the tracker, it stays quiet.
+
+Review the suggestion and add the [intake label](CARDS.md#intake-label) to select it for work. Analysis leaves approvals, branches, generators and checks unchanged. Turning it off stops new observations and reports. The existing sample remains available if you turn it back on within the window.
 
 ## Merge checks and generated files
 

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "dbc7e3a1aa660f7d";
+const GALERE_BUILD = "70b188f2e05733da";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -8241,6 +8241,13 @@ function Project({ cfg, patch, errors }) {
       note: "Gal\xE8re adds the prefix and a dash. Duplicate names get _1, _2 and so on."
     }
   )), /* @__PURE__ */ React21.createElement(
+    Check,
+    {
+      checked: !!cfg.mergeability_analysis,
+      onChange: (mergeability_analysis) => patch({ mergeability_analysis })
+    },
+    "Analyze recurring merge conflicts"
+  ), /* @__PURE__ */ React21.createElement("p", null, "The GitHub Manager can open an unlabeled issue in the affected repository when repeated returns to the Developer suggest a change to file layout or generation."), /* @__PURE__ */ React21.createElement(
     Input,
     {
       label: "Project scratch directory",

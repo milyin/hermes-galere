@@ -326,6 +326,7 @@ class Project(Document):
     # Absence denotes a version 1 workflow. An explicit empty group is invalid.
     prompt_templates: dict[Name, Prompt] = Field(default_factory=dict, validate_default=False)
     instructions: Prompt = ""
+    mergeability_analysis: bool = False
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
 

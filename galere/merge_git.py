@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import logs
+from . import logs, mergeability
 from .steps import NAME
 from .store import Error
 
@@ -58,12 +58,13 @@ def _files(names):
 class Candidate:
     """Only Git transport gets the temporary installation login."""
 
-    def __init__(self, path, env, policy=None, check=lambda: None, log=None):
+    def __init__(self, path, env, policy=None, check=lambda: None, log=None, *, analyze=False):
         self.path = Path(path)
         self.env = env
         self.policy = policy or {}
         self.check = check
         self.log = log
+        self.analyze = analyze
 
     def git(self, *args, data=None, allow=(), extra=None):
         self.check()
@@ -252,7 +253,10 @@ class Candidate:
             sources = [name for name in conflicts if name not in attrs]
             if sources:
                 paths = ", ".join(sources)[:1200]
-                raise MergeConflict("Source conflicts in " + paths, source_conflicts=paths)
+                conflict = MergeConflict("Source conflicts in " + paths, source_conflicts=paths)
+                if self.analyze:
+                    conflict.facts["analysis"] = mergeability.inspect(self, sources)
+                raise conflict
         return index, attrs
 
     def prepare(self, base, head, number, progress):
