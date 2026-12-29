@@ -77,9 +77,29 @@ def infer(model, request):
         input=prompt.encode(),
         capture_output=True,
     )
-    if result.returncode:
+    # Only normal completion and the output limit finish the native counter report.
+    if result.returncode not in (0, 10):
         raise SystemExit(result.returncode)
-    counters = json.loads(result.stderr.splitlines()[-1])
+    report = json.loads(result.stderr.splitlines()[-1])
+    if not isinstance(report, dict):
+        raise ValueError
+    counters = {
+        key: value
+        for key, value in report.items()
+        if key in ("prompt_eval_count", "eval_count", "prompt_eval_duration", "eval_duration")
+        and type(value) is int
+        and value >= 0
+    }
+    # Deliver errors as complete responses without generated text or tool calls.
+    if result.returncode == 10:
+        return dict(error="CPU output limit reached", **counters)
+    try:
+        return reply(request, result, counters)
+    except (ValueError, RecursionError):
+        return dict(error="Invalid CPU reply", **counters)
+
+
+def reply(request, result, counters):
     content = result.stdout.decode().strip()
     message = dict(role="assistant", content=content)
     if request.get("tools") and content.startswith("<tool_call>"):
@@ -106,5 +126,5 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main(), ensure_ascii=False))
-    except (ValueError, KeyError, TypeError, OSError, IndexError):
+    except (ValueError, KeyError, TypeError, OSError, IndexError, RecursionError):
         raise SystemExit(2) from None
