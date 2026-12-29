@@ -4,6 +4,7 @@ import pytest
 
 from galere import decisions, views
 from galere.github import InvalidAgreement, digest
+from galere.store import Error
 
 from . import test_planning, test_reports
 from .fake import HEAD, ISSUE, PR, Lab, item
@@ -19,6 +20,21 @@ def suggestion(lab, card, target=ISSUE):
         return views.card_views(tx, lab.project)[card]["approval_replies"][target]
 
 
+def delivery_replay(lab):
+    """These PRs share one source branch. Model GitHub branch activity and review times."""
+    for pull in lab.forge.pulls.values():
+        pull["head"].update(ref="topic", repo={"full_name": REPO})
+        pull["head"].setdefault("pushed_at", "2026-03-01T09:00:00Z")
+        for note in pull["reviews"]:
+            note["submitted_at"] = "2026-03-01T10:00:00Z"
+    head = lab.forge.pulls[PR]["head"]
+    replay = Replay(lab)
+    replay.routes[REPO + "/activity"] = [
+        dict(ref="refs/heads/topic", after=head["sha"], timestamp=head["pushed_at"])
+    ]
+    return replay
+
+
 def route(replay):
     return decisions.apply(replay.manager, replay.scan(), ISSUE)
 
@@ -29,6 +45,7 @@ def test_confirm_exact_receipts_once_without_model_or_publication(tmp_path):
     replay = Replay(lab)
     assert route(replay) == "wait"
     lab.forge.approve(actor="OPERATOR")
+    replay = delivery_replay(lab)
     before = list(lab.trace)
     scan = replay.scan()
     assert decisions.preview(scan) == {ISSUE: "confirm"}
@@ -46,7 +63,7 @@ def test_confirm_exact_receipts_once_without_model_or_publication(tmp_path):
     assert record["approval"] == pull["reviews"][0]["html_url"]
     assert record["operator_activity"] == observation["pulls"][PR]["operator_activity"]
     lab.boot()
-    replay = Replay(lab)
+    replay = delivery_replay(lab)
     assert decisions.apply(replay.manager, scan, ISSUE) == "retry"
     assert route(replay) == "skip"
     assert lab.trace == before
@@ -60,11 +77,8 @@ def test_withdrawal_before_action_and_again_at_queue_preflight(tmp_path, change)
     card = deliver(lab)
     lab.forge.approve()
     pull = lab.forge.pulls[PR]
-    pull["head"].update(ref="topic", repo={"full_name": REPO})
-    pull["reviews"][0]["submitted_at"] = "2026-03-01T10:00:00Z"
-    replay = Replay(lab)
-    push = dict(ref="refs/heads/topic", after=HEAD, timestamp="2026-03-01T09:00:00Z")
-    replay.routes[REPO + "/activity"] = [push]
+    replay = delivery_replay(lab)
+    push = replay.routes[REPO + "/activity"][0]
     scan = replay.scan()
     note = item("operator", ISSUE + "#issuecomment-42", "Hold until tomorrow")
     if change in {"issue", "inline", "review"}:
@@ -108,20 +122,22 @@ def test_withdrawal_before_action_and_again_at_queue_preflight(tmp_path, change)
         replay.manager.preflight(lab.board()[card])
 
 
-def test_formal_change_request_revises_once_and_competing_requests_need_judgment(tmp_path):
+@pytest.mark.parametrize("explicit", [True, False])
+def test_formal_change_request_revises_once_and_competing_requests_need_judgment(tmp_path, explicit):
     lab = Lab(tmp_path)
     second = PR + "1"
     card = deliver(lab, (PR, second))
     for url in (PR, second):
         lab.forge.approve(url=url)
-        lab.forge.pulls[url]["reviews"][0].update(state="CHANGES_REQUESTED", body="Fix the regression")
-    replay = Replay(lab)
+        body = f"Galère revise PR {url} {HEAD}" if explicit else ""
+        lab.forge.pulls[url]["reviews"][0].update(state="CHANGES_REQUESTED", body=body)
+    replay = delivery_replay(lab)
     assert route(replay) == "judgment"
     lab.forge.pulls[second]["reviews"].clear()
     before = list(lab.trace)
     assert route(replay) == "feedback"
     lab.boot()
-    assert route(Replay(lab)) == "skip"
+    assert route(delivery_replay(lab)) == "skip"
     row = lab.board()[card]
     assert row["node"] == "develop" and row["links"]["feedback"] == PR + "#pullrequestreview-1"
     assert lab.trace == before
@@ -137,7 +153,7 @@ def test_all_heads_scope_signatures_and_delegated_operator(tmp_path):
     pull = lab.forge.pulls[second]
     review = pull["reviews"][0]
     review["on_behalf_of"] = ["operator"]
-    replay = Replay(lab)
+    replay = delivery_replay(lab)
     assert route(replay) == "wait"
     review["user"]["login"] = "Operator"
     for obj, key, bad in (
@@ -160,8 +176,7 @@ def test_all_heads_scope_signatures_and_delegated_operator(tmp_path):
     assert set(lab.board()[card]["acceptance"]["pulls"]) == {PR, second}
 
 
-def test_only_new_exact_self_approval_on_the_reviewed_pr(tmp_path):
-    lab = Lab(tmp_path)
+def self_review(lab):
     card = intake(lab)
     lab.forge.publish(lab.active("Developer"))
     pull = lab.forge.pulls[PR]
@@ -174,10 +189,13 @@ def test_only_new_exact_self_approval_on_the_reviewed_pr(tmp_path):
     lab.act("Reviewer", "accept")
     text = suggestion(lab, card, PR)
     assert HEAD in text
-    replay = Replay(lab)
-    replay.routes[REPO + "/activity"] = [
-        dict(ref="refs/heads/topic", after=HEAD, timestamp=pull["head"]["pushed_at"])
-    ]
+    return card, pull, note, text
+
+
+def test_only_new_exact_self_approval_on_the_reviewed_pr(tmp_path):
+    lab = Lab(tmp_path)
+    card, pull, note, text = self_review(lab)
+    replay = delivery_replay(lab)
     assert route(replay) == "wait"
     note.update(html_url=PR + "#issuecomment-4")
     pull["comments_log"].append(note)
@@ -244,7 +262,7 @@ def test_live_target_with_lagging_pr_snapshot(tmp_path, monkeypatch, path):
     pull.update(mergeable=False, mergeable_state="dirty")
     tip = repo.commit({"unrelated": "advance"})
     repo.git("-C", "src", "push", repo.url, "main")
-    replay = Replay(lab)
+    replay = delivery_replay(lab)
     replay.routes[REPO + "/branches/main"]["commit"]["sha"] = tip
     before = list(lab.trace)
     if path == "src.txt":
@@ -270,7 +288,7 @@ def test_delegated_reviewer_and_withdrawal_before_queue_execution(tmp_path, monk
     card = deliver(lab)
     assert lab.forge.pulls[PR]["comments_log"][0]["user"]["login"] == "review[bot]"
     lab.forge.approve()
-    replay = Replay(lab)
+    replay = delivery_replay(lab)
     assert route(replay) == "confirm"
     lab.boot()
     run = lab.engine.reserve_next(lab.project)
@@ -300,7 +318,7 @@ def test_withdrawal_during_git_inspection_and_pause_during_recheck(tmp_path, mon
     lab = Lab(tmp_path)
     card = deliver(lab)
     lab.forge.approve()
-    replay = Replay(lab)
+    replay = delivery_replay(lab)
     lab.forge.pulls[PR]["mergeable"] = False
     monkeypatch.setattr(conflicts, "_inspect", lambda *_: None)
     scan = replay.scan()
@@ -332,7 +350,7 @@ def test_formal_approval_for_unpublished_head_cannot_advance(tmp_path):
     lab.forge.report(lab.active("Reviewer"), head=changed)
     lab.act("Reviewer", "accept")
     lab.forge.approve(head=changed)
-    assert route(Replay(lab)) == "judgment"
+    assert route(delivery_replay(lab)) == "judgment"
     assert not lab.board()[card]["acceptance"]
 
 
@@ -362,12 +380,161 @@ def test_automatic_approval_can_only_be_kept_through_reviewed_conflict(tmp_path)
     lab = Lab(tmp_path)
     card = deliver(lab)
     lab.forge.approve()
-    assert route(Replay(lab)) == "confirm"
+    assert route(delivery_replay(lab)) == "confirm"
     lab.engine.tick()
     return_conflict(lab)
+    lab.forge.pulls[PR]["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
     republish(lab, FIX)
     lab.forge.report(lab.active("Reviewer"), head=FIX)
     lab.act("Reviewer", "accept", keep_approval=True)
     record = lab.board()[card]["acceptance"]["pulls"][PR]
     assert record["approved_head"] == HEAD and record["head"] == FIX
-    assert route(Replay(lab)) == "skip"
+    assert route(delivery_replay(lab)) == "skip"
+
+
+def test_task_edit_before_review_collection(tmp_path):
+    lab = Lab(tmp_path)
+    card = intake(lab)
+    lab.forge.publish(lab.active("Developer"))
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    lab.forge.report(lab.active("Reviewer"))
+    lab.forge.approve()
+    issue = lab.forge.issues[ISSUE]
+    old = issue["body"]
+    issue["body"] = "Hold until tomorrow"
+    lab.act("Reviewer", "accept")
+    replay = delivery_replay(lab)
+    assert route(replay) == "judgment"
+    issue["body"] = old
+    assert route(replay) == "judgment"
+    assert not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("change", ["description", "push"])
+def test_corrected_operator_delivery_needs_current_proof(tmp_path, change):
+    from .test_conflict_approval import FIX, return_conflict
+    from .test_manager import republish
+
+    lab = Lab(tmp_path)
+    card, pull, note, text = self_review(lab)
+    note.update(body=text, html_url=PR + "#issuecomment-4")
+    pull["comments_log"].append(note)
+    assert route(delivery_replay(lab)) == "confirm"
+    lab.engine.tick()
+    return_conflict(lab)
+    pull["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
+    republish(lab, FIX)
+    lab.forge.report(lab.active("Reviewer"), head=FIX)
+    lab.act("Reviewer", "accept", keep_approval=True)
+    lab.boot()
+    row = lab.board()[card]
+    record = row["acceptance"]["pulls"][PR]
+    assert record["approved_head"] == HEAD
+    assert record["approved_pushed_at"] == "2026-03-01T09:30:00Z"
+    assert record["pushed_at"] == "2026-03-01T11:00:00Z"
+    delivery_replay(lab).manager.preflight(row)
+    if change == "description":
+        pull["body"] += " Hold until tomorrow"
+    else:
+        pull["head"]["pushed_at"] = "2026-03-01T12:00:00Z"
+    with pytest.raises(InvalidAgreement):
+        delivery_replay(lab).manager.preflight(row)
+
+
+@pytest.mark.parametrize("stage", ["scan", "close", "fresh", "tie"])
+def test_ineligible_goal_closure_orders_reply(tmp_path, stage):
+    lab, card, _, _ = test_planning.candidate(tmp_path)
+    reply = test_planning.approve(lab, card)
+    reply.update(body=suggestion(lab, card), created_at=reply["updated_at"])
+    replay = Replay(lab)
+    if stage == "close":
+        assert route(replay) == "confirm"
+    when = {"fresh": "04:30", "tie": "05:00"}.get(stage, "05:30")
+    test_planning.completed_umbrella(lab, state_reason="not_planned", closed_at=f"2026-01-01T{when}:00Z")
+    if stage == "close":
+        with pytest.raises(InvalidAgreement):
+            lab.tool("close", card=card)
+    elif stage == "fresh":
+        assert route(replay) == "confirm"
+        lab.tool("close", card=card)
+        assert lab.board()[card]["closed"]
+        return
+    else:
+        assert route(replay) == "judgment"
+    assert not lab.board()[card]["acceptance"]
+
+
+def test_fresh_goal_reply_after_superseded_approval(tmp_path):
+    lab, card, _, _ = test_planning.candidate(tmp_path)
+    reply = test_planning.approve(lab, card)
+    reply.update(body=suggestion(lab, card), created_at=reply["updated_at"])
+    issue = test_planning.completed_umbrella(
+        lab, state_reason="not_planned", closed_at="2026-01-01T05:30:00Z"
+    )
+    when = "2026-01-01T06:00:00Z"
+    fresh = dict(reply, html_url=ISSUE + "#issuecomment-456", created_at=when, updated_at=when)
+    issue["comments_log"].append(fresh)
+    assert route(Replay(lab)) == "confirm"
+    assert lab.board()[card]["acceptance"]["comment"] == fresh["html_url"]
+    lab.tool("close", card=card)
+    assert lab.board()[card]["closed"]
+
+
+def test_recover_app_close_after_automatic_goal_approval(tmp_path):
+    lab, card, _, _ = test_planning.candidate(tmp_path)
+    reply = test_planning.approve(lab, card)
+    reply.update(body=suggestion(lab, card), created_at=reply["updated_at"])
+    assert route(Replay(lab)) == "confirm"
+    lab.forge.lose_close = True
+    with pytest.raises(Error, match="lost acknowledgement"):
+        lab.tool("close", card=card)
+    test_planning.completed_umbrella(
+        lab, closed_by={"login": "example[bot]"}, closed_at="2026-01-01T05:30:00Z"
+    )
+    lab.boot()
+    lab.tool("close", card=card)
+    assert lab.board()[card]["closed"]
+    assert sum(event.get("action") == "close" for event in lab.trace) == 1
+
+
+def test_report_closed_as_not_planned_before_architect_dispatch(tmp_path):
+    lab = Lab(tmp_path)
+    card = test_reports.start(lab)
+    test_reports.propose(lab)
+    test_reports.reply(lab, text=suggestion(lab, card))
+    assert route(Replay(lab)) == "confirm"
+    lab.forge.issues[ISSUE].update(state="closed", state_reason="not_planned")
+    lab.boot()
+    lab.engine.dispatch()
+    assert not lab.pending
+    lab.engine.reconcile()
+    assert not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("missing", ["repo", "ref", "activity", "submission"])
+def test_incomplete_branch_or_review_time(tmp_path, missing):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    lab.forge.approve()
+    replay = delivery_replay(lab)
+    pull = lab.forge.pulls[PR]
+    if missing == "activity":
+        replay.routes[REPO + "/activity"].clear()
+    elif missing == "submission":
+        del pull["reviews"][0]["submitted_at"]
+    else:
+        pull["head"][missing] = None
+    assert route(replay) == "judgment"
+    assert not lab.board()[card]["acceptance"]
+
+
+def test_conditional_change_request_needs_judgment(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    lab.forge.approve()
+    lab.forge.pulls[PR]["reviews"][0].update(
+        state="CHANGES_REQUESTED", body="Hold until tomorrow. Do not start any work yet."
+    )
+    assert route(delivery_replay(lab)) == "judgment"
+    lab.engine.dispatch()
+    assert not lab.pending and lab.board()[card]["phase"] == "approval"

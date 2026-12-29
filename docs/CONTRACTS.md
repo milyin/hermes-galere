@@ -204,7 +204,13 @@ Cards can offer one line for a new conversation comment. Each line starts with `
 
 A copied line grants no permission by itself. The [review handler](../galere/decisions.py) checks the operator account, exact discussion and publication order. It sends ordinary prose, quoted or edited commands, ambiguous stacks and conflicting messages for judgment. The existing Manager tools remain available for those decisions. Closing an umbrella as completed after the successful review remains a separate [form of agreement](CARDS.md#when-can-i-close-a-goal).
 
-For routine deliveries the handler needs a signed Developer publication and successful independent review of the same set and heads. It checks each current formal approval from the configured operator. Another account’s review cannot grant consent. A single current change request follows the decision’s configured revision route with the feedback permalink. Additional text on an approval requires judgment. The queue checks the recorded issue and PR activity, approved revision and signed review again before publishing.
+For routine deliveries the handler needs a signed Developer publication and successful independent review of the same PRs and heads. The task title and body must match at the start of review, collection and confirmation. Each formal operator decision needs a known source repository, branch and current head push strictly before the review submission. Another account’s review cannot grant consent.
+
+A single current **Request changes** review with an empty body or the exact `Galère revise PR <full PR URL> <full head SHA>` line follows the configured revision route once with its permalink. Prose on either an approval or a change request requires judgment. For example, “Hold until tomorrow” must leave the card pending.
+
+The queue checks issue and PR activity, the approved revision and signed review again before publishing. When consent carries across a conflict, the original approval still covers its original head. The queue checks the corrected head against the new signed review, PR description and branch push.
+
+A closure that cannot establish agreement supersedes earlier goal replies. The handler needs a new reply strictly after that closure and checks the order again at card closure. Closing a report as **not planned** stops the Architect from applying an earlier agreement.
 
 ### Report discussions
 

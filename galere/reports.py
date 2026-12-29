@@ -163,6 +163,8 @@ def preflight(manager, run):
     row = _active(manager, run)
     issue = manager.gh.issue(row["source"])
     if run["config"]["report_stage"] == "apply":
+        if issue["state"] == "closed" and issue.get("state_reason") == "not_planned":
+            raise InvalidAgreement("The report was closed as not planned. Revisit the proposal on the issue.")
         accepted = row["acceptance"]
         if not accepted or decision(manager, row, issue, accepted["comment"]) != accepted:
             raise InvalidAgreement("The operator’s decision changed. Revisit the proposal on the issue.")

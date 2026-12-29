@@ -90,7 +90,11 @@ assert decisions.apply(manager, scan, source) == "confirm"
 
 Only pending decisions appear in the preview. Apply one source at a time. The handler rechecks the affected evidence before a transition. A later read can change the outcome. A known wait stays quiet. Retry an incomplete read with a fresh scan. Refer ambiguous text, changed publications and older cards missing exact review receipts for judgment. The handler never calls a model, posts on GitHub or integrates a PR.
 
-In the withdrawal replay, an operator adds an inline hold after the initial scan and the card stays at the decision. Repeat the hold after confirmation and the queue supervisor stops before checkout. The conflict replay advances the real target while keeping the PR’s old base SHA. A generated conflict reaches the queue and a source conflict returns to development with the filename.
+In the withdrawal replay, an operator adds an inline hold after the initial scan and the card stays at the decision. Repeat the hold after confirmation and the queue supervisor stops before checkout. Edit the task between the signed review and collection, omit the branch or review time, or include “Hold until tomorrow” in a change request. Each case must return `judgment`. After a reviewed conflict correction, edit the PR description or push the same head again. Both changes must stop queue preflight.
+
+On a reviewed goal, close as **not planned** before scanning or between confirmation and card closure. A copied approval from before the closure must fail in both cases. A new reply after closure can succeed. An interrupted close by the App must recover without a second write. Repeat the contrary closure on a report before dispatch and check that the Architect does not start.
+
+The conflict replay advances the real target while keeping the PR’s old base SHA. A generated conflict reaches the queue and a source conflict returns to development with the filename.
 
 ### Pipelines and project planning
 

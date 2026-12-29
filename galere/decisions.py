@@ -73,6 +73,7 @@ def _reply(note, url, subject, after):
 
 
 def _issue(case, operator):
+    closure = None
     if case["wait"] == "proposal":
         if case["issue"]["state"] != "open":
             return "judgment", None
@@ -93,6 +94,11 @@ def _issue(case, operator):
     ]
     if not replies:
         return "wait", None
+    if closure:
+        # A later edit to an old message might be a withdrawal.
+        if any(not note.get("created_at") or edited(note) != note["created_at"] for note in replies):
+            return "judgment", None
+        replies = [note for note in replies if roadmap.after_closure(case["issue"], note)]
     if len(replies) != 1:
         return "judgment", None
     return _reply(replies[0], case["source"], subject, after)
@@ -121,7 +127,9 @@ def _pull(url, pull, receipt, operator):
         return "judgment", None
     comments = [n for n in pull["comments_log"] if actor(n) == operator]
     reviews = [n for n in pull["reviews"] if actor(n) == operator]
-    if pull["head"]["repository"] and pull["head"]["ref"] and not pull["pushed_at"] and (comments or reviews):
+    if (comments or reviews) and not (
+        pull["head"]["repository"] and pull["head"]["ref"] and pull["pushed_at"]
+    ):
         return "judgment", None
     if actor(pull) == operator and comments and not reviews:
         if len(comments) != 1 or "pull_request_review_id" in comments[0]:
@@ -137,11 +145,13 @@ def _pull(url, pull, receipt, operator):
         or not re.fullmatch(re.escape(url) + r"#pullrequestreview-[1-9][0-9]*", last["html_url"], re.I)
         or last.get("commit_id") != head
         or (last.get("updated_at") and last["updated_at"] != last.get("submitted_at"))
-        or (pull["pushed_at"] and (last.get("submitted_at") or "") <= pull["pushed_at"])
+        or (last.get("submitted_at") or "") <= pull["pushed_at"]
         or any(edited(n) > edited(last) for n in reviews[:-1])
     ):
         return "judgment", None
     if last["state"] == "CHANGES_REQUESTED":
+        if last["body"] and last["body"] != "Galère revise " + _pr(url, head):
+            return "judgment", None
         return "feedback", last["html_url"]
     if last["state"] == "DISMISSED":
         return "wait", None

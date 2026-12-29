@@ -7,7 +7,7 @@ import re
 
 from . import cards, conflicts, issue_dependencies, reports, roadmap, scheduler, steps
 from . import pipelines as flow
-from .config import UMBRELLA
+from .config import UMBRELLA, selected_app
 from .github import (
     Apps,
     InvalidAgreement,
@@ -347,7 +347,17 @@ class Manager:
             ]
         return receipt
 
+    def _task_revision(self, run):
+        issue = self.gh.issue_record(run["context"]["source"])
+        return roadmap.fingerprint(issue["title"], issue["body"])
+
     def before_review(self, run):
+        """Keep the original scope even if checking the reply has to be retried."""
+        if run["context"].get("fresh_review"):
+            self._before_fresh_review(run)
+        return {"task_revision": self._task_revision(run)}
+
+    def _before_fresh_review(self, run):
         """Identical signatures can recur. Exclude publications predating this review."""
         key = "restart-review-" + run["card"]
         publications = "restart-publications-" + run["card"]
@@ -458,7 +468,7 @@ class Manager:
         self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
         return True
 
-    def check_review(self, run, links):
+    def check_review(self, run, links, *, original=None):
         """Check the current reviewer's own publication before asking for approval."""
         urls = deliveries(self.cfg, links)
         if not urls:
@@ -488,8 +498,9 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             delivery = cards.latest_publication(tx, run["card"], run["generation"])
         published = delivery.get("delivery_heads", {})
-        issue = self.gh.issue_record(run["context"]["source"])
-        task_revision = roadmap.fingerprint(issue["title"], issue["body"])
+        task_revision = (original or {}).get("task_revision")
+        if task_revision != self._task_revision(run):
+            task_revision = None
         reviews = {}
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
@@ -514,6 +525,7 @@ class Manager:
                 review=note["html_url"],
                 review_digest=digest(note),
                 author=actor(pull),
+                pushed_at=self.gh.head_pushed_at(pull) if run["context"].get("conflict") else None,
                 task_revision=task_revision,
                 published=bool(restarted)
                 or (published.keys() == set(urls) and published[url] == pull["head"]["sha"]),
@@ -616,8 +628,9 @@ class Manager:
         if edited(report) > edited(review):
             raise InvalidAgreement("The report changed after its review")
 
-    def _report(self, row, issue, decision):
-        repo = reference(self.cfg, issue["html_url"])[0]["name"]
+    def _report(self, row, issue, decision, *, automatic=False):
+        repository = reference(self.cfg, issue["html_url"])[0]
+        repo = repository["name"]
         comments = issue["comments_log"]
         url = row["links"].get("report")
         report = next((i for i in comments if url and i["html_url"] == url), None)
@@ -644,6 +657,17 @@ class Manager:
                 ):
                     raise InvalidAgreement("Read the latest operator comment before closing.")
             closure = roadmap.closure(issue, report, self.operator)
+            if decision and closure and closure.get("reason"):
+                app = selected_app(self.cfg, repository, "GitHubManager")
+                closer = (issue.get("closed_by") or {}).get("login") or ""
+                recovering = (
+                    row["acceptance"]
+                    and issue.get("state_reason") == "completed"
+                    and closer.casefold() == app["slug"].casefold() + "[bot]"
+                )
+                strict = automatic or "operator_activity" in (row["acceptance"] or {})
+                if not recovering and not roadmap.after_closure(issue, decision, strict=strict):
+                    raise InvalidAgreement("Obtain a fresh operator reply after the umbrella closure.")
             if not decision:
                 if not closure:
                     raise InvalidAgreement(
@@ -728,7 +752,7 @@ class Manager:
                 raise Error("Wait for the Architect to propose a plan for this report.")
             if not decision and not cards.tracking(row):
                 raise Error("A report needs the operator's agreement on the issue")
-            accepted["report"] = self._report(row, issue, decision)
+            accepted["report"] = self._report(row, issue, decision, automatic=bool(automatic))
         if automatic and urls:
             accepted["task_revision"] = roadmap.fingerprint(issue["title"], issue["body"])
         if urls or (automatic and cards.tracking(row)):
@@ -819,24 +843,27 @@ class Manager:
         return decision
 
     def _verify_activity(self, row, url, pull, record):
-        if "operator_activity" in record and record["operator_activity"] != self._operator_activity(pull):
+        if ("operator_activity" in record or "approved_head" in record) and record.get(
+            "operator_activity"
+        ) != self._operator_activity(pull):
             raise InvalidAgreement("Operator input changed after the original approval.")
-        if "approved_head" in record or "author" not in record:
+        if "author" not in record:
             return
         if digest(pull) != record["description"]:
             raise InvalidAgreement("The reviewed PR description changed.")
         if actor(pull) != record["author"] or (
-            not pull["merged"] and self.gh.head_pushed_at(pull) != record["pushed_at"]
+            not pull["merged"]
+            and (not record.get("pushed_at") or self.gh.head_pushed_at(pull) != record["pushed_at"])
         ):
             raise InvalidAgreement("The PR author or branch activity changed.")
+        if "approved_head" in record:
+            return  # _verify_retained checks the fresh review and its predecessors.
         repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
         self._verify_signed_review(self._authors(row, "Reviewer"), repo, notes, record)
 
     def _verify_retained(self, row, url, pull, record, decision, reviewer=None):
         """The operator covered the original head. A fresh review covers this exact correction."""
-        if record.get("operator_activity") != self._operator_activity(pull):
-            raise InvalidAgreement("Operator input changed after the original approval.")
         if "comment_digest" in record:
             # The original push was checked at confirmation. Its comment must still be intact.
             note = evidence(pull["comments_log"], record["approval"], self.operator)
@@ -983,6 +1010,7 @@ class Manager:
             if pull["head"]["sha"] != record["head"]:
                 raise InvalidAgreement("The merged revision differs from the approved delivery.")
             if "approved_head" in record:
+                self._verify_activity(row, url, pull, record)
                 self._verify_retained(row, url, pull, record, decision)
                 continue
             if "comment_digest" in record:

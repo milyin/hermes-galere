@@ -375,7 +375,27 @@ def _review_receipt(run, result, reviews):
     previous = conflict["evidence"]
     pulls = {}
     for url, old in previous["pulls"].items():
-        resolution = {key: reviews[url][key] for key in ("head", "review", "review_digest")}
+        fresh = reviews[url]
+        resolution = {key: fresh[key] for key in ("head", "review", "review_digest")}
+        if "task_revision" in previous and (
+            not fresh["published"] or fresh["task_revision"] != previous["task_revision"]
+        ):
+            return receipt
+        if "author" in old or "comment_digest" in old:
+            # Keep consent tied to the original push. Bind queue checks to the correction.
+            if not fresh["pushed_at"] or fresh["author"] != old.get("author", previous["operator"]):
+                return receipt
+            if (
+                "comment_digest" in old
+                and "description" in old
+                and old["description"] != fresh["description"]
+            ):
+                return receipt
+            if "approved_head" not in old and "pushed_at" in old:
+                resolution["approved_pushed_at"] = old["pushed_at"]
+            resolution.update(
+                author=fresh["author"], description=fresh["description"], pushed_at=fresh["pushed_at"]
+            )
         record = dict(old, approved_head=old.get("approved_head", old["head"]), **resolution)
         if "approved_head" in old:
             prior = {key: old[key] for key in ("head", "review", "review_digest")}
@@ -399,7 +419,7 @@ def _publication(manager, run, result, raw, output, original, check):
                 return manager.check_delivery(run, refs)
     elif output == "review":
         if ctx.get("source"):
-            reviews = manager.check_review(run, result.get("links", ctx["links"]))
+            reviews = manager.check_review(run, result.get("links", ctx["links"]), original=original)
             if reviews:
                 return _review_receipt(run, result, reviews)
     elif output in {"proposal", "plan"}:
@@ -574,9 +594,15 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
             check()
-            if run["context"].get("fresh_review"):
+            if (
+                run["purpose"] != "dialogue"
+                and run["context"].get("source")
+                and steps.has(run["config"], "review")
+            ):
                 cfg = run["context"]["project"]
-                Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_review(run)
+                original = Manager(
+                    store, run["project"], GitHub(cfg, grants, apps.client), cfg
+                ).before_review(run)
                 check()
             if report_stage:
                 log.write(
