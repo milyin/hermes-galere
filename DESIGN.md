@@ -141,4 +141,6 @@ The [scenario library](docs/TESTING.md#starter-scenarios) includes examples adap
 
 ## Later work
 
+The [GitHub intake investigation](docs/investigations/github-intake/README.md) examines which decisions Galère can verify mechanically and when the GitHub Manager still needs to interpret operator instructions.
+
 Claude, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the current scope.
