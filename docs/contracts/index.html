@@ -327,6 +327,10 @@
 <td>Save the reason. A <code>question</code> link opens a Forum topic with the source, the operator and the GitHub Manager. The Manager derives dependencies from issue and PR discussions. The Technician can add prerequisites from a blocked Worker’s reason and hand the wait to the scheduler in one transaction.</td>
 </tr>
 <tr>
+<td><code>card.quiet_host</code></td>
+<td>The operator can <a href="/hermes-galere/docs/cards/#wait-for-a-quiet-host">start a CPU wait</a> for the current blocked Worker result if its captured choice permits it and there is no linked question. Keep the saved work and continue at the same step.</td>
+</tr>
+<tr>
 <td><code>card.retry</code>, <code>card.route</code></td>
 <td>Retry an interrupted step, request revision at a decision or ask for umbrella reassessment. Use restart to select a step. The Manager may release a Worker block. Operational stalls belong to the Technician.</td>
 </tr>
