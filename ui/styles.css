@@ -1687,6 +1687,11 @@
   border-radius: 8px;
   padding: 13px 15px;
 }
+.gl-approval-reply code {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: all;
+}
 .gl-root .gl-name {
   min-height: 26px;
 }

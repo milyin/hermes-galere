@@ -152,7 +152,7 @@ def _discussion(manager, url, record):
     return result
 
 
-def _delivery(manager, row, url, heads):
+def _delivery(manager, row, url, heads, *, inspect=True):
     pull = manager.gh.pull(url, verify_counts=True)
     repo = reference(manager.cfg, url, "pull")[0]
     head, base = pull["head"], pull["base"]
@@ -191,7 +191,8 @@ def _delivery(manager, row, url, heads):
             raise Unavailable("Waiting for the merge commit and destination.")
         result["integrated"] = commit == target or manager.gh.advanced(repo["name"], commit, target)
     if (
-        row["phase"] == "approval"
+        inspect
+        and row["phase"] == "approval"
         and cards.current(row).get("wait") == "delivery"
         and not (row["run"] or row["hold"])
     ):
@@ -205,8 +206,6 @@ def _delivery(manager, row, url, heads):
 def _source(manager, case, row, heads):
     url = case["source"]
     issue = manager.gh.issue(url)
-    if "comments" in issue and len(issue["comments_log"]) != issue["comments"]:
-        raise Unavailable("The discussion changed while reading comments.")
     tags = labels(issue)
     case["issue"] = dict(
         **_discussion(manager, url, issue),
@@ -236,18 +235,26 @@ def _source(manager, case, row, heads):
         case["objective"] = objective
 
 
-def _related(manager, case, row, heads):
+def _related(manager, case, row, heads, *, inspect=True):
     case.update(hold=row["hold"], run=row["run"], links=row["links"], acceptance=row["acceptance"])
     case["dependencies"] = row["dependencies"]
     case["require_closed"] = row["require_closed"]
     case["board_waiting"] = row["waiting"]
+    if row["phase"] in {"approval", "report_decision"}:
+        case["wait"] = cards.current(row).get("wait")
+        case["position"] = roadmap.fingerprint(row["snapshot"], row["selection"])
+        with manager.store.transaction(read=True) as tx:
+            case["feedback"] = tx.option("feedback-" + row["id"], [])
+            if case["wait"] == "delivery":
+                receipt = cards.latest_publication(tx, row["id"], row["generation"])
+                case["review"] = receipt.get("review_evidence", {})
     case["pulls"] = {}
     case["prerequisites"] = {}
     for link in pull_links(row["links"]):
         try:
             link = canonical(manager.cfg, link, "pull")
             if link not in case["pulls"] and link not in case["problems"]:
-                case["pulls"][link] = _delivery(manager, row, link, heads)
+                case["pulls"][link] = _delivery(manager, row, link, heads, inspect=inspect)
         except (Error, KeyError, TypeError) as exc:
             case["problems"][link] = _problem(exc)
     for link, edge in row["issue_dependencies"].items():
@@ -289,15 +296,22 @@ def _tracked(tx, project):
     return {r["source"].casefold(): r for r in table.values() if r["source"]}
 
 
+def last_pause(tx, project):
+    return tx.one(
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE project=? AND kind='project.paused'", project
+    )["seq"]
+
+
 def collect(manager):
     """Collect once with the scheduled Manager's existing App grants. Never reuse a previous scan."""
     with manager.store.transaction(read=True) as tx:
         project = tx.project(manager.project)
         tracked = _tracked(tx, manager.project)
-        start = tx.one("SELECT COALESCE(MAX(seq), 0) AS seq FROM events")["seq"]
+        pause = last_pause(tx, manager.project)
     scan = dict(
         project=manager.project,
         revision=project["revision"],
+        pause=pause,
         operator=manager.operator,
         branches=roadmap.branches(manager.cfg),
         heads={},
@@ -369,19 +383,46 @@ def collect(manager):
     with manager.store.transaction(read=True) as tx:
         current = tx.project(manager.project)
         # A pause followed by resume leaves the revision and running flag unchanged.
-        interrupted = tx.one(
-            "SELECT 1 FROM events WHERE seq>? AND project=? AND kind='project.paused' LIMIT 1",
-            start,
-            manager.project,
-        )
         if (
-            interrupted
+            last_pause(tx, manager.project) != pause
             or current["paused"]
             or current["revision"] != project["revision"]
             or _tracked(tx, manager.project) != tracked
         ):
             scan.update(status="stale", cases={}, heads={})
     return scan
+
+
+def recheck(manager, row, scan):
+    """Refresh a single pending decision after Git inspection, without another discovery or trial."""
+    source = row["source"]
+    case = scan["cases"][source]
+    reader = Manager(manager.store, manager.project, _Reads(manager), manager.cfg, apps=manager.apps)
+    targets = {reference(manager.cfg, url)[0]["name"] for url in case["pulls"]}
+    if cards.tracking(row) or row["issue_dependencies"]:
+        targets.update(scan["branches"])
+    heads = {r["name"]: reader.gh.target(r) for r in manager.cfg["resources"] if r["name"] in targets}
+    if any(heads[name] != scan["heads"].get(name) for name in targets):
+        raise Unavailable("The destination moved. Refresh the scan.")
+    live = dict(source=source, problems={})
+    _related(reader, live, row, heads, inspect=False)
+    _source(reader, live, row, heads)
+
+    # Conflict inspection is separate. GitHub may also catch up to a stable live tip.
+    def evidence(pulls):
+        results = {}
+        for url, pull in pulls.items():
+            facts = pull.copy()
+            facts.pop("conflict", None)
+            if pull["base"]["ref"] == pull["target"]:
+                facts["base"] = {"ref": pull["target"]}
+            results[url] = facts
+        return results
+
+    if evidence(live.pop("pulls")) != evidence(case["pulls"]) or any(
+        case.get(key) != value for key, value in live.items()
+    ):
+        raise Unavailable("The decision evidence changed. Refresh the scan.")
 
 
 def preview(scan):

@@ -357,7 +357,7 @@ def _updates(manager, run, result):
 
 
 def _review_receipt(run, result, reviews):
-    receipt = {"reviewed_pulls": list(reviews)}
+    receipt = {"reviewed_pulls": list(reviews), "review_evidence": reviews}
     conflict = run["context"].get("conflict")
     if not conflict:
         return receipt
@@ -375,7 +375,8 @@ def _review_receipt(run, result, reviews):
     previous = conflict["evidence"]
     pulls = {}
     for url, old in previous["pulls"].items():
-        record = dict(old, approved_head=old.get("approved_head", old["head"]), **reviews[url])
+        resolution = {key: reviews[url][key] for key in ("head", "review", "review_digest")}
+        record = dict(old, approved_head=old.get("approved_head", old["head"]), **resolution)
         if "approved_head" in old:
             prior = {key: old[key] for key in ("head", "review", "review_digest")}
             record["prior_reviews"] = [*old.get("prior_reviews", []), prior]
@@ -399,7 +400,7 @@ def _publication(manager, run, result, raw, output, original, check):
     elif output == "review":
         if ctx.get("source"):
             reviews = manager.check_review(run, result.get("links", ctx["links"]))
-            if reviews and ctx.get("fresh_review"):
+            if reviews:
                 return _review_receipt(run, result, reviews)
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}

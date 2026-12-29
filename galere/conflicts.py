@@ -97,12 +97,14 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
             tx.set_option(key, {**tx.option(key, {}), url: pair})
 
 
-def revise(manager, row, conflict):
+def revise(manager, row, conflict, *, automatic=None):
     """Commit a verified conflict only if the same decision is still pending."""
     with manager.store.transaction("GitHubManager") as tx:
         project = tx.project(manager.project)
         current = tx.card(row["id"], manager.project)
         manager.check_settings(tx, current)
+        if automatic:
+            automatic.guard(tx, current)
         if (
             project["paused"]
             or current["hold"]

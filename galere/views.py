@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, queues, terminal
+from . import VERSION, card_names, cards, decisions, diagnostics, forum, host, pipelines, queues, terminal
 from .app_settings import service_apps
 from .config import settings
 from .scheduler import WORKER_SLOT, slots
@@ -115,6 +115,9 @@ def card_views(tx, project):
                 row["in_project_queue"] = not destinations.isdisjoint(queues.targets(row).values())
             if step.get("wait") == "objective":
                 row["objective_closure"] = _objective_closure(tx, row, cfg["operator"])
+            if step.get("wait") and row["source"] and not row["hold"] and not row["run"]:
+                if replies := decisions.suggestions(tx, row, step["wait"], cfg["operator"]):
+                    row["approval_replies"] = replies
     return rows
 
 

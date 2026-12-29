@@ -30,7 +30,7 @@ from galere.prompts import signature
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
-from .fake import ISSUE, Forge, item, resolve_reasoning
+from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .token_stats_browser import forum_turns, standalone
 from .usability import browser
@@ -315,6 +315,60 @@ def issue_wait(w, folder):
     assert not w.failures
 
 
+def approval_reply(w, folder, *, proposal):
+    home = w.home
+    home.service.github = forge = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside")
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    forge.open()
+    issue = forge.issues[ISSUE]
+    title = "Reduce parser allocations" if proposal else "Keep the last selected project"
+    issue["title"] = title
+    Manager(home.store, project, forge).intake({"issue": ISSUE})
+    home.engine.tick(timers=False)
+    if proposal:
+        links = dict(task=ISSUE)
+        for key in ("report", "proposal"):
+            links[key] = ISSUE + "#issuecomment-" + str(len(links))
+            issue["comments_log"].append(
+                item(
+                    "example[bot]",
+                    links[key],
+                    signature(home.pending[0]),
+                    updated_at=f"2026-01-01T10:0{len(links)}:00Z",
+                )
+            )
+            home.finish("report" if key == "report" else "ready", links=links)
+            home.engine.tick(timers=False)
+        name = "proposal-approval"
+    else:
+        forge.publish(home.pending[0])
+        pull = forge.pulls[PR]
+        pull["comments_log"].append(item("example[bot]", PR + "#issuecomment-1", pull["body"]))
+        pull.update(user={"login": "operator"}, body=ISSUE)
+        home.finish(links=dict(task=ISSUE, delivery=PR))
+        home.engine.tick(timers=False)
+        forge.report(home.pending[0])
+        home.finish("accept")
+        name = "pr-approval"
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card " + title)
+    field = w.root.locator(".gl-approval-reply code")
+    expect(field).to_contain_text(links["proposal"] if proposal else HEAD)
+    w.audit(name)
+    w.root.locator(".gl-advice").screenshot(path=folder / f"{name}.png")
+    w.page.evaluate(
+        "Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => window.copied = text}})"
+    )
+    w.click("Copy approval")
+    assert w.page.evaluate("window.copied") == field.inner_text()
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit(name + "-phone")
+    assert not w.failures
+
+
 def umbrella_decision(w, folder):
     home = w.home
     home.service.github = forge = Forge(lambda *args, **kw: None)
@@ -356,6 +410,9 @@ def umbrella_decision(w, folder):
         assert w.link("Read latest review").geturl() == links["report"]
         assert w.link("Read plan").geturl() == links["plan"]
         w.audit(name)
+        expect(w.root.get_by_role("button", name="Copy approval")).to_have_count(
+            int(name != "umbrella-completed")
+        )
         if name != "umbrella-completed":
             w.root.locator(".gl-advice").screenshot(path=folder / f"{name}.png")
         w.close()
@@ -1019,6 +1076,9 @@ if __name__ == "__main__":
         gallery(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         merge_queues(browser(stack, pw, target, Path(tmp)), args.output)
+    for proposal in (True, False):
+        with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+            approval_reply(browser(stack, pw, target, Path(tmp)), args.output, proposal=proposal)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:

@@ -133,7 +133,7 @@ class Forge:
             raise GitHubResponseError(404, "GET", "/issues/unknown")
         return self.issue(url)
 
-    def pull(self, url):
+    def pull(self, url, *, verify_counts=False):
         if url not in self.pulls:
             from galere.github import GitHubResponseError
 

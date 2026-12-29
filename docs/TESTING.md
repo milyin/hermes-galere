@@ -76,6 +76,22 @@ The collector checks conversation and inline counts independently. If GitHub rep
 
 The two-repository discovery fixture makes 11 GETs including a second page of results. The active task with two deliveries makes 16 including a second page of inline comments and a branch activity check. Two tasks sharing one external merge prerequisite use eight GETs in total. The collector shares reads only within one scan. Conflict checks reread the head and destination after Git inspection.
 
+### Replay review decisions
+
+Run `python -m pytest -q tests/test_decisions.py tests/test_approval_conflicts.py tests/test_conflict_approval.py`. The [decision tests](../tests/test_decisions.py) exercise the real card transitions with simulated GitHub reads and disposable Git repositories. The handler is separate from scheduled intake. For a reviewed fixture with one unconditional operator approval, compare the proposed action before applying it.
+
+```python
+from galere import decisions, intake
+
+scan = intake.collect(manager)
+assert not intake.compare(decisions.preview(scan), {source: "confirm"})
+assert decisions.apply(manager, scan, source) == "confirm"
+```
+
+Only pending decisions appear in the preview. Apply one source at a time. The handler rechecks the affected evidence before a transition. A later read can change the outcome. A known wait stays quiet. Retry an incomplete read with a fresh scan. Refer ambiguous text, changed publications and older cards missing exact review receipts for judgment. The handler never calls a model, posts on GitHub or integrates a PR.
+
+In the withdrawal replay, an operator adds an inline hold after the initial scan and the card stays at the decision. Repeat the hold after confirmation and the queue supervisor stops before checkout. The conflict replay advances the real target while keeping the PR’s old base SHA. A generated conflict reaches the queue and a source conflict returns to development with the filename.
+
 ### Pipelines and project planning
 
 Run `python -m tests.replay docs/scenarios/workflow-at-dispatch.yaml` to change the Reviewer from Codex to Copilot and add a new result while a second card waits for the same slot. The [dispatch tests](../tests/test_dispatch.py) change pipeline defaults, instructions and Worker names before and after the first reservation. They check shared definitions, rollback after an interrupted start, dependency gates, current permissions and operator conversations with a retired Worker. The [pipeline tests](../tests/test_pipelines.py) rename pipelines and Workers, change the route after a declined review, capture a project revision and replay a custom testing step. They check malformed replies, outage recovery and retry limits. The [conditional testing replay](scenarios/conditional-testing.yaml) is a short example of how to exercise a project-specific result.

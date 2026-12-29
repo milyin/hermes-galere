@@ -192,6 +192,20 @@ When a GitHub card restarts at a selected step, a subsequent Reviewer can rechec
 
 A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a Developer report without a PR follow the discussion protocol below. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. The queue preserves approved heads. A head change requires fresh approval unless the Reviewer explicitly preserves it after a queue conflict as described above. The Manager checks merged target branches and later requests for changes before closing. A lost closure acknowledgement causes a fresh read.
 
+### Explicit GitHub decisions
+
+Cards can offer one line for a new conversation comment. Each line starts with `Galère approve`. Keep the entire line intact, including the final revision. For an explicit request to revisit the same result, replace only `approve` with `revise`. Use the original discussion for questions and any additional instructions.
+
+| Where to reply | Subject after the verb |
+| --- | --- |
+| PR opened by the operator | `PR`, the full PR URL and the full reviewed head SHA |
+| Report issue | `proposal`, the proposal permalink and the SHA-256 digest of its text |
+| Umbrella | `goal`, the independent review permalink and the fingerprint of the assessed goal, reviewed targets and review text digest |
+
+A copied line grants no permission by itself. The [review handler](../galere/decisions.py) checks the operator account, exact discussion and publication order. It sends ordinary prose, quoted or edited commands, ambiguous stacks and conflicting messages for judgment. The existing Manager tools remain available for those decisions. Closing an umbrella as completed after the successful review remains a separate [form of agreement](CARDS.md#when-can-i-close-a-goal).
+
+For routine deliveries the handler needs a signed Developer publication and successful independent review of the same set and heads. It checks each current formal approval from the configured operator. Another account’s review cannot grant consent. A single current change request follows the decision’s configured revision route with the feedback permalink. Additional text on an approval requires judgment. The queue checks the recorded issue and PR activity, approved revision and signed review again before publishing.
+
 ### Report discussions
 
 Suppose a Developer posts an investigation as comment 1001. The Architect recommends keeping the current plan in a signed comment 1002 on the same issue. The `propose` operation declares `publish: proposal` on `ready`, so the reply must include `links.proposal`.

@@ -67,7 +67,7 @@ The Architect checks what actually landed on the target branches. If more work i
 
 For example, one release goal requires two adapters to share a public API. Give each adapter its own umbrella and reference the common library task from both. The library task runs once. Even after both adapters pass review, the release Reviewer must reject two incompatible APIs. The Architect plans the correction, then the whole release is assessed and reviewed again.
 
-At **Whole goal decision**, choose **Read latest review** and check the plan. To approve the whole goal, use **Open umbrella issue** and close it as **completed** from your configured operator account. You can also approve in an issue comment. Either action must follow the latest successful independent review.
+At **Whole goal decision**, choose **Read latest review** and check the plan. To approve the whole goal, use **Open umbrella issue** and close it as **completed** from your configured operator account. You can also approve in an issue comment. Either action must follow the latest successful independent review. For a comment tied to that result, choose **Copy approval** and paste the complete line in a new issue comment. It identifies the review, assessed goal and reviewed target revisions.
 
 ![The decision card links to the umbrella, latest review and plan](images/umbrella-decision.png)
 
@@ -242,6 +242,10 @@ An investigation can finish with measurements, an audit or an explanation. In th
 3. Read the Architect’s new comment. Continue the discussion there until you agree. Explicitly approve the latest proposal. A reaction, private chat or agreement with the measurements alone leaves the plan undecided.
 4. The Architect records the approved decision in each affected umbrella, creating one if agreed. The Architect decides when it has applied everything you agreed to. Galère checks that the linked updates were signed by the Architect after your approval and that your decision is still current, then closes the investigation. The card links to the updated plans. Follow-up tasks and the umbrellas have their own completion checks.
 
+To approve the exact proposal you read, open the card and choose **Copy approval**. Post the whole line in a new comment on the issue. If the Architect amends the proposal, wait for a fresh proposal and copy the new decision.
+
+![The proposal decision links to the report and shows the exact reply to copy](images/proposal-approval.png)
+
 For example, a benchmark shows a slowdown for large inputs. The Architect suggests changing the public API.
 
 - **Correction** — “Keep the public API. Can we recover the performance internally?”
@@ -257,10 +261,14 @@ If you decide against new work, approve the proposal to record that conclusion. 
 For a GitHub card, follow the links in **Task and results**. Check the target branches, actual changes, tests and review. A PR’s **head** is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.
 
 - **Accept code.** Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as `Fixes #42` that could close the issue early.
-- **Approve a PR you opened yourself.** After the latest push, use your configured operator account to post a clear approval on the PR’s **Conversation** tab. “Approved” or “Looks good, please merge” is enough. You can leave out the commit ID. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval unless the Reviewer has preserved it for a trivial queue conflict. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.
+- **Approve a PR you opened yourself.** After the latest push, use your configured operator account to post a clear approval on the PR’s **Conversation** tab. Choose **Copy approval** on the card for a reply with the PR link and full commit ID. You can also use your own words, such as “Looks good, please merge.” The Manager interprets prose. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval unless the Reviewer has preserved it for a trivial queue conflict. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.
 - **Request changes.** Leave a clear comment on GitHub. Name the intended Worker if needed. The Manager can route new operator feedback back to a step. Review the new revision before accepting it.
 - **Approve a whole goal.** After the [latest independent review](#when-can-i-close-a-goal), close the umbrella as **completed** or approve the whole goal in an issue comment.
 - **Review a report without a PR.** [Discuss the next steps with the Architect](#decide-what-to-do-with-a-report) and approve the final plan on the original issue.
+
+![A new conversation comment can approve the operator’s own PR at the displayed commit](images/pr-approval.png)
+
+**Copy approval** only copies text. Check the linked result, then post a new comment as the configured operator. Use one comment per PR you opened. If the button is absent, use the usual review or discussion. Edits, quotations, conditions and competing messages need judgment. A later “hold until tomorrow” can stop a queued delivery even while GitHub shows an approval.
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 

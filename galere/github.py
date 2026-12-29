@@ -668,6 +668,8 @@ class GitHub:
         record = self.issue_record(url)
         repo, _, number = reference(self.cfg, url, "issues")
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
+        if "comments" in record and len(record["comments_log"]) != record["comments"]:
+            raise Unavailable("The discussion changed while reading comments.")
         return record
 
     def pull_record(self, url):
