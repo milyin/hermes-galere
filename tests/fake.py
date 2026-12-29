@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import httpx
 
-from galere import cards, prompts, reports, roadmap, runs, runtime, steps, workspace
+from galere import cards, prompts, protocol, reports, roadmap, runs, runtime, steps, workspace
 from galere.manager import InvalidAgreement, Manager
 from galere.projects import History
 from galere.scheduler import Scheduler, complete
@@ -91,12 +91,7 @@ def reply_evidence(store, run, gh, raw):
     except roadmap.Reassess as exc:
         return str(exc), {"reassess": True}
     except Error as exc:
-        return str(exc), {
-            "validation": {
-                "category": getattr(exc, "category", "evidence"),
-                "field": getattr(exc, "path", "/"),
-            }
-        }
+        return str(exc), {"validation": protocol.failure_facts(exc)}
 
 
 class Forge:

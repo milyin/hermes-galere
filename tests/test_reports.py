@@ -227,12 +227,17 @@ def test_recover_a_newly_published_proposal_after_a_lost_reply_and_reboot(tmp_pa
 
 
 def test_edited_report_during_review_requires_a_new_proposal(tmp_path):
+    from .test_cards import change
+
     lab = Lab(tmp_path)
+    change(lab, lambda c: c["prompt_templates"].update(approval_changed="Revisit consent"))
     key = start(lab)
     note = lab.forge.issues[ISSUE]["comments_log"][0]
     note["body"] = "New evidence\n" + note["body"]
     propose(lab)
     assert lab.board()[key]["phase"] == "report_review"
+    assert "Revisit consent" in lab.trace[-1]["prompt"]
+    assert lab.board()[key]["reason"] not in lab.trace[-1]["prompt"]
     assert not lab.service.read("overview", {})["notices"]
     obsolete = reply(lab)
     propose(lab, n=4)

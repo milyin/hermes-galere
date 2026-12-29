@@ -89,6 +89,76 @@ def review_evidence(w, folder):
     assert not w.failures
 
 
+def stalled_cards(w, folder):
+    """Stop a real review loop, then find it alongside an ordinary block."""
+    home = w.home
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+
+    def create(title, task):
+        home.service.operator("card.create", dict(project=project, title=title, links={"task": task}))
+
+    create("Handle empty imports", "work:imports")
+    for _ in range(3):
+        home.engine.dispatch()
+        home.finish("ready")
+        home.engine.dispatch()
+        home.finish("decline", reason="Check the empty file case.")
+    home.engine.dispatch()
+    assert not home.pending
+    create("Update the export format", "work:export")
+    home.engine.dispatch()
+    home.finish("blocked", reason="Which date format should we use?")
+    create("Document the new format", "work:guide")
+
+    w.click("Refresh")
+    expect(w.button("Blocked or waiting · Portside · 2")).to_be_visible()
+    expect(w.button("Blocked 1 · Portside")).to_be_visible()
+    w.click("Stalled 1 · Portside")
+    board = w.root.get_by_role("table", name="Cards")
+    expect(board.locator("tbody tr")).to_have_count(1)
+    expect(board).to_contain_text("Handle empty imports")
+    w.button("Filter").press("Enter")
+    stalled = w.button("Stalled")
+    expect(stalled).to_have_attribute("aria-pressed", "true")
+    stalled.press("Enter")
+    expect(stalled).to_be_focused()
+    expect(stalled).to_have_attribute("aria-pressed", "false")
+    w.page.keyboard.press("Escape")
+    expect(board.locator("tbody tr")).to_have_count(3)
+    w.nav("Projects")
+    w.click("Ready to start · Portside · 1")
+    expect(board.locator("tbody tr")).to_have_count(1)
+    expect(board).to_contain_text("Document the new format")
+    w.nav("Overview")
+    expect(w.button("Open cards 3")).to_be_visible()
+    expect(w.button("Stalled 1")).to_be_visible()
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("stalled-overview")
+    w.root.locator(".gl-metrics").screenshot(path=folder / "stalled-overview.png")
+    w.click("Blocked 1")
+    expect(board.locator("tbody tr")).to_have_count(1)
+    expect(board).to_contain_text("Update the export format")
+    w.nav("Overview")
+    w.click("Blocked or waiting 2")
+    expect(board.locator("tbody tr")).to_have_count(2)
+    expect(board.locator("tr").filter(has_text="Handle empty imports")).to_contain_text("Stalled")
+    expect(board.locator("tr").filter(has_text="Update the export format")).to_contain_text("Blocked")
+    w.page.set_viewport_size(dict(width=1180, height=500))
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("stalled-cards")
+    w.root.screenshot(path=folder / "stalled-cards.png")
+    w.click("Open card Handle empty imports")
+    w.contains("Loop paused after 3 visits to develop/develop")
+    w.close()
+    w.click("Open card Update the export format")
+    w.contains("Which date format should we use?")
+    assert not w.failures
+
+
 def quiet_host(w, folder):
     home = w.home
     ids = random.Random(42)
@@ -817,10 +887,20 @@ def gallery(w, folder):
     w.has("Publish the migration checklist")
     capture("all-cards")
     w.nav("Projects")
-    w.click("Awaiting approval · Portside · 2")
+    w.click("Awaiting approval 2 · Portside")
     expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(2)
     capture("project-approvals", 500, width=1180)
     assert not w.failures
+
+
+def correction_guide(w, folder):
+    w.field("Template").select_option("reply_status")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("correction-prompt")
+    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
+        path=folder / "correction-prompt.png"
+    )
+    w.field("Template").select_option("quiet_host")
 
 
 def pipeline_guide(w, folder):
@@ -858,6 +938,7 @@ def pipeline_guide(w, folder):
     w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
         path=folder / "conditional-prompts.png"
     )
+    correction_guide(w, folder)
     w.root.locator(".gl-panel").filter(has_text="Each Worker has separate checkouts").screenshot(
         path=folder / "team.png"
     )
@@ -957,3 +1038,5 @@ if __name__ == "__main__":
         review_evidence(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         quiet_host(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        stalled_cards(browser(stack, pw, target, Path(tmp)), args.output)

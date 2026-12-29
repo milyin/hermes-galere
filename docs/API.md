@@ -197,7 +197,7 @@ To preview an unused step, pass `project` and a single `definition` with `worker
 {"request":"preview","status":"report","links":{"task":"work:example","report":"work:example#findings"}}
 ```
 
-The placement returns `destination: {"pipeline":"report"}`. At runtime Galère verifies the signed publication before transferring the same card. A standalone step has no destination. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the [local contract](CONTRACTS.md#worker-protocol).
+The placement returns `destination: {"pipeline":"report"}`. At runtime Galère verifies the signed publication before transferring the same card. A standalone step has no destination. An invalid reply returns the diagnostic `error`, safe `field` path and rendered `correction` for that draft. For example, sending `{}` as the serialized reply gives the allowed results at `/status`. An invalid graph fails the request. This checks only the [local contract](CONTRACTS.md#worker-protocol).
 
 ## Operator actions
 

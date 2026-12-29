@@ -126,7 +126,7 @@ def planning_context(tx, project, name, trigger):
             dict(
                 links=row["links"],
                 priority=row["effective"],
-                reason=row["reason"],
+                reason=cards.feedback(tx, row).get("findings", ""),
                 checking=row["phase"] != "tracking",
             )
         )
@@ -487,7 +487,8 @@ class _CheckTransition:
     root: str
     delivery: tuple | None
     error: str = ""
-    conflict: str = ""
+    code: str = "workspace"
+    conflict: dict | None = None
     retained: dict | None = None
 
     @classmethod
@@ -521,7 +522,9 @@ def _restore_quiet_wait(tx, row, run, error=""):
     if limits := run["context"].get("quiet_host"):
         wait = dict(limits=limits, after=tx.at, previous_error=error)
         tx.set_option("quiet-host-" + row["id"], wait)
-        cards.change(tx, row, phase="quiet_host", reason=run["context"]["reason"])
+        cards.change(
+            tx, row, phase="quiet_host", reason=run["context"]["reason"], feedback=cards.feedback(tx, row)
+        )
         tx.event("host.wait", row["project"], card=row["id"], run=run["id"], limits=limits, after=tx.at)
 
 
@@ -546,7 +549,11 @@ def _stall(tx, row, run, *, cause, initiator, **fields):
     )
 
 
-def _retry(tx, row, run, reason):
+def _retry(tx, row, run, reason, fault, *, approval_changed=False):
+    # Keep prior findings across failures, replacing only the correction for this attempt.
+    feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
+    if approval_changed:
+        feedback["approval_changed"] = True
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
         _stall(
@@ -558,10 +565,11 @@ def _retry(tx, row, run, reason):
             failures=failures,
             purpose="resend",
             reason=reason,
+            feedback=feedback,
         )
         incident(tx, run, "Repeated missing or invalid replies")
     else:
-        cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
+        cards.change(tx, row, failures=failures, purpose="resend", reason=reason, feedback=feedback)
         _restore_quiet_wait(tx, row, run, reason)
         tx.event("result.retry", run["project"], card=row["id"], run=run["id"], attempt=failures)
 
@@ -582,7 +590,7 @@ def _review_for(tx, row, destination):
     snap = row["snapshot"]
     if not snap or flow.phase(destination) != "approval":
         return None
-    return tx.one(
+    review = tx.one(
         """SELECT * FROM runs WHERE card=? AND generation=? AND state='finished'
            AND result!='held' AND json_extract(config,'$.graph_revision')=?
            AND json_extract(metrics,'$.published') IN ('review','findings')
@@ -591,6 +599,10 @@ def _review_for(tx, row, destination):
         row["generation"],
         snap["revision"],
     )
+    saved = tx.option("review-findings-" + row["id"])
+    if review and saved and saved["run"] == review["id"]:
+        review["context"]["feedback"] = {"findings": saved["findings"]}
+    return review
 
 
 def checked_transition(store, apps, apply, *, github=None):
@@ -607,6 +619,8 @@ def checked_transition(store, apps, apply, *, github=None):
                 workspace.verify_review(store, checked.review, cfg, apps)
             except Error as exc:
                 checked.error = str(exc)
+                if isinstance(exc, workspace.ReviewFailure):
+                    checked.code = exc.code
                 continue
         if checked.delivery:
             from .manager import Manager
@@ -656,11 +670,12 @@ def before_approval(tx, store, row, destination, checked, reason=""):
         return False
     if not checked.error:
         return True
+    approval_changed = bool(reason)
     reason = f"{reason}\n{checked.error}" if reason else checked.error
     _restore_review(tx, row, review)
-    fault = {"field": "/status", "category": "evidence"}
+    fault = {"field": "/status", "category": "evidence", "code": checked.code}
     failure(tx, store, review, {"raw": "", "metrics": {}}, fault, reason)
-    _retry(tx, row, review, reason)
+    _retry(tx, row, review, reason, fault, approval_changed=approval_changed)
     return False
 
 
@@ -811,9 +826,12 @@ class Scheduler:
             agent["definition"] = state["step"]
             agent["publications"] = state["publications"]
             context["step_prompt"] = state["prompt"]
+            context["feedback"] = cards.feedback(tx, card)
             context["reason"] = card["reason"]
             if card.get("quiet_host"):
                 context["quiet_host"] = card["quiet_host"]["limits"]
+                if not context["feedback"]:
+                    context["feedback"] = {"findings": card["reason"]}
             if (
                 library.has(state, "review")
                 and card["source"]
@@ -871,13 +889,7 @@ class Scheduler:
         if kind == "worker" and not message:
             previous = None
             if card and purpose == "resend" and card["failures"]:
-                previous = tx.one(
-                    """SELECT config FROM runs WHERE card=? AND generation=? AND worker=?
-                         AND purpose!='dialogue' ORDER BY rowid DESC LIMIT 1""",
-                    card_id,
-                    card["generation"],
-                    name,
-                )
+                previous = runs.previous_attempt(tx, card_id, card["generation"], name, agent, context)
             agent["attempt_group"] = previous["config"].get("attempt_group", run) if previous else run
         tx.execute(
             """INSERT INTO runs(id,request,project,card,generation,job,due,worker,kind,purpose,
@@ -1358,6 +1370,7 @@ class Scheduler:
                 return False
             project, card, key = run["project"], run["card"], run["id"]
             row = tx.one("SELECT * FROM cards WHERE id=? AND deleted IS NULL", card) if card else None
+            lost_reply = reply["metrics"].pop("lost_reply", False)
             reason = reply["error"]
             outcome, state = None, "finished"
             if run["cancel"] or (card and (not row or row["generation"] != run["generation"])):
@@ -1442,7 +1455,15 @@ class Scheduler:
                     if isinstance(decision, _CheckTransition):
                         return decision
                     if decision:
-                        cards.advance(tx, row, result, reason=detail, run=key)
+                        rework = reply["metrics"].pop("rework", None)
+                        cards.advance(
+                            tx,
+                            row,
+                            result,
+                            reason=detail,
+                            run=key,
+                            feedback={"rework": rework} if rework else None,
+                        )
                     loops.record(tx, row, run, result)
                     if result == "stale":
                         tx.event("approval.invalidated", project, card=card, run=key, reason=detail)
@@ -1502,7 +1523,12 @@ class Scheduler:
                                 if (row["source"] or publication != "delivery") and (
                                     reply["metrics"].get("published") != publication
                                 ):
-                                    raise Error("Missing the publication receipt for this reply.")
+                                    raise protocol.InvalidReply(
+                                        "/",
+                                        "Missing the publication receipt for this reply.",
+                                        "evidence",
+                                        code="receipt",
+                                    )
                             dest = flow.destination(row["snapshot"], result["status"])
                             review = (
                                 dict(run, metrics=reply["metrics"])
@@ -1516,14 +1542,28 @@ class Scheduler:
                                 return pending
                             if pending and pending.error:
                                 correction = review
-                                raise protocol.InvalidReply("/status", pending.error, "evidence")
+                                raise protocol.InvalidReply(
+                                    "/status", pending.error, "evidence", code=pending.code
+                                )
                             if publication in {"proposal", "plan"} and not proof:
-                                raise Error("Missing verified Architect publication")
+                                raise protocol.InvalidReply(
+                                    "/", "Missing verified Architect publication", "evidence", code="receipt"
+                                )
                             if library.duty(publication) == "assessment" and not assessment:
-                                raise Error("Missing verified assessment of the objective.")
+                                raise protocol.InvalidReply(
+                                    "/",
+                                    "Missing verified assessment of the objective.",
+                                    "evidence",
+                                    code="receipt",
+                                )
                             if library.duty(publication) == "findings":
                                 if not reply["metrics"].get("review"):
-                                    raise Error("Missing verified independent review.")
+                                    raise protocol.InvalidReply(
+                                        "/",
+                                        "Missing verified independent review.",
+                                        "evidence",
+                                        code="receipt",
+                                    )
                                 if publication == "findings":
                                     tx.set_option("review-" + card, reply["metrics"]["review"])
                             cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
@@ -1535,10 +1575,7 @@ class Scheduler:
                         tx.execute("ROLLBACK TO apply_reply")
                         result = None
                         reason = str(exc)
-                        fault = {
-                            "category": getattr(exc, "category", "evidence"),
-                            "field": getattr(exc, "path", "/"),
-                        }
+                        fault = protocol.failure_facts(exc)
                         if row:
                             row = tx.card(card)
                             if correction and correction["id"] != run["id"]:
@@ -1587,7 +1624,10 @@ class Scheduler:
                         phase=row and row["phase"],
                     )
                 elif row:
-                    _retry(tx, row, correction or run, reason)
+                    if not fault:
+                        code = "lost" if lost_reply else "interrupted"
+                        fault = {"field": "/", "category": "execution", "code": code}
+                    _retry(tx, row, correction or run, reason, fault)
             if reason and state != "cancelled":
                 state = "failed"
             # A cancelled check or lost retry can complete without a supervisor.
@@ -1687,6 +1727,7 @@ class Scheduler:
                     self.store,
                     run["request"],
                     error="Process exited before a result was received",
+                    metrics={"lost_reply": True},
                     observed=run,
                 )
             if state == "uncertain":

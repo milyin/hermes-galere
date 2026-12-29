@@ -202,17 +202,29 @@ def _check_revisions(path, env, refs):
         raise Error("A local branch, tag or stash has commits that cannot be verified on origin.")
 
 
+class ReviewFailure(Error):
+    """Distinguish failed workspace checks without exposing paths or Git output."""
+
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
+
+
 def _checkouts(root, repos):
     for worker in root.iterdir():
         if worker.is_symlink() or not worker.is_dir():
-            raise Error("Extra file or symbolic link at the top of the card scratch directory.")
+            raise ReviewFailure(
+                "scratch", "Extra file or symbolic link at the top of the card scratch directory."
+            )
         for path in worker.iterdir():
             if path.is_symlink() or not path.is_dir():
-                raise Error("Extra file or symbolic link outside the card checkouts.")
+                raise ReviewFailure("scratch", "Extra file or symbolic link outside the card checkouts.")
             if name := repos.get(path.name):
                 yield path, name
             elif any(path.iterdir()):
-                raise Error("Files remain outside the card checkouts. Check every Worker’s .tmp folder.")
+                raise ReviewFailure(
+                    "scratch", "Files remain outside the card checkouts. Check every Worker’s .tmp folder."
+                )
 
 
 def evidence_name(run):
@@ -295,7 +307,10 @@ def verify_review(store, run, cfg, apps):
         if root.parent.parent.is_symlink():
             raise Error("Cannot verify a symbolic link as the project scratch directory.")
         if not run["handled"]:
-            _save_evidence(store, run, folder)
+            try:
+                _save_evidence(store, run, folder)
+            except Error as exc:
+                raise ReviewFailure("selection", str(exc)) from exc
         repositories = {name for _, name in _checkouts(root, repos)}
         if not repositories:
             return
@@ -320,7 +335,7 @@ def verify_review(store, run, cfg, apps):
             except Error as exc:
                 worker = path.parent.name
                 label = worker if worker in cfg["workers"] else "Unknown Worker"
-                raise Error(f"{label} · {name} · {exc}") from exc
+                raise ReviewFailure("checkout", f"{label} · {name} · {exc}") from exc
     except OSError as exc:
         raise Error("Could not inspect the entire card scratch directory. Check access.") from exc
 
