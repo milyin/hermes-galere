@@ -204,7 +204,9 @@ A version 1 workflow and its accepted template remain valid. Upgrading Galère l
 
 Before this format, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 
-A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. Installation Staff have separate Forum text in the installed package.
+A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. A scheduled GitHub Manager keeps the reserved role, profile additions and Forum text even if you edit them before the model runs. Opening a separate chat uses the current settings.
+
+Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts.
 
 ## Agents and jobs
 

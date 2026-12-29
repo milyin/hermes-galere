@@ -69,6 +69,14 @@ def installation():
     return validate({"forum": (ROOT / "forum-v1.md").read_text(encoding="utf-8").strip()}, INSTALLATION)
 
 
+def legacy_installation(role):
+    """Reservations made before base_prompts stored neither installation resource."""
+    return {
+        role: (ROOT / "0.9" / (role + ".md")).read_text(encoding="utf-8").strip(),
+        "forum": (ROOT / "forum-v1.md").read_text(encoding="utf-8").strip(),
+    }
+
+
 def has_legacy_advice(context):
     return "prompt_templates" not in context and any(
         choice.get("quiet_host") for choice in context.get("contract", {}).values()
