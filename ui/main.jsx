@@ -17,7 +17,7 @@ import {
 } from './common'
 import { Activation, AppSetup, Wizard } from './setup'
 import { usePrerequisites, Welcome } from './prerequisites'
-import { CardEditor, CardSheet, Cards, Overview, PriorityEditor, RestartCard, Session } from './work'
+import { CardEditor, CardSheet, Cards, Overview, PriorityEditor, QuietHost, RestartCard, Session } from './work'
 import { projectOptions } from './lists'
 import { Projects, ChooseProject } from './projects'
 import { Stats } from './stats'
@@ -96,6 +96,7 @@ const sheets = {
   activation: Activation,
   card: CardSheet,
   restart: RestartCard,
+  quietHost: QuietHost,
   edit: CardEditor,
   priority: PriorityEditor,
   session: Session,
@@ -429,6 +430,7 @@ function App({ ctx, selection }) {
         'card.park': 'Card parked',
         'card.delete': 'Card deleted',
         'card.restart': 'Card restarted',
+        'card.quiet_host': 'Waiting for a quiet host',
         'card.release': 'Card returned to automation',
         remove: 'Project removed',
       }
