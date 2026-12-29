@@ -17,7 +17,7 @@ from .store import Error, encode
 
 WINDOW = 90 * 86400
 GENERATED = re.compile(
-    rb"(?im)^[ \t]*(?://|/\*+|\*|#|<!--|--|;)[ \t]*(?:this file (?:is |was )?)?"
+    rb"(?i)(?://|/\*+(?:\s+\*)?|#|<!--|--|;)[ \t]*(?:this file (?:is |was )?)?"
     rb"(?:auto(?:matically)?[- ]?generated|(?:code )?generated (?:by|from)|@generated)\b"
 )
 ADVICE = {
@@ -60,13 +60,21 @@ def inspect(git, sources):
     path = sources[0]
     try:
         refs = [f":{stage}:{path}" for stage in (1, 2, 3)]
-        sizes = git.git("cat-file", "--batch-check=%(objectsize)", data=("\n".join(refs) + "\n").encode())
-        if any(int(size) > 2_000_000 for size in sizes.splitlines()):
+        # A rename can put all three stages under one path even though it
+        # only exists on one side. Both report links must resolve to the blobs
+        # we actually replay, including when a former name has been reused.
+        queries = refs + [f"HEAD:{path}", f"MERGE_HEAD:{path}"]
+        objects = git.git("cat-file", "--batch-check", data=("\n".join(queries) + "\n").encode()).splitlines()
+        if len(objects) != 5 or objects[1:3] != objects[3:]:
+            return ""
+        if any(int(obj.split()[-1]) > 2_000_000 for obj in objects[:3]):
             return ""
         versions = [git.git("cat-file", "blob", ref) for ref in refs]
         if any(b"\0" in data for data in versions):
             return ""
-        headers = [GENERATED.search(data[:512]) for data in versions]
+        # Only the opening comment can identify the file. Handwritten guides
+        # may quote an entire generated file inside a fenced example.
+        headers = [GENERATED.match(data[:512].removeprefix(b"\xef\xbb\xbf").lstrip()) for data in versions]
         if any(headers):
             return "generated" if all(headers) else ""
         if any(len(data) > 256_000 for data in versions) or not 1 <= _merge(git.env, versions) <= 127:
@@ -168,12 +176,14 @@ def _publication(finding):
 
 def _existing(issues, finding):
     marker = f"galere-{finding.key}"
+    # A trailing sentence period is punctuation, but an extension is part of the path.
+    path = re.compile(rf"(?<![\w./-])(?:\./)?{re.escape(finding.path)}(?![\w/-]|\.[\w.-])")
     for issue in issues:
         if "pull_request" in issue:
             continue
         text = issue["title"] + "\n" + (issue.get("body") or "")
         if marker in text or (
-            finding.path in text and re.search(r"mergeabilit|merge conflict|source conflict", text, re.I)
+            path.search(text) and re.search(r"\b(?:mergeability|conflicts?)\b", text, re.I)
         ):
             return issue["html_url"]
 
