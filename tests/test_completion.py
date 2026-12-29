@@ -7,31 +7,35 @@ import httpx
 import pytest
 
 from galere import completion
+from galere.github import Unavailable
 
 from . import test_planning, test_reports
 from .fake import HEAD, ISSUE, PR, Lab, item
 from .test_cards import change
 from .test_intake import RESOURCES, Replay
-from .test_manager import OTHER, PAST, agreement, deliver, deliver_pair, land
+from .test_manager import OTHER, PAST, agreement, deliver, deliver_pair, land, self_authored
 
 
 class Landing(Replay):
     def __init__(self, lab):
         self.writes = []
         self.after_write = None
+        self.lose_response = True
         super().__init__(lab)
 
     def request(self, req):
         if req.method == "PATCH":
-            assert req.url.path == "/repos/demo/project/issues/1"
+            source = "https://github.com/" + req.url.path.removeprefix("/repos/")
             assert req.headers["authorization"] == "Bearer fixture-demo/project"
             assert json.loads(req.content) == {"state": "closed"}
-            self.writes.append(ISSUE)
-            issue = self.lab.forge.issues[ISSUE]
+            self.writes.append(source)
+            issue = self.lab.forge.issues[source]
             issue.update(state="closed", state_reason="completed")
             if self.after_write:
-                self.after_write()
-                raise httpx.ReadTimeout("Lost acknowledgement")
+                callback, self.after_write = self.after_write, None
+                callback()
+                if self.lose_response:
+                    raise httpx.ReadTimeout("Lost acknowledgement")
             return httpx.Response(200, json=issue)
         return super().request(req)
 
@@ -341,3 +345,160 @@ def test_active_discussion_and_hold_wait_for_release(tmp_path):
     assert replay.check() == {ISSUE: "wait"} and not replay.reads and not replay.writes
     lab.operator("card.release", card=card)
     assert replay.check() == {ISSUE: "closed"}
+
+
+@pytest.mark.parametrize("event", ["unchanged", "dismiss", "hold", "requirement", "reopen"])
+@pytest.mark.parametrize("preview", [False, True])
+def test_each_close_uses_evidence_after_the_previous_write(tmp_path, event, preview):
+    lab = Lab(tmp_path)
+    first = deliver(lab)
+    land(lab, first)
+    source = "https://github.com/demo/project/issues/3"
+    url = "https://github.com/demo/project/pull/4"
+    lab.forge.open(source)
+    second = lab.tool("intake", issue=source)
+    lab.engine.dispatch()
+    lab.forge.publish(lab.active("Developer"), url=url, issue=source)
+    lab.act("Developer", links=dict(task=source, delivery=url))
+    lab.forge.report(lab.active("Reviewer"), url=url)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve(url=url)
+    lab.tool("confirm", card=second)
+    lab.engine.dispatch()
+    lab.forge.merge(lab.active("Merge queue"), url)
+    lab.act("Merge queue")
+    child = lab.create(dependencies=[second], require_closed=[second])
+    if event == "requirement":
+        lab.forge.open(PAST)
+        lab.forge.issues[PAST].update(state="closed", state_reason="completed")
+        lab.tool("dependencies", card=second, dependencies=[PAST])
+    if event == "reopen":
+        lab.operator("card.park", card=first)
+        prior = Landing(lab)
+        prior.after_write = lambda: prior.fail.update({("demo/project/issues/3", 1): 503})
+        assert prior.check()[source] == "retry" and prior.writes == [source]
+        lab.boot()
+        lab.operator("card.unpark", card=first)
+
+    replay = Landing(lab)
+    before = events(lab, second, "pipeline.transition")
+    scan = replay.scan() if preview else None
+
+    def change_second():
+        if event == "dismiss":
+            lab.forge.pulls[url]["reviews"][0]["state"] = "DISMISSED"
+        elif event == "hold":
+            replay.routes["demo/project/pulls/4/comments"].append(
+                item("operator", url + "#discussion_r4", "Hold")
+            )
+        elif event == "requirement":
+            lab.forge.issues[PAST].update(state="open")
+        elif event == "reopen":
+            lab.forge.issues[source].update(state="open", state_reason="reopened")
+
+    replay.lose_response = False
+    replay.after_write = change_second
+    result = replay.check(scan=scan) if preview else replay.manager.reconcile()
+    assert result[ISSUE] == "closed"
+    if event == "unchanged":
+        assert result[source] == "closed" and replay.writes == [ISSUE, source]
+        assert lab.board()[child]["eligible"]
+    else:
+        assert result[source] == ("wait" if event == "requirement" else "inconsistent")
+        assert replay.writes == [ISSUE]
+        assert not lab.board()[second]["closed"] and lab.board()[child]["waiting"] == [second]
+        assert events(lab, second, "pipeline.transition") == before
+        assert not events(lab, second, "card.close")
+        lab.engine.dispatch()
+        assert not events(lab, child, "run.reserved")
+
+
+@pytest.mark.parametrize("field", ["comments", "review_comments"])
+def test_explicit_close_rejects_partial_pr_discussion(tmp_path, field):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    replay = Landing(lab)
+    lab.forge.pulls[PR].update(comments=1, review_comments=0)
+    lab.forge.pulls[PR][field] += 1
+    assert replay.check() == {ISSUE: "retry"}
+    with pytest.raises(Unavailable):
+        replay.manager.close({"card": card})
+    assert not replay.writes and lab.board()[card]["phase"] == "verify"
+
+
+@pytest.mark.parametrize("stage", ["before", "after", "lost", "recovery", "reopened", "changed"])
+def test_last_source_read_before_completion(tmp_path, stage):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    replay = Landing(lab)
+    issue = lab.forge.issues[ISSUE]
+    recovering = stage in {"recovery", "reopened", "changed"}
+    if recovering:
+        issue.update(state="closed", state_reason="completed")
+    issue["comments"] = 0
+    gh = replay.manager.gh
+    target = gh.target
+
+    def change_source(repo):
+        if stage == "reopened":
+            issue.update(state="open", state_reason="reopened")
+        elif stage == "changed":
+            issue["comments_log"].append(item("operator", ISSUE + "#issuecomment-6", "Hold"))
+            issue["comments"] = 1
+        elif stage in {"lost", "after"}:
+            replay.lose_response = stage == "lost"
+            replay.after_write = lambda: issue.update(comments=1)
+        else:
+            issue.update(comments=1)
+        return target(repo)
+
+    with patch.object(gh, "target", change_source):
+        expected = "inconsistent" if stage in {"reopened", "changed"} else "retry"
+        assert replay.check() == {ISSUE: expected}
+    assert replay.writes == ([ISSUE] if stage in {"lost", "after"} else [])
+    assert not lab.board()[card]["closed"]
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_operator_authored_pr_uses_observed_push_time(tmp_path, late):
+    lab = Lab(tmp_path)
+    card, pull, approval = self_authored(lab)
+    lab.tool("confirm", card=card, comment=approval["html_url"])
+    lab.engine.tick()
+    lab.act("Merge queue")
+    pull["head"].update(repo=dict(full_name="demo/project"), ref="topic")
+    replay = Landing(lab)
+    when = approval["created_at"] if late else pull["head"]["pushed_at"]
+    replay.routes["demo/project/activity"] = [dict(ref="refs/heads/topic", after=HEAD, timestamp=when)]
+    scan = replay.scan()
+    expected = {ISSUE: "inconsistent" if late else "wait"}
+    assert replay.check(scan=scan, apply=False) == replay.check(scan=scan) == replay.check() == expected
+    assert not replay.writes and replay.reads["demo/project/activity", 1] == 2
+
+
+@pytest.mark.parametrize(
+    "event, expected", [("outage", "retry"), ("reopened", "wait"), ("not_planned", "inconsistent")]
+)
+def test_external_wait_preserves_scan_result(tmp_path, event, expected):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    lab.forge.open(PAST)
+    issue = lab.forge.issues[PAST]
+    issue.update(state="closed", state_reason="completed")
+    lab.tool("dependencies", card=card, dependencies=[PAST])
+    replay = Landing(lab)
+    if event == "outage":
+        replay.fail["demo/project/issues/926", 1] = 503
+    elif event == "reopened":
+        issue.update(state="open")
+    else:
+        issue.update(state_reason="not_planned")
+    scan = replay.scan()
+    assert scan["cases"][ISSUE]["action"] == expected
+    assert replay.manager.reconcile() == {ISSUE: expected}
+    assert lab.board()[card]["waiting"] == [PAST]
+    assert replay.check(scan=scan) == {ISSUE: expected}
+    assert not replay.writes and not lab.board()[card]["closed"]

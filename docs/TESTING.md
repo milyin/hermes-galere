@@ -90,7 +90,11 @@ expected = {"https://github.com/demo/project/issues/1": "close"}
 assert not intake.compare(completion.reconcile(manager, scan, apply=False), expected)
 ```
 
-With writes enabled, `completion.reconcile(manager, scan)` checks proposed closes again. A verified wait returns `wait`. An interrupted scan returns `stale`, a transient failure returns `retry` and conflicting evidence returns `inconsistent`. The handler leaves reports with the Architect. It uses the existing objective checks for an approved umbrella, including one the operator has already closed.
+With writes enabled, `completion.reconcile(manager, scan)` collects each proposed close separately after any earlier writes. The two-task replay changes the second task during the first PATCH. A dismissed approval, a new inline hold, a reopened requirement or a reopened task leaves the second dependent waiting. The unchanged control completes both tasks.
+
+Automatic and explicit closure both check conversation and inline counts separately. They also check issue comment counts before writing and when confirming the result. Recovery reads the issue again before local completion, even if it was already closed. An open operator-authored PR with approval after its recorded push stays at `wait` until landing.
+
+For an external prerequisite, a 503 returns `retry`, a reopened issue returns `wait` and closure as not planned returns `inconsistent`. All three block completion. A pause or changed generation invalidates the scan. The handler leaves reports with the Architect. It uses the existing objective checks for an approved umbrella, including one the operator has already closed.
 
 After queue success the scheduler checks only that generation with GitHub Manager access. The initial collection stops at 32 distinct GETs. Final branch checks and issue closure use fresh requests. The single-delivery fixture makes 12 GETs and one PATCH in total. The large discussion fixture reaches the collection limit without writing. A later scan finishes it. If a close request may have succeeded, the same generation can finish from verified closed state. A still-open issue needs investigation before another write.
 

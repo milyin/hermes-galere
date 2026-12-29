@@ -144,13 +144,15 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             if tx.project(self.project)["paused"]:
                 raise Error("This project is paused")
-        issue_dependencies.refresh(self)
+        problems = issue_dependencies.refresh(self)
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
         conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
-        return completion.reconcile(self) if any(r["phase"] == "verify" for r in table.values()) else {}
+        if any(r["phase"] == "verify" for r in table.values()):
+            return completion.reconcile(self, prerequisite_problems=problems)
+        return {}
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -518,7 +520,7 @@ class Manager:
         ]
         return hashlib.sha256(encode(messages).encode()).hexdigest()
 
-    def _delivery_evidence(self, row, url, pull, decision, comment, direct=None):
+    def _delivery_evidence(self, row, url, pull, decision, comment, direct=None, *, observed=False):
         repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
         existing = self._excluded_publications(row["id"], row["generation"])
@@ -529,7 +531,7 @@ class Manager:
             self._signed(row, "Developer", repo, [pull, *notes])
         head = pull["head"]["sha"]
         if comment:
-            proof = self._self_approval(row, url, pull, head, comment, existing)
+            proof = self._self_approval(row, url, pull, head, comment, existing, observed=observed)
         else:
             if (
                 (existing is not None and not direct)
@@ -544,7 +546,7 @@ class Manager:
             raise InvalidAgreement("Obtain a fresh review and operator approval after restart or rework.")
         return proof
 
-    def _self_approval(self, row, url, pull, head, comment, existing):
+    def _self_approval(self, row, url, pull, head, comment, existing, *, observed=False):
         """Bind the Operator's own PR to a conversation comment and a separate accepted review."""
         if actor(pull) != self.operator:
             raise InvalidAgreement("Only the operator's own PR can use a PR approval comment")
@@ -560,7 +562,7 @@ class Manager:
         ):
             raise InvalidAgreement("Supply the latest operator approval comment on this PR")
         if not pull["merged"]:
-            pushed = self.gh.head_pushed_at(pull)
+            pushed = pull["pushed_at"] if observed else self.gh.head_pushed_at(pull)
             # Editing an older message cannot authorize a later revision. GitHub times have
             # second precision, so the order of a push and comment in the same second is unknown.
             if not pushed or (note.get("created_at") or "") <= pushed:
@@ -896,10 +898,13 @@ class Manager:
         """Reserve one close request per generation. Recover by observing GitHub after interruption."""
         key = "close-request-" + row["id"]
 
+        def discussion(record):
+            return [(c["html_url"], actor(c), edited(c), digest(c)) for c in record["comments_log"]]
+
         def check_source(current):
             if (
                 current.get("html_url") != issue["html_url"]
-                or self._operator_activity(current) != self._operator_activity(issue)
+                or discussion(current) != discussion(issue)
                 or current.get("body") != issue.get("body")
                 or current.get("title") != issue.get("title")
                 or labels(current) != labels(issue)
@@ -918,11 +923,22 @@ class Manager:
                     )
                 tx.set_option(key, row["generation"])
 
-        if issue["state"] != "closed":
+        if issue["state"] == "closed":
+            # A previous request may have landed. Never send a PATCH during recovery,
+            # even if the issue was reopened while verifying the deliveries.
+            closed = self.gh.issue(row["source"], verify_counts=True)
+            if (
+                closed["state"] != "closed"
+                or closed.get("closed_at") != issue.get("closed_at")
+                or closed.get("state_reason") != issue.get("state_reason")
+                or (closed.get("closed_by") or {}).get("login") != (issue.get("closed_by") or {}).get("login")
+            ):
+                raise InvalidAgreement("The verified issue closure changed.")
+        else:
             closed = self.gh.close(row["source"], before_write=reserve)
-            check_source(closed)
             if closed.get("state_reason") == "not_planned":
                 raise InvalidAgreement("The issue was closed as not planned.")
+        check_source(closed)
         with self.store.transaction("GitHubManager") as tx:
             latest = self._check_closing(tx, row)
             if report and report != row["acceptance"]["report"]:
@@ -930,13 +946,13 @@ class Manager:
             tx.execute("DELETE FROM options WHERE name=?", key)
             return cards.command(tx, self.project, row["id"], "close")
 
-    def _landing_approval(self, row, url, pull, record, decision, direct):
+    def _landing_approval(self, row, url, pull, record, decision, direct, *, observed):
         """Check the original consent and signed publications, even after the PR has merged."""
         if "approved_head" in record:
             self._verify_retained(row, url, pull, record, decision)
         else:
             comment = record["approval"] if "comment_digest" in record else None
-            proof = self._delivery_evidence(row, url, pull, decision, comment, direct)
+            proof = self._delivery_evidence(row, url, pull, decision, comment, direct, observed=observed)
             if not decision and "comment_digest" not in record:
                 review = evidence(pull["reviews"], record["approval"], self.operator)
                 if review["state"] != "APPROVED":
@@ -949,7 +965,7 @@ class Manager:
             raise InvalidAgreement("Operator input changed on the delivery after approval.")
 
     def _verify_landing(self, row, case=None):
-        issue = case["issue"] if case else self.gh.issue(row["source"])
+        issue = case["issue"] if case else self.gh.issue(row["source"], verify_counts=True)
         approval = row["acceptance"]
         self._scope(row, issue, approval["pulls"])
         if issue.get("state_reason") == "reopened" and not approval.get("reopened"):
@@ -981,12 +997,12 @@ class Manager:
         pending = False
         for url, record in approval["pulls"].items():
             repo = reference(self.cfg, url, "pull")[0]
-            pull = case["pulls"][url] if case else self.gh.pull(url)
+            pull = case["pulls"][url] if case else self.gh.pull(url, verify_counts=True)
             if record["target"] != repo["branch"] or not linked(pull["body"], row["source"]):
                 raise InvalidAgreement("Delivery scope or target changed")
             if pull["head"]["sha"] != record["head"]:
                 raise InvalidAgreement("The merged revision differs from the approved delivery.")
-            self._landing_approval(row, url, pull, record, decision, direct)
+            self._landing_approval(row, url, pull, record, decision, direct, observed=case is not None)
             base = pull["base"]["ref"]
             if not pull["merged"]:
                 if (

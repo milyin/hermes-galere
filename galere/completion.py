@@ -22,8 +22,18 @@ def _eligible(row):
     )
 
 
-def _waiting(row):
-    return row["run"] or row["hold"] or row["waiting"] or row["unfinished"]
+def _wait_status(row, scan, prerequisite_problems):
+    if row["run"] or row["hold"] or row["unfinished"]:
+        return "wait"
+    if not row["waiting"]:
+        return None
+    # A cached wait blocks closure but cannot classify the current GitHub evidence.
+    case = scan and scan["cases"].get(row["source"])
+    if case and case["card"] == row["id"] and case["generation"] == row["generation"]:
+        problems = {url: p["status"] for url, p in case["problems"].items()}
+    else:
+        problems = (prerequisite_problems or {}).get((row["id"], row["generation"]), {})
+    return intake.problem_status({problems[url] for url in row["waiting"] if url in problems})
 
 
 def _check(manager, row, scan, apply):
@@ -60,7 +70,7 @@ def _check(manager, row, scan, apply):
         return intake._problem(exc)["status"]
 
 
-def reconcile(manager, scan=None, *, apply=True, run=None):
+def reconcile(manager, scan=None, *, apply=True, run=None, prerequisite_problems=None):
     """Return one decision per accepted source. A queue wake-up examines just its own generation."""
     with manager.store.transaction(read=True) as tx:
         project = tx.project(manager.project)
@@ -77,8 +87,6 @@ def reconcile(manager, scan=None, *, apply=True, run=None):
             and r["acceptance"] == run["context"]["evidence"]
             and r["links"] == run["context"]["links"]
         ]
-    result = {r["source"]: "wait" for r in rows if _waiting(r)}
-    ready = [r for r in rows if not _waiting(r)]
 
     def current(observed):
         return (
@@ -89,21 +97,26 @@ def reconcile(manager, scan=None, *, apply=True, run=None):
             and observed["pause"] == pause
         )
 
-    if scan is not None:
-        if not current(scan):
-            return {manager.project: "stale"}
-        # Another handler may have run since collection. Recheck only proposed
-        # closes, never retry a partial read or a known wait in the same scan.
-        for row in ready:
-            result[row["source"]] = _check(manager, row, scan, False)
-        ready = [r for r in ready if apply and result[r["source"]] == "close"]
-    if ready:
-        selected = {r["id"]: r["generation"] for r in ready}
-        fresh = intake.collect(manager, verify=selected, limit=QUEUE_READ_LIMIT if run else None)
+    if scan is not None and not current(scan):
+        return {manager.project: "stale"}
+    result = {}
+    for row in rows:
+        url = row["source"]
+        if wait := _wait_status(row, scan, prerequisite_problems):
+            result[url] = wait
+            continue
+        if scan is not None:
+            result[url] = _check(manager, row, scan, False)
+            if not apply or result[url] != "close":
+                continue
+        # A previous PATCH can change another task's consent, requirements or
+        # closure. Collect this generation after any earlier writes, never in bulk.
+        fresh = intake.collect(
+            manager, verify={row["id"]: row["generation"]}, limit=QUEUE_READ_LIMIT if run else None
+        )
         if not current(fresh):
             return {manager.project: "stale"}
-        for row in ready:
-            result[row["source"]] = _check(manager, row, fresh, apply)
+        result[url] = _check(manager, row, fresh, apply)
     return result
 
 

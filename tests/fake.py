@@ -123,7 +123,7 @@ class Forge:
             author, url, title="Example", state="open", labels=[dict(name=label)], comments_log=[]
         )
 
-    def issue(self, url):
+    def issue(self, url, *, verify_counts=False):
         return copy.deepcopy(self.issues[url])
 
     def issue_record(self, url):
@@ -133,7 +133,7 @@ class Forge:
             raise GitHubResponseError(404, "GET", "/issues/unknown")
         return self.issue(url)
 
-    def pull(self, url):
+    def pull(self, url, *, verify_counts=False):
         if url not in self.pulls:
             from galere.github import GitHubResponseError
 

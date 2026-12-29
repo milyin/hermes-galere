@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .github import canonical, linked, reference
+from .github import canonical, linked, read_status, reference
 from .store import Error
 
 
@@ -128,7 +128,7 @@ def refresh(manager, card=None):
             card,
             card,
         )
-    heads, checks = {}, {}
+    heads, checks, problems = {}, {}, {}
     for row in rows:
         previous = row["settings"]
         updated = {}
@@ -138,11 +138,14 @@ def refresh(manager, card=None):
             if request not in checks:
                 try:
                     checks[request] = observe(manager, url, merge, pulls, heads)
-                    # Retry classification belongs to the scan, not the saved dependency.
-                    checks[request].pop("problem", None)
-                except Error:
-                    checks[request] = dict(status="GitHub lookup failed · check links and access")
+                except Error as exc:
+                    checks[request] = dict(
+                        status="GitHub lookup failed · check links and access", problem=read_status(exc)
+                    )
             updated[url] = dict(merge=merge, pulls=pulls, **checks[request])
+            # Retry classification belongs to this scan, not the saved dependency.
+            if problem := updated[url].pop("problem", None):
+                problems.setdefault((row["id"], row["generation"]), {})[url] = problem
         if updated == previous:
             continue
         with manager.store.transaction("GitHubManager") as tx:
@@ -154,6 +157,7 @@ def refresh(manager, card=None):
                 and tx.card(row["id"])["generation"] == row["generation"]
             ):
                 save(tx, row["id"], updated)
+    return problems
 
 
 def evidence(cfg, raw, targets):

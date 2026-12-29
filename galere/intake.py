@@ -7,7 +7,6 @@ from .config import UMBRELLA
 from .github import (
     LINK,
     GitHub,
-    GitHubResponseError,
     Unavailable,
     actor,
     canonical,
@@ -15,6 +14,7 @@ from .github import (
     labels,
     linked,
     pull_links,
+    read_status,
     reference,
 )
 from .manager import Manager, needs_authorization
@@ -100,13 +100,8 @@ class _Reads(GitHub):
 def _problem(exc):
     if isinstance(exc, _MissingGrant):
         return dict(status="unavailable", reason=str(exc))
-    if isinstance(exc, GitHubResponseError):
-        retry = exc.status in {408, 429} or exc.status >= 500
-        return dict(status="retry" if retry else "unavailable", reason=str(exc))
-    if isinstance(exc, Unavailable):
-        return dict(status="retry", reason=str(exc))
     if isinstance(exc, Error):
-        return dict(status="inconsistent", reason=str(exc))
+        return dict(status=read_status(exc), reason=str(exc))
     return dict(status="retry", reason="Incomplete GitHub response.")
 
 
@@ -208,9 +203,7 @@ def _delivery(manager, row, url, heads):
 
 def _source(manager, case, row, heads):
     url = case["source"]
-    issue = manager.gh.issue(url)
-    if "comments" in issue and len(issue["comments_log"]) != issue["comments"]:
-        raise Unavailable("The discussion changed while reading comments.")
+    issue = manager.gh.issue(url, verify_counts=True)
     tags = labels(issue)
     case["issue"] = dict(
         **_discussion(manager, url, issue),
@@ -264,10 +257,15 @@ def _related(manager, case, row, heads):
             case["problems"][link] = _problem(exc)
 
 
+def problem_status(statuses):
+    """An incomplete read takes priority over a contradictory observation."""
+    return next((s for s in ("retry", "unavailable", "inconsistent") if s in statuses), "wait")
+
+
 def _propose(case):
     if case["problems"]:
         statuses = {problem["status"] for problem in case["problems"].values()}
-        return next(status for status in ("retry", "unavailable", "inconsistent") if status in statuses)
+        return problem_status(statuses)
     if "selected" in case:
         if not case["selected"]:
             return "stale"

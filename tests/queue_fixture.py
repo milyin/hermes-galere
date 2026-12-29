@@ -117,11 +117,11 @@ def integration_lab(tmp_path, monkeypatch, repo, *, policy=None, second=None, pa
     forge.writes = []
     original = forge.pull
 
-    def pull(url):
+    def pull(url, *, verify_counts=False):
         remote, head = mapping[url]
         if remote.landed(head) and not forge.pulls[url]["merged"]:
             forge.pulls[url].update(merged=True, state="closed", merge_commit_sha=remote.tip())
-        return original(url)
+        return original(url, verify_counts=verify_counts)
 
     def api(name, path, method="GET", body=None):
         remote = remotes[name]

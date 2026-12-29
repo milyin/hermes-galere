@@ -132,6 +132,14 @@ class GitHubResponseError(Error):
         super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
 
 
+def read_status(exc):
+    """Classify a failed GitHub observation for intake and prerequisite refresh."""
+    if isinstance(exc, GitHubResponseError):
+        retry = exc.status in {408, 429} or exc.status >= 500
+        return "retry" if retry else "unavailable"
+    return "retry" if isinstance(exc, Unavailable) else "inconsistent"
+
+
 def request(client, method, path, token, body=None, *, deadline=None):
     if not path.startswith("/") or ".." in path.split("/"):
         raise Error("Invalid GitHub endpoint")
@@ -664,10 +672,12 @@ class GitHub:
             raise Error("A pull request cannot be the intake source")
         return record
 
-    def issue(self, url):
+    def issue(self, url, *, verify_counts=False):
         record = self.issue_record(url)
         repo, _, number = reference(self.cfg, url, "issues")
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
+        if verify_counts and "comments" in record and len(record["comments_log"]) != record["comments"]:
+            raise Unavailable("The discussion changed while reading comments.")
         return record
 
     def pull_record(self, url):
@@ -707,7 +717,7 @@ class GitHub:
 
     def close(self, url, *, before_write=None):
         repo, _, number = reference(self.cfg, url, "issues")
-        issue = self.issue(url)
+        issue = self.issue(url, verify_counts=True)
         if issue["state"] == "closed":
             return issue
         if before_write:
@@ -716,11 +726,11 @@ class GitHub:
             self.api(repo["name"], f"issues/{number}", "PATCH", {"state": "closed"})
         except Error:
             # GitHub might have performed the write despite a lost response.
-            issue = self.issue(url)
+            issue = self.issue(url, verify_counts=True)
             if issue["state"] != "closed":
                 raise
             return issue
-        issue = self.issue(url)
+        issue = self.issue(url, verify_counts=True)
         if issue["state"] != "closed":
             raise Unavailable("GitHub did not confirm closure")
         return issue
