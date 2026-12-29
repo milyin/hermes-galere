@@ -75,6 +75,20 @@ class ReplySchema(GenerateJsonSchema):
         return {"allOf": [self.generate_inner(step) for step in schema["steps"]]}
 
 
+def example_links(run, status, sample):
+    """Build the example from the selected publication without changing the turn's evidence."""
+    existing = run["context"]["links"]
+    output = steps.publication(run["config"], status)
+    if output == "report":
+        return {key: value for key, value in existing.items() if re.fullmatch(NO_DELIVERY, key)}
+    if output == "proposal":
+        if sample == existing.get("proposal"):
+            # A project may use the previous comment itself as its example.
+            sample = f"{existing['task']}#{run['request']}"
+        return {**existing, "proposal": sample}
+    return dict(existing)
+
+
 def _links(run, status, fields):
     cfg = run["config"]
     existing = run["context"]["links"]

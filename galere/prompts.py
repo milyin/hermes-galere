@@ -146,14 +146,16 @@ def worker(run, memory, directories, *, git_history=None):
         (k for k in ("ready", "accept") if k in allowed),
         next((k for k in allowed if k != "blocked"), next(iter(allowed))),
     )
+    required = allowed[preferred].get("require", [])
     example = {"request": run["request"], "status": preferred}
     if run["card"]:
-        example["links"] = dict(ctx["links"])
-    for field in allowed[preferred].get("require", []):
-        if field.startswith("links."):
-            example["links"].setdefault(field[6:], render("example_link"))
-        else:
-            example[field] = render("example_reason")
+        sample = render("example_link")
+        example["links"] = protocol.example_links(run, preferred, sample)
+        for field in required:
+            if field.startswith("links."):
+                example["links"].setdefault(field[6:], sample)
+    if "reason" in required:
+        example["reason"] = render("example_reason")
     if run["card"] and cfg.get("pipeline"):
         blocks.append(
             render("current_step", pipeline=cfg["pipeline"], step=cfg["step"], definition=cfg["definition"])

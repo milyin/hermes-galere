@@ -1,8 +1,11 @@
 """A report is a discussion with the Architect. Consent applies to a concrete plan."""
 
-import pytest
+import json
 
-from galere import cards, documents, prompts, reports
+import pytest
+from jsonschema import Draft202012Validator
+
+from galere import cards, documents, prompts, protocol, reports
 from galere.manager import Manager
 from galere.store import Error, encode
 
@@ -110,9 +113,65 @@ def test_architect_owns_the_meaning_and_coverage_of_the_update(tmp_path, old_syn
     ]
 
 
+def rendered_example(lab, run):
+    turn = lab.trace[-1]
+    assert turn["request"] == run["request"]
+    raw = turn["prompt"].rsplit("Format\n", 1)[1]
+    example = json.loads(raw)
+    Draft202012Validator(protocol.schema(run)).validate(example)
+    assert protocol.decode(raw, run) == example
+    return example
+
+
+def test_report_example_after_delivery_feedback_uses_publication_type(tmp_path):
+    cfg = documents.seed()
+    cfg.update(label="build", schedules={})
+    cfg["prompt_templates"]["example_link"] = "work:sample-report"
+    choices = cfg["steps"]["develop"]["choices"]
+    routes = cfg["pipelines"]["develop"]["states"]["develop"]["on"]
+    for mapping in (choices, routes):
+        mapping["published"] = mapping.pop("ready")
+        mapping["ready"] = mapping.pop("report")
+    lab = Lab(tmp_path, **cfg)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.dispatch()
+    deliveries = {"delivery": PR, "delivery-2": PR + "1"}
+    for url in deliveries.values():
+        lab.forge.publish(lab.active("Developer"), url=url)
+    lab.act("Developer", "published", links={"task": ISSUE, **deliveries})
+    for url in deliveries.values():
+        lab.forge.report(lab.active("Reviewer"), url=url)
+    lab.act("Reviewer", "accept")
+    feedback = reply(lab, text="Please provide an investigation report instead.")
+    lab.tool("feedback", card=card, evidence=feedback)
+    lab.engine.dispatch()
+    developer = lab.active("Developer")
+    example = rendered_example(lab, developer)
+    assert example["status"] == "ready"
+    assert example["links"] == dict(task=ISSUE, feedback=feedback, report="work:sample-report")
+    assert developer["context"]["links"] == {"task": ISSUE, "feedback": feedback, **deliveries}
+    with pytest.raises(protocol.InvalidReply, match="separate"):
+        protocol.decode(encode(dict(example, links={**example["links"], **deliveries})), developer)
+
+
+def test_proposal_sample_cannot_repeat_the_actual_comment(tmp_path):
+    texts = documents.seed()["prompt_templates"]
+    texts["example_link"] = PROPOSAL
+    lab = Lab(tmp_path, prompt_templates=texts)
+    card = start(lab)
+    propose(lab)
+    lab.tool("feedback", card=card, evidence=reply(lab, text="Please revise."))
+    lab.engine.dispatch()
+    run = lab.active("Architect")
+    assert run["context"]["links"]["proposal"] == PROPOSAL
+    assert rendered_example(lab, run)["links"]["proposal"] != PROPOSAL
+
+
 def test_revise_then_apply_and_close_as_architect(tmp_path):
     texts = documents.seed()["prompt_templates"]
     texts.update(
+        example_link="work:sample-proposal",
         held_issues="Leave alone {{issues}}",
         discussion_memory="No project notes.",
         plan_header="Use this heading {{marker}}",
@@ -152,6 +211,12 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
         assert revised["session"] == run["session"]
         assert revised["context"]["links"]["feedback"] == feedback
         assert revised["context"]["links"]["report"] == REPORT
+        example = rendered_example(lab, revised)
+        prior = ISSUE + f"#issuecomment-{n - 1}"
+        assert revised["context"]["links"]["proposal"] == prior
+        assert example["links"] == {**revised["context"]["links"], "proposal": "work:sample-proposal"}
+        with pytest.raises(protocol.InvalidReply, match="new proposal"):
+            protocol.decode(encode(dict(example, links=revised["context"]["links"])), revised)
         propose(lab, n + 1)
         with pytest.raises(Error):
             lab.tool("confirm", card=card, comment=feedback)
@@ -159,6 +224,7 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     active = lab.active("Architect")
     assert active["session"] == run["session"] and active["config"]["report_stage"] == "apply"
     assert active["context"]["links"]["approval"] == decision
+    assert rendered_example(lab, active)["links"]["proposal"] == ISSUE + "#issuecomment-6"
     assert "umbrellas" not in active["context"]["evidence"]
     assert active["context"]["evidence"]["proposal"]["url"] == ISSUE + "#issuecomment-6"
     assert "Apply only the agreed changes" in lab.trace[-1]["prompt"]
