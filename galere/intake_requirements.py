@@ -110,19 +110,34 @@ def comment_id(url):
     return int(suffix) if suffix.isdecimal() and len(suffix) <= 20 else 0
 
 
-def worker_block(cfg, reason, requirements):
-    """A URL somewhere in a question or an operational error cannot authorize a retry."""
-    try:
-        lines = [line.strip() for line in reason.splitlines() if line.strip()]
-        return bool(lines) and all(
-            requirements.get(url) == merge for url, merge in (_edge(cfg, line, {}) for line in lines)
-        )
-    except Error:
-        return False
+def worker_block(cfg, reason, requirements, issue):
+    """Match the entire Worker reason, including any explanation after the release condition."""
+    lines = [line.strip() for line in reason.splitlines() if line.strip()]
+    for line in lines:
+        try:
+            url, merge = _edge(cfg, line, {})
+        except Error:
+            return False
+        if requirements.get(url) != merge:
+            return False
+        # The short form states only a dependency. Never consume a free-form suffix
+        # just because it starts with "so" or "because".
+        suffix = line.split(URLS.search(line)[0], 1)[1]
+        if re.fullmatch(r"(?:\.? (?:— )?(?:Wait for merge|After review))?\.?", suffix, re.I):
+            continue
+        if not any(
+            line in (publications._lines(item) or []) for item in [issue, *issue["comments_log"]]
+        ) or re.search(r"[.!?;]\s|\b(?:also|and|plus)\b", suffix.lstrip(". "), re.I):
+            return False
+    return bool(lines)
 
 
-def deliveries(manager, url):
-    """Only an explicit operator list can identify a complete set without a local receipt."""
+def key(card):
+    return "intake-requirements-" + card
+
+
+def deliveries(manager, url, pulls, *, automatic):
+    """A Manager selection can stand alone, but cannot contradict a current operator list."""
     issue = manager.gh.issue(url)
     if issue["state"] != "closed" or issue.get("state_reason") != "completed":
         raise Error("Check completion of " + url)
@@ -153,6 +168,10 @@ def deliveries(manager, url):
                 if links:
                     raise Error("Check conflicting delivery lists for " + url)
                 links = [publications._url(manager.cfg, link, "pull") for link in match[1].split(", ")]
+    if not links and pulls and not automatic:
+        return None
     if not links or set(links) != mentions:
         raise Error("Identify every delivery for " + url)
+    if pulls and set(links) != set(pulls):
+        raise Error("Check the changed delivery set for " + url)
     return links

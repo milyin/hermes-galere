@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from .github import canonical, linked, reference
+from . import intake_requirements, publications
+from .github import canonical, reference
 from .store import Error
 
 
@@ -28,9 +29,18 @@ def _pending(merge, pulls):
 
 def reopen(tx, card):
     """Keep the requirements but gate the new generation until the post-commit lookup finishes."""
+    invalidate(tx, card)
+
+
+def invalidate(tx, card, targets=None):
+    """Withdraw cached proof while preserving the original deliveries and release conditions."""
     previous = tx.option(key(card), {})
-    if previous:
-        save(tx, card, {url: _pending(edge["merge"], edge["pulls"]) for url, edge in previous.items()})
+    updated = {
+        url: _pending(edge["merge"], edge["pulls"]) if targets is None or url in targets else edge
+        for url, edge in previous.items()
+    }
+    if updated != previous:
+        save(tx, card, updated)
 
 
 def select(tx, row, targets, required, evidence):
@@ -94,7 +104,7 @@ def observe(manager, url, merge, pulls, heads):
         pull = gh.pull_record(link)
         if "body" not in pull:
             return dict(status="Missing delivery PR description", obstacle=link, problem="retry")
-        if not linked(pull.get("body"), url):
+        if not publications.visible_reference(pull, url):
             return dict(
                 status="Delivery PR does not reference this issue", obstacle=link, problem="inconsistent"
             )
@@ -128,16 +138,21 @@ def refresh(manager, card=None):
             card,
             card,
         )
+        for row in rows:
+            row["automatic"] = tx.option(intake_requirements.key(row["id"]), {}).get("automatic", [])
     heads, checks = {}, {}
     for row in rows:
         previous = row["settings"]
         updated = {}
         for url, edge in previous.items():
             merge, pulls = edge["merge"], edge["pulls"]
-            request = url, merge, tuple(pulls)
+            automatic = url in row["automatic"]
+            request = url, merge, tuple(pulls), automatic
             if request not in checks:
                 try:
                     checks[request] = observe(manager, url, merge, pulls, heads)
+                    if merge and checks[request].get("verified"):
+                        intake_requirements.deliveries(manager, url, pulls, automatic=automatic)
                     # Retry classification belongs to the scan, not the saved dependency.
                     checks[request].pop("problem", None)
                 except Error:

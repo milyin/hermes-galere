@@ -88,7 +88,9 @@ def card_views(tx, project):
             else {
                 "id": key,
                 "name": key.split("github.com/")[1].replace("/issues/", "#"),
-                "title": row["issue_dependencies"][key]["status"],
+                "title": row["issue_dependencies"][key]["status"]
+                if key in row["issue_dependencies"]
+                else "Awaiting a current prerequisite check",
                 "url": key,
             }
             for key in row["waiting"]

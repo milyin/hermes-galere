@@ -9,7 +9,7 @@ import re
 from markdown_it import MarkdownIt
 
 from . import steps
-from .github import canonical, digest, reference, signed_by
+from .github import canonical, digest, linked, reference, signed_by
 from .store import Error
 
 INITIAL = "## Prerequisites"
@@ -18,6 +18,7 @@ EDGE = re.compile(r"- Blocked by (\S+) — (After review|Wait for merge) — (\S
 MARKER = re.compile(r"\b(?:Blocked by|Wait for merge)\b", re.I)
 HTML = re.compile(r"<!--|<(?:pre|code|blockquote|script|style|textarea)\b", re.I)
 INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
+MARKDOWN = MarkdownIt("commonmark")
 BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
 
@@ -47,6 +48,29 @@ def _lines(item):
         elif line:
             lines.append(line)
     return lines
+
+
+def visible_reference(item, url):
+    """Accept legacy plain and Markdown task links outside quotations and code examples."""
+    body = item.get("body") or ""
+    if not isinstance(body, str) or HTML.search(body):
+        return False
+    quoted = 0
+    for token in MARKDOWN.parse(body):
+        if token.level >= MARKDOWN.options["maxNesting"] - 1:
+            return False
+        if token.type == "blockquote_open":
+            quoted += 1
+        elif token.type == "blockquote_close":
+            quoted -= 1
+        if quoted or not token.children or any(t.type == "html_inline" for t in token.children):
+            continue
+        for child in token.children:
+            if child.type == "text" and linked(child.content, url):
+                return True
+            if child.type == "link_open" and linked(child.attrGet("href"), url):
+                return True
+    return False
 
 
 def _signed(item, lines, repo, authors):

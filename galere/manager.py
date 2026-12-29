@@ -789,12 +789,12 @@ class Manager:
         # their pinned publications independently of the new signed assessment.
         authors = self._authors(row, "Reviewer")
         for prior in record.get("prior_reviews", []):
-            self._verify_resolution(authors, repo, notes, prior)
-        self._verify_resolution(
+            self._verify_signed_review(authors, repo, notes, prior)
+        self._verify_signed_review(
             [reviewer["config"]] if reviewer else authors, repo, new_publications(notes, existing), record
         )
 
-    def _verify_resolution(self, authors, repo, notes, record):
+    def _verify_signed_review(self, authors, repo, notes, record):
         signed = [
             n
             for n in notes

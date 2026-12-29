@@ -1,13 +1,11 @@
 """Apply one project's intake observations. Scheduling and exception routing live outside this handler."""
 
+from graphlib import CycleError, TopologicalSorter
+
 from . import cards, intake, intake_requirements, issue_dependencies, roadmap
-from .github import Unavailable, labels, pull_links
+from .github import Unavailable, labels, pull_links, reference
 from .manager import Manager, dependency_fields, needs_authorization
 from .store import Error
-
-
-def _key(card):
-    return "intake-requirements-" + card
 
 
 def _current(tx, manager, scan):
@@ -63,11 +61,14 @@ def _external(reader, scan, case, url, merge, previous, automatic):
             check = dict(status=problem["reason"], problem=problem["status"])
         elif check is None or check["merge"] != merge:
             check = issue_dependencies.observe(reader, url, merge, pulls, scan["heads"].copy())
-        if merge and (automatic or (not pulls and check.get("problem") == "inconsistent")):
-            selected = intake_requirements.deliveries(reader, url)
-            if pulls and set(selected) != set(pulls):
-                raise Error("Check the changed delivery set for " + url)
-            automatic = True
+        # Compare the selection even when an earlier PR is still awaiting merge.
+        if merge and (
+            check.get("verified")
+            or check.get("obstacle")
+            or (not pulls and check.get("problem") == "inconsistent")
+        ):
+            selected = intake_requirements.deliveries(reader, url, pulls, automatic=automatic)
+            automatic = automatic or not pulls
             if not pulls:
                 pulls = selected
                 check = issue_dependencies.observe(reader, url, True, pulls, scan["heads"].copy())
@@ -87,8 +88,6 @@ def _reviewed_parent(reader, scan, parent):
     if case["action"] in {"conflict", "manual_conversion", "inconsistent"}:
         raise Error("Check the prerequisite before stacking on it")
     pulls = case["pulls"]
-    if not pulls:
-        return
     with reader.store.transaction(read=True) as tx:
         receipt = cards.latest_publication(tx, parent["id"], parent["generation"])
         published = tx.one(
@@ -98,18 +97,28 @@ def _reviewed_parent(reader, scan, parent):
             parent["id"],
             parent["generation"],
         )
+    evidence = receipt.get("review_evidence", {})
     heads = {url: pull["head"]["sha"] for url, pull in pulls.items()}
     if (
-        not published
-        or published["settings"] != heads
-        or set(receipt.get("reviewed_pulls", heads)) != set(heads)
+        not heads
+        or (published and published["settings"] != heads)
+        or {url: record["head"] for url, record in evidence.items()} != heads
         or any(p["draft"] or (p["state"] == "closed" and not p["merged"]) for p in pulls.values())
     ):
         raise Error("Check the reviewed prerequisite delivery set and heads")
+    reviewers = reader._authors(parent, "Reviewer")
+    excluded = reader._excluded_publications(parent["id"], parent["generation"])
+    for url, pull in pulls.items():
+        repo = reference(reader.cfg, url, "pull")[0]["name"]
+        if not published and not reader._prior_delivery(parent, url, pull, parent["links"], excluded):
+            raise Error("Check the retained Developer publication")
+        notes = pull["comments_log"] + pull["reviews"]
+        reader._verify_signed_review(reviewers, repo, notes, evidence[url])
 
 
 def _checks(reader, scan, case, desired, external, tracked, prior):
     checks, automatic = {}, []
+    unresolved = []
     problem = None
     for url, merge in desired.items():
         if not url.startswith("https://"):
@@ -122,7 +131,12 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                 and cards.current(parent).get("stackable")
                 and parent["phase"] not in cards.STOPS
             ):
-                _reviewed_parent(reader, scan, parent)
+                try:
+                    _reviewed_parent(reader, scan, parent)
+                except Error as exc:
+                    detail = intake._problem(exc)
+                    unresolved.append(parent["id"])
+                    problem = dict(action=detail["status"], reason=detail["reason"])
             continue
         check, status, inferred = _external(
             reader, scan, case, url, merge, external.get(url, {}), url in prior.get("automatic", [])
@@ -132,6 +146,8 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
         if status:
             problem = dict(action=status, reason=check["status"])
         checks[url] = check
+    if unresolved:
+        problem["pending"] = unresolved + [url for url, edge in checks.items() if not edge.get("verified")]
     return checks, automatic, problem
 
 
@@ -162,6 +178,8 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         raise Error("A dependency would create a cycle")
     external = row["issue_dependencies"] if row else {}
     checks, automatic, problem = _checks(reader, scan, case, desired, external, tracked, prior)
+    if problem and "pending" in problem:
+        return problem
     if not publication and not declared:
         state = {}
     if automatic:
@@ -185,7 +203,7 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         action = "reopen" if row else "intake"
     elif current != desired:
         action = "dependencies"
-    elif checks != external:
+    elif checks != external or prior.get("pending_check"):
         action = "refresh"
     elif plan:
         action = "plan"
@@ -208,14 +226,38 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
                 action="inconsistent", reason="The Worker repeated an already released blocker"
             )
         elif prior.get("pending") == marker or intake_requirements.worker_block(
-            reader.cfg, row["reason"], declared
+            reader.cfg, row["reason"], declared, issue
         ):
             state["pending"] = marker
             if not problem:
                 retry = True
+        elif any(url in row["reason"] for url in declared):
+            problem = problem or dict(action="inconsistent", reason="Check the complete Worker block")
     return dict(
         action=action, fields=fields, checks=checks, state=state, plan=plan, retry=retry, problem=problem
     )
+
+
+def _cycles(plans, tracked):
+    """Reject the whole proposed loop, regardless of which endpoint sorts first."""
+    sources = {r["id"]: r["source"] for r in tracked.values()}
+    graph = {
+        row["source"]: [sources.get(key, key) for key in row["dependencies"]] for row in tracked.values()
+    }
+    for url, plan in plans.items():
+        if "fields" in plan:
+            graph[url] = plan["fields"]["dependencies"]
+    while True:
+        try:
+            TopologicalSorter(graph).prepare()
+            return
+        except CycleError as exc:
+            for url in set(exc.args[1]):
+                if url in plans and "fields" in plans[url]:
+                    plans[url] = dict(
+                        action="inconsistent", reason="A dependency would create a cycle", pending=graph[url]
+                    )
+                del graph[url]
 
 
 def _plans(manager, scan):
@@ -224,7 +266,7 @@ def _plans(manager, scan):
         if tracked is None:
             return None
         authors = intake_requirements.authors(tx, manager.project)
-        prior = {r["id"]: tx.option(_key(r["id"]), {}) for r in tracked.values()}
+        prior = {r["id"]: tx.option(intake_requirements.key(r["id"]), {}) for r in tracked.values()}
     reader = Manager(manager.store, manager.project, intake._Reads(manager), manager.cfg)
     owners = {}
     for row in tracked.values():
@@ -246,6 +288,7 @@ def _plans(manager, scan):
         except (Error, KeyError, TypeError) as exc:
             problem = intake._problem(exc)
             plans[url] = dict(action=problem["status"], reason=problem["reason"])
+    _cycles(plans, tracked)
     # Use both existing plans and the incoming signed checklists before creating any children.
     objectives = {r["source"]: r for r in tracked.values() if cards.tracking(r)}
     for url, plan in plans.items():
@@ -274,9 +317,24 @@ def _commit(tx, manager, case, plan):
     checks = {url: plan["checks"][url] for url in saved}
     if saved != checks:
         issue_dependencies.save(tx, card, checks)
-    if tx.option(_key(card), {}) != plan["state"]:
-        tx.set_option(_key(card), plan["state"])
+    if tx.option(intake_requirements.key(card), {}) != plan["state"]:
+        tx.set_option(intake_requirements.key(card), plan["state"])
     return card
+
+
+def _defer(tx, row, plan):
+    """Keep a failed check across reboot and Manager refresh without changing the graph."""
+    if not row or row["closed"] or row["hold"] or row["run"]:
+        return
+    card = row["id"]
+    key = intake_requirements.key(card)
+    state = tx.option(key, {})
+    targets = plan.get("pending", plan.get("fields", {}).get("dependencies", row["dependencies"]))
+    pending = dict(generation=row["generation"], targets=targets)
+    if state.get("pending_check") != pending:
+        tx.set_option(key, {**state, "pending_check": pending})
+    # Never leave positive proof behind when the rest of the discussion failed.
+    issue_dependencies.invalidate(tx, card, targets)
 
 
 def reconcile(manager, scan, *, preview=False):
@@ -301,11 +359,14 @@ def reconcile(manager, scan, *, preview=False):
                 results[url] = dict(action="retry_worker")
         return results
     with manager.store.transaction("GitHubManager") as tx:
-        if _current(tx, manager, scan) is None:
+        tracked = _current(tx, manager, scan)
+        if tracked is None:
             return stale
         retries = {}
         for url, plan in plans.items():
             if "fields" not in plan:
+                if plan["action"] in {"retry", "unavailable", "inconsistent"}:
+                    _defer(tx, tracked.get(url.casefold()), plan)
                 continue
             tx.execute("SAVEPOINT admission")
             try:
@@ -314,6 +375,7 @@ def reconcile(manager, scan, *, preview=False):
                     retries[card] = url
             except Error as exc:
                 tx.execute("ROLLBACK TO admission")
+                _defer(tx, tracked.get(url.casefold()), plan)
                 results[url] = dict(action="inconsistent", reason=str(exc))
             finally:
                 tx.execute("RELEASE admission")
@@ -325,6 +387,6 @@ def reconcile(manager, scan, *, preview=False):
                     cards.command(tx, manager.project, card, "retry")
                     state = plans[url]["state"].copy()
                     state["retried"] = state.pop("pending")
-                    tx.set_option(_key(card), state)
+                    tx.set_option(intake_requirements.key(card), state)
                     results[url] = dict(action="retry_worker")
     return results

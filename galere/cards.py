@@ -429,6 +429,22 @@ def board(tx, project):
                 queue.append(parent_id)
     if visited != len(rows):
         raise Error("A dependency would create a cycle")
+    # A failed intake check can concern an edge rejected by cycle detection.
+    # Keep it out of the graph but enforce the wait wherever the board is consumed.
+    sources = {r["source"]: r["id"] for r in rows.values() if r["source"]}
+    for check in tx.all(
+        """SELECT c.id, json_extract(o.settings, '$.pending_check.targets') AS payload
+           FROM cards c JOIN options o ON o.name='intake-requirements-' || c.id
+           WHERE c.project=? AND c.deleted IS NULL AND c.phase!='closed'
+             AND json_extract(o.settings,'$.pending_check.generation')=c.generation""",
+        project,
+    ):
+        row = rows[check["id"]]
+        targets = [sources.get(ref, ref) for ref in check["payload"]]
+        valid = [ref for ref in targets if ref in rows or ref in row["issue_dependencies"]]
+        for ref in valid or [row["source"]]:
+            if ref not in row["waiting"]:
+                row["waiting"].append(ref)
     # Reserving and claiming a verification retry changes the supervisor state only.
     for run in tx.all(
         """SELECT id,card,worker,purpose,

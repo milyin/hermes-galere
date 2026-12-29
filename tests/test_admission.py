@@ -465,3 +465,199 @@ def test_signed_removal_of_the_only_worker_block_retries_once(tmp_path):
     assert apply(lab) == {ISSUE: "retry_worker"}
     assert apply(lab) == {ISSUE: "unchanged"}
     assert sources(lab)[ISSUE]["eligible"]
+
+
+@pytest.mark.parametrize("failure", ["push", "lookup", "edited_review"])
+def test_existing_stack_stays_waiting_until_both_reviews_are_current(tmp_path, failure):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    lab.forge.open()
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    apply(lab)
+    parent = sources(lab)[ISSUE]["id"]
+    lab.engine.tick()
+    for url, branch in ((PR, "main"), (OTHER, "release/v2")):
+        lab.forge.publish(lab.active("Developer"), url=url, base=branch)
+    lab.act("Developer", links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
+    for url in (PR, OTHER):
+        lab.forge.report(lab.active("Reviewer"), url=url)
+    lab.reply(lab.active("Reviewer")["request"], "accept")
+    lab.engine.reconcile()
+    lab.boot()
+    pull = lab.forge.pulls[OTHER]
+    review = pull["comments_log"][0]
+    original = review["body"]
+    replay = Replay(lab)
+    if failure == "lookup":
+        replay.fail["demo/consumer/pulls/42", 1] = 503
+    elif failure == "push":
+        pull["head"]["sha"] = "b" * 40
+    else:
+        review["body"] = "Withdrawn"
+    assert apply(lab, replay)[CHILD] == ("retry" if failure == "lookup" else "inconsistent")
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    assert sources(lab)[CHILD]["waiting"] == [parent]
+    assert sources(lab)[CHILD]["require_closed"] == []
+    pull["head"]["sha"] = HEAD
+    review["body"] = original
+    apply(lab)
+    assert not sources(lab)[CHILD]["waiting"]
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+def test_pr_returning_to_the_published_head_still_needs_review_of_that_head(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    lab.forge.publish(lab.active("Developer"))
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    lab.forge.pulls[PR]["head"]["sha"] = "b" * 40
+    lab.forge.report(lab.active("Reviewer"), head="b" * 40)
+    lab.act("Reviewer", "accept")
+    lab.forge.pulls[PR]["head"]["sha"] = HEAD
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert apply(lab)[CHILD] == "inconsistent"
+    lab.engine.tick()
+    assert not lab.pending
+
+
+def test_review_restart_can_use_retained_developer_evidence(tmp_path):
+    from .test_manager import review_again
+
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    review_again(lab, parent)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert apply(lab)[CHILD] == "intake"
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+def test_failed_source_read_does_not_hide_failed_external_proof(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    for pull in lab.forge.pulls.values():
+        pull["merged"] = True
+    lab.forge.open()
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {PAST}. Wait for merge."
+    apply(lab)
+    assert sources(lab)[ISSUE]["eligible"]
+    replay = Replay(lab)
+    replay.fail["demo/consumer/pulls/42", 1] = 503
+    replay.fail["demo/project/issues/1/comments", 1] = 503
+    assert apply(lab, replay)[ISSUE] == "retry"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    assert not sources(lab)[ISSUE]["issue_dependencies"][PAST].get("verified")
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[ISSUE]["id"]
+
+
+def test_existing_cycle_never_dispatches_the_rejected_endpoint(tmp_path):
+    lab = Lab(tmp_path)
+    for url in (ISSUE, CHILD):
+        lab.forge.open(url)
+    apply(lab)
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {CHILD}"
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert "inconsistent" in apply(lab).values()
+    lab.boot()
+    apply(lab)
+    lab.engine.tick()
+    assert not lab.pending
+    assert all(row["waiting"] for row in lab.board().values())
+    lab.forge.issues[CHILD]["body"] = "Can start independently"
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize("manual", [True, False])
+def test_changed_operator_list_survives_manager_refresh(tmp_path, manual):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.open()
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {PAST}. Wait for merge."
+    lab.forge.issues[PAST]["body"] = "Delivery: " + DELIVERY
+    lab.forge.pulls[DELIVERY]["merged"] = True
+    if manual:
+        lab.tool(
+            "intake",
+            issue=ISSUE,
+            dependencies=[PAST],
+            require_closed=[PAST],
+            merge_evidence={PAST: [DELIVERY]},
+        )
+    apply(lab)
+    assert sources(lab)[ISSUE]["eligible"]
+    lab.forge.issues[PAST]["body"] = f"Deliveries: {DELIVERY}, {OTHER}"
+    assert apply(lab)[ISSUE] == "inconsistent"
+    lab.boot()
+    lab.reconcile_sources()
+    lab.engine.tick()
+    assert not lab.pending
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    card = sources(lab)[ISSUE]["id"]
+    lab.tool(
+        "dependencies",
+        card=card,
+        dependencies=[PAST],
+        require_closed=[PAST],
+        merge_evidence={PAST: [DELIVERY, OTHER]},
+    )
+    assert lab.board()[card]["waiting"] == [PAST]
+    lab.forge.pulls[OTHER]["merged"] = True
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == card
+
+
+@pytest.mark.parametrize(
+    "example", ["> Refs {}", "~~~\nRefs {}\n~~~", "    Refs {}", "`Refs {}`", "<code>Refs {}</code>"]
+)
+def test_external_merge_requires_visible_reference(tmp_path, example):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.open()
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {PAST}. Wait for merge."
+    lab.forge.issues[PAST]["body"] = "Delivery: " + DELIVERY
+    lab.forge.pulls[DELIVERY].update(merged=True, body=example.format(PAST))
+    assert apply(lab)[ISSUE] == "inconsistent"
+    lab.reconcile_sources()
+    lab.engine.tick()
+    assert not lab.pending
+    lab.forge.pulls[DELIVERY]["body"] = "Task " + PAST
+    apply(lab)
+    assert sources(lab)[ISSUE]["eligible"]
+
+
+@pytest.mark.parametrize("extra", [" Also need credentials.", ""])
+def test_only_the_complete_worker_block_can_be_released(tmp_path, extra):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.open()
+    apply(lab)
+    lab.engine.tick()
+    reason = f"Blocked by {PAST}. Wait for merge so the benchmark measures the integrated build."
+    lab.forge.issues[ISSUE]["body"] = reason
+    lab.act("Developer", "blocked", reason=reason + extra)
+    apply(lab)
+    for pull in lab.forge.pulls.values():
+        pull["merged"] = True
+    result = apply(lab)
+    lab.engine.tick()
+    if extra:
+        assert not lab.pending and result[ISSUE] == "inconsistent"
+        assert sources(lab)[ISSUE]["reason"] == reason + extra
+    else:
+        assert result[ISSUE] == "retry_worker"
+        assert lab.active("Developer")["card"] == sources(lab)[ISSUE]["id"]
