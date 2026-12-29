@@ -823,6 +823,16 @@ def gallery(w, folder):
     assert not w.failures
 
 
+def correction_guide(w, folder):
+    w.field("Template").select_option("reply_status")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("correction-prompt")
+    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
+        path=folder / "correction-prompt.png"
+    )
+    w.field("Template").select_option("quiet_host")
+
+
 def pipeline_guide(w, folder):
     """Follow the public guide, including its exact sample reply."""
     from .pipeline_browser import library
@@ -856,6 +866,7 @@ def pipeline_guide(w, folder):
     w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
         path=folder / "staff-mention.png"
     )
+    correction_guide(w, folder)
     w.root.locator(".gl-panel").filter(has_text="Each Worker has separate checkouts").screenshot(
         path=folder / "team.png"
     )

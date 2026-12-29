@@ -197,7 +197,7 @@ To preview an unused step, pass `project` and a single `definition` with `worker
 {"request":"preview","status":"report","links":{"task":"work:example","report":"work:example#findings"}}
 ```
 
-The placement returns `destination: {"pipeline":"report"}`. At runtime Galère verifies the signed publication before transferring the same card. A standalone step has no destination. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the [local contract](CONTRACTS.md#worker-protocol).
+The placement returns `destination: {"pipeline":"report"}`. At runtime Galère verifies the signed publication before transferring the same card. A standalone step has no destination. An invalid reply returns the diagnostic `error`, safe `field` path and rendered `correction` for that draft. For example, sending `{}` as the serialized reply gives the allowed results at `/status`. An invalid graph fails the request. This checks only the [local contract](CONTRACTS.md#worker-protocol).
 
 ## Operator actions
 
@@ -393,6 +393,8 @@ Only the managed Repair Service uses these `galere_staff` actions. Each checkout
 | `retain` | Send a draft or investigation `id` and `assessment` to archive it for reference. |
 
 During a post-update turn, `help.first_read` points to the assigned repair. The `repairs` action requires the assigned `id` during that turn. A list request such as `{"action":"repairs"}` must use `{"action":"repairs","data":{"id":"<assigned ID>"}}` instead. The turn can inspect health and history, prepare and propose a linked correction or record a decision. State overrides, publication and Forum writes are unavailable in that turn. A summary alone leaves the review pending.
+
+If automatic installation fails, the proposed candidate is retained for reference. Suppose the assigned repair is `R1` and the failed candidate is `C1`. Repeating `propose` with `id=C1` will fail. Call `{"action":"prepare","data":{"title":"Retry the correction","replaces":"R1"}}`. Apply the correction in the new checkout, rebuild with `npm run build --prefix ui`, repeat the tests and call `propose` with the new candidate ID and updated evidence.
 
 ### Hermes repair pull requests
 

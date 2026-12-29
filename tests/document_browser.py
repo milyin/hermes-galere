@@ -53,6 +53,8 @@ def workflow(w, history):
     w.field("Base prompt").fill("Help maintain our local workflow.")
     w.field("Template").select_option("staff_mention")
     w.field("Conditional prompt").fill("Read and reply on topic {{topic}}.")
+    w.field("Template").select_option("reply_status")
+    w.field("Conditional prompt").fill("Select one result from {{choices}}.")
     w.field("Template").select_option("quiet_host")
     w.field("Conditional prompt").fill("Our lab limits · {{example}}")
     w.click("Edit Developer")
@@ -68,6 +70,7 @@ def workflow(w, history):
     text = area.input_value()
     assert "Read and reply on topic {{topic}}." in text
     assert "Our lab limits · {{example}}" in text
+    assert "Select one result from {{choices}}." in text
     assert "Help maintain our local workflow." in text
     assert "Preserve compatibility" in text and "Check the migration." in text
     assert "operator:" not in text and "apps:" not in text

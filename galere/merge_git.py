@@ -10,12 +10,26 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import logs
 from .steps import NAME
 from .store import Error
 
 
 class Rework(Error):
     """The approved change needs a new revision."""
+
+    def __init__(self, message, **facts):
+        super().__init__(message)
+        self.facts = facts
+
+    def details(self, secrets):
+        # Paths and tool output are untrusted bytes. Never pass the diagnostic as instructions.
+        return {
+            key: logs.redact(value.encode(errors="replace").decode(), secrets)
+            if isinstance(value, str)
+            else value
+            for key, value in self.facts.items()
+        }
 
 
 class MergeConflict(Rework):
@@ -150,7 +164,12 @@ class Candidate:
             if proc.returncode in (126, 127) or proc.returncode < 0:
                 raise Error(f"{label} could not finish. Check the environment and queue log.")
             if proc.returncode:
-                raise Rework(f"{label} failed (exit {proc.returncode}). Output from the check\n{tail[-800:]}")
+                raise Rework(
+                    f"{label} failed (exit {proc.returncode}). Output from the check\n{tail[-800:]}",
+                    check=label,
+                    exit_code=proc.returncode,
+                    output=tail[-800:],
+                )
 
     def _changed(self, folder):
         return _paths(self.git("diff", "--name-only", "-z", extra={"GIT_WORK_TREE": str(folder)}))
@@ -166,7 +185,11 @@ class Candidate:
         for path in conflicts:
             file = folder / path
             if file.is_symlink() or not file.is_file():
-                raise Rework("Resolve the generated file type or deletion at " + path)
+                raise Rework(
+                    "Resolve the generated file type or deletion at " + path,
+                    generator_error="type_or_deletion",
+                    file=path[:1200],
+                )
             file.unlink()
         for group in groups:
             self._command("Generator " + group, commands[group], folder)
@@ -181,11 +204,19 @@ class Candidate:
         for path in sorted(set(conflicts + changed)):
             file = folder / path
             if declared.get(path, attrs.get(path)) not in groups:
-                raise Rework("Generator changed an undeclared file at " + path)
+                raise Rework(
+                    "Generator changed an undeclared file at " + path,
+                    generator_error="undeclared",
+                    file=path[:1200],
+                )
             if file.is_symlink() or file.resolve() != file:
-                raise Rework("Generator produced a symbolic link at " + path)
+                raise Rework(
+                    "Generator produced a symbolic link at " + path,
+                    generator_error="symlink",
+                    file=path[:1200],
+                )
             if not file.is_file() and (path in conflicts or file.exists()):
-                raise Rework("Generator did not rebuild " + path)
+                raise Rework("Generator did not rebuild " + path, generator_error="missing", file=path[:1200])
         if changed:
             self.git(
                 "add",
@@ -215,11 +246,13 @@ class Candidate:
             # Refuse delete/modify, rename and non-regular conflicts.
             stages = self.git("ls-files", "-u", "-z").split(b"\0")[:-1]
             if len(stages) != 3 * len(conflicts) or any(not s.startswith(b"100644 ") for s in stages):
-                raise MergeConflict("Resolve structural conflicts in " + ", ".join(conflicts)[:1200])
+                paths = ", ".join(conflicts)[:1200]
+                raise MergeConflict("Resolve structural conflicts in " + paths, structural_conflicts=paths)
             attrs = self._attributes(conflicts, index)
             sources = [name for name in conflicts if name not in attrs]
             if sources:
-                raise MergeConflict("Source conflicts in " + ", ".join(sources)[:1200])
+                paths = ", ".join(sources)[:1200]
+                raise MergeConflict("Source conflicts in " + paths, source_conflicts=paths)
         return index, attrs
 
     def prepare(self, base, head, number, progress):
@@ -245,7 +278,10 @@ class Candidate:
                     progress(label)
                     self._command(label, command, folder)
                     if changes := self._changed(folder):
-                        raise Rework(label + " changed tracked files: " + ", ".join(changes)[:1000])
+                        paths = ", ".join(changes)[:1000]
+                        raise Rework(
+                            label + " changed tracked files: " + paths, check=label, changed_files=paths
+                        )
         tree = self.rev(self.git("write-tree").decode().strip() + "^{tree}")
         sha = (
             self.git(

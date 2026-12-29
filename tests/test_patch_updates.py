@@ -17,6 +17,7 @@ from galere import (
     prompts,
     reassessment,
     repairs,
+    staff,
     updates,
 )
 from galere.repairs import _git
@@ -520,3 +521,66 @@ def test_failed_automatic_repair_keeps_the_release_and_its_evidence(installed, d
     assert not app.option("patch-switch") and not app.option("local-patch")
     assert not _git(app.root, "status", "--porcelain")
     assert activation._commit() == app.base
+
+
+@pytest.mark.parametrize("failure", ["rebuild", "release", "changed"])
+def test_registered_repair_recovery_uses_original_replacement(installed, failure):
+    app = installed
+    original = app.apply()
+    app.update(app.upstream())
+    policy = app.store.root / prompt_templates.STAFF_FILE
+    policy.write_text(
+        "repair_rebuild: Reserved rebuild\n"
+        "repair_release: Reserved release\n"
+        "repair_changed: Reserved changed\n"
+        "repair_retry_replacement: Prepare another with replaces={{replaces}}\n"
+    )
+    app.lab.engine.review_repairs()
+    app.patch.setenv("GALERE_STAFF_RUN", app.lab.active(ROLE)["id"])
+    policy.write_text(f"repair_{failure}: New policy\nrepair_retry_replacement: New retry {{{{replaces}}}}\n")
+    ctx = Mock()
+    staff.register_tool(ctx, resolver=lambda: (app.lab.service, app.staff))
+    handler = ctx.register_tool.call_args.kwargs["handler"]
+
+    def call(action, **data):
+        return json.loads(handler(dict(action=action, data=data)))
+
+    def prepare(*, build):
+        item = call("prepare", title="Restore the check", replaces=original)["result"]
+        root = Path(item["path"])
+        (root / "galere/new_check.py").write_text("def check():\n    return True\n")
+        if build:
+            stamp(root)
+        return item["id"]
+
+    failed = prepare(build=failure != "rebuild")
+    with app.patch.context() as during:
+        if failure == "release":
+            during.setattr(patches, "managed", lambda *_: {"revision": "new release"})
+        elif failure == "changed":
+            stage = patches._stage
+
+            def changed(*args):
+                result = stage(*args)
+                during.setattr(patches, "replacement", lambda _: "changed")
+                return result
+
+            during.setattr(patches, "_stage", changed)
+        error = call("propose", id=failed, **EVIDENCE)["error"]
+    assert "Reserved " + failure in error and "New policy" not in error
+    assert "Prepare another with replaces=" + original in error
+    assert failed in error and "retained" in error
+    assert {
+        "rebuild": "failed verification",
+        "release": "release is being checked",
+        "changed": "plugin changed",
+    }[failure] in error
+    assert not app.option("local-patch")
+    with app.store.transaction(read=True) as tx:
+        saved = tx.one("SELECT * FROM repairs WHERE id=?", failed)
+    assert saved["status"] == "retained" and Path(saved["details"]["patch"]).is_file()
+    assert not call("propose", id=failed, **EVIDENCE)["ok"]
+    fresh = prepare(build=True)
+    assert fresh != failed and call("propose", id=fresh, **EVIDENCE)["ok"]
+    assert app.record(original)["details"]["replaced_by"] == fresh
+    assert app.option("local-patch")["repairs"] == [fresh]

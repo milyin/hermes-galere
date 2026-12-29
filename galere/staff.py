@@ -197,15 +197,15 @@ def execute(service, staff, action, data):
     try:
         return _execute(service, staff, action, data)
     except prompt_templates.FollowUp as exc:
-        # Resolve after the action's transaction rolls back. Preserve the refusal type.
-        if exc.key in prompt_templates.MANAGER_FOLLOW_UPS:
+        # Resolve outside the action's transaction. Some refusals commit a revision route.
+        if staff["project"] and exc.key in prompt_templates.MANAGER_FOLLOW_UPS:
             texts = _manager_texts(service.store, staff, _reservation(service.store, staff))
             if exc.key in texts:
                 exc.instruction = prompt_templates.render(texts, exc.key)
         else:
             texts = _tools(service.store, staff)
             if exc.key in texts:
-                exc.instruction = installed(texts, exc.key)
+                exc.instruction = exc.installation_instruction(texts)
         raise
 
 

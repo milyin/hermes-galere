@@ -9,7 +9,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from . import VERSION, activation, forum, host
-from .prompt_templates import FollowUp
+from .prompt_templates import FollowUp, installed
 from .safe_text import public
 from .store import Error, encode
 
@@ -267,6 +267,26 @@ def prepare(store, data):
         raise
 
 
+class RetainedRepair(FollowUp):
+    """A failed automatic installation consumes the candidate, not its predecessor."""
+
+    def __init__(self, record, cause):
+        self.replaces = record["details"].get("replaces")
+        self.cause = cause
+        fact = cause.fact if isinstance(cause, FollowUp) else str(cause)
+        super().__init__(
+            "repair_retry_replacement" if self.replaces else "repair_retry_install",
+            f"{fact} Candidate {record['id']} was retained for reference.",
+        )
+
+    def installation_instruction(self, texts):
+        values = {"replaces": self.replaces} if self.replaces else {}
+        retry = installed(texts, self.key, **values)
+        if isinstance(self.cause, FollowUp):
+            return self.cause.installation_instruction(texts) + " " + retry
+        return retry
+
+
 def repair(store, action, data):
     if action == "prepare":
         return prepare(store, data)
@@ -367,12 +387,16 @@ def repair(store, action, data):
 
             try:
                 apply_local(store, record, automatic=True)
-            except (Error, OSError, subprocess.SubprocessError):
+            except (Error, OSError, subprocess.SubprocessError) as exc:
                 with store.transaction("RepairService") as tx:
                     saved = tx.one("SELECT * FROM repairs WHERE id=? AND status='proposed'", key)
                     if saved:
                         transition(
                             tx, saved, "retained", "Automatic installation failed. Saved for reference."
                         )
+                if saved:
+                    # OS and subprocess exceptions can contain private paths or command arguments.
+                    cause = exc if isinstance(exc, Error) else Error("Automatic installation failed.")
+                    raise RetainedRepair(saved, cause) from exc
                 raise
         return details

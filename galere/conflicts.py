@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import cards, workspace
 from .config import selected_app
-from .github import Unavailable, deliveries, git_auth, linked, reference
+from .github import RetryLater, Unavailable, deliveries, git_auth, linked, reference
 from .merge_git import Candidate, Rework
 from .store import Error
 
@@ -27,11 +27,9 @@ def _inspect(manager, repo, base, head):
                 git.git("fetch", "--no-tags", workspace.repository(name), base, head, extra=auth)
             git.inspect(base, head)
     except Rework as exc:
-        return str(exc).encode(errors="replace").decode()
+        return exc
     except (Error, OSError) as exc:
-        raise Unavailable(
-            "Could not check the delivery against its destination. Retry verification."
-        ) from exc
+        raise RetryLater("github_verify", "Could not check the delivery against its destination.") from exc
 
 
 def check(manager, card, url, pull):
@@ -62,7 +60,7 @@ def check(manager, card, url, pull):
     with manager.store.transaction(read=True) as tx:
         if tx.option(key, {}).get(url) == pair:
             return
-    reason = _inspect(manager, repo, base, head)
+    conflict = _inspect(manager, repo, base, head)
     current = manager.gh.pull_record(url)
     if (
         current["state"] != "open"
@@ -74,17 +72,29 @@ def check(manager, card, url, pull):
         or current["base"].get("sha") != parent.get("sha")
         or manager.gh.target(repo) != base
     ):
-        raise Unavailable("Delivery or destination changed during the conflict check. Retry verification.")
-    if reason:
-        return (
-            f"{url} at {head} against {repo['name']} {branch} {base}. {reason}. "
-            "Update the delivery branch and follow the configured review and approval steps."
+        raise RetryLater("github_verify", "Delivery or destination changed during the conflict check.")
+    if conflict:
+        details = conflict.details(manager.gh.grants.values())
+        if "structural_conflicts" in details:
+            problem = "Structural conflicts in " + details["structural_conflicts"]
+        else:
+            problem = "Source conflicts in " + details["source_conflicts"]
+        return dict(
+            reason=f"{url} at {head} against {repo['name']} {branch} {base}. {problem}.",
+            rework=dict(
+                url=url,
+                head=head,
+                repository=repo["name"],
+                branch=branch,
+                base=base,
+                **details,
+            ),
         )
     with manager.store.transaction("supervisor") as tx:
         tx.set_option(key, {**tx.option(key, {}), url: pair})
 
 
-def revise(manager, row, reason):
+def revise(manager, row, conflict):
     """Commit a verified conflict only if the same decision is still pending."""
     with manager.store.transaction("GitHubManager") as tx:
         project = tx.project(manager.project)
@@ -99,7 +109,7 @@ def revise(manager, row, reason):
             or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"])
         ):
             raise Error("Delivery decision changed during verification.")
-        cards.return_delivery(tx, current, reason)
+        cards.return_delivery(tx, current, conflict)
 
 
 def find(manager, card, source, links):
@@ -109,8 +119,8 @@ def find(manager, card, source, links):
             pull = manager.gh.pull_record(url)
             if not linked(pull.get("body"), source):
                 continue
-            if reason := check(manager, card, url, pull):
-                return reason
+            if conflict := check(manager, card, url, pull):
+                return conflict
         except Error:
             # One inaccessible PR must not hide a conflict on another delivery.
             # Confirmation still verifies the complete set.
@@ -128,8 +138,8 @@ def reconcile(manager, table):
         ):
             continue
         try:
-            if reason := find(manager, row["id"], row["source"], row["links"]):
-                revise(manager, row, reason)
+            if conflict := find(manager, row["id"], row["source"], row["links"]):
+                revise(manager, row, conflict)
         except Error:
             # An incomplete scan cannot invalidate the decision. Retry next time.
             continue

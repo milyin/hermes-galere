@@ -1,4 +1,4 @@
-# Fixed wording for workflow formats 1 and 2.
+# Fixed wording for workflow formats 1, 2 and 3.
 staff_chat: |-
   Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.
 staff_mention: |-
@@ -96,3 +96,47 @@ github_reply: |-
   Reply on this issue after the latest Architect proposal.
 github_check_comment: |-
   Check the operator’s latest comment before continuing.
+github_verify: |-
+  Retry verification.
+github_conflict: |-
+  Wait for a corrected delivery and fresh review before checking approval again.
+github_latest_approval: |-
+  Supply the latest operator approval comment on this PR
+github_decision_link: |-
+  Supply a GitHub permalink to the operator's decision
+github_approval_links: |-
+  Supply one approval permalink per operator-authored PR
+github_report_link: |-
+  Supply the permalink to the report published on this issue
+github_history: |-
+  Retry the comparison.
+github_page_limit: |-
+  Narrow the intake label.
+github_access: |-
+  Check installation access, permissions and rate limits.
+github_key: |-
+  Match the App ID to its private key. Check the gateway clock and import the key again if needed.
+github_permissions: |-
+  Check App permissions, pending organization approval and GitHub rate limits.
+github_rate_limit: |-
+  Wait for the GitHub rate limit to reset before retrying.
+github_installation: |-
+  Check the installation ID and grant this App access to the selected repositories.
+github_throttled: |-
+  Wait before retrying this request.
+github_connection: |-
+  Check connectivity and reconcile before retrying a write.
+github_timeout: |-
+  Check again.
+github_merge_evidence: |-
+  Map each issue URL to its delivery PR URLs in merge_evidence
+github_pr_list: |-
+  Supply one PR list per selected issue without a card
+github_import: |-
+  Import your GitHub App's .pem file in Galère or run hermes galere-import-key in the default Hermes profile.
+github_registration: |-
+  Check the App ID and key against the same GitHub App registration.
+github_slug: |-
+  Use that slug or check the App ID.
+github_scope: |-
+  Check which repositories the installation can access.

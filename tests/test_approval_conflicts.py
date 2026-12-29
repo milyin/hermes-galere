@@ -1,15 +1,19 @@
 """Delivery decisions against disposable Git origins, before queue admission."""
 
+from unittest.mock import Mock
+
 import pytest
 
-from galere import workspace
-from galere.github import InvalidAgreement, Unavailable
+from galere import channel, prompts, workspace
+from galere.github import GitHub, InvalidAgreement, Unavailable
 from galere.manager import Manager
 from galere.merge_git import Candidate
 
 from .fake import ISSUE, PR, Lab, item
 from .queue_fixture import GENERATOR, REPO, SECOND, Repo, resource
-from .test_manager import OTHER, intake
+from .test_cards import change
+from .test_forum import registered_error
+from .test_manager import OTHER, intake, self_authored
 from .test_steps import defaults
 
 
@@ -293,3 +297,89 @@ def test_recheck_after_review_reply_is_saved(tmp_path, monkeypatch):
     lab.boot()
     lab.engine.tick()
     assert pending(lab, card) and lab.board()[card]["node"] == "decision"
+
+
+def manager_turn(lab, monkeypatch, *keys):
+    def edit(version):
+        change(lab, lambda cfg: cfg["prompt_templates"].update({key: version + " " + key for key in keys}))
+
+    edit("Reserved")
+    lab.operator("forum.create", body="@GitHubManager verify")
+    lab.engine.deliver_forum()
+    run = lab.active("GitHubManager")
+    edit("Interactive")
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    lab.service.github = None
+    return run, registered_error(lab, lab.profile)
+
+
+@pytest.mark.parametrize("reserved", [True, False])
+def test_manager_socket_conflict_guidance_and_worker_correction(tmp_path, monkeypatch, reserved):
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    lab, card, pull = review(tmp_path, monkeypatch, repo)
+    lab.act("Reviewer", "accept")
+    pull.update(mergeable=False)
+    lab.forge.approve(head=repo.head)
+    run, error = manager_turn(lab, monkeypatch, "github_verify", "github_conflict")
+    if not reserved:
+        monkeypatch.delenv("GALERE_STAFF_RUN")
+    version = "Reserved" if reserved else "Interactive"
+    with channel.serve(lab.store, run, Manager(lab.store, lab.project, lab.forge)):
+        grants = lab.forge.grants
+        lab.forge.grants = {}
+        unavailable = error("confirm", card=card)
+        assert "Could not check the delivery" in unavailable and version + " github_verify" in unavailable
+        assert pending(lab, card)
+        lab.forge.grants = grants
+        conflict = error("confirm", card=card)
+    for fact in (
+        PR,
+        repo.head,
+        repo.tip(),
+        "main",
+        "src.txt",
+        "Returned for revision.",
+        version + " github_conflict",
+    ):
+        assert fact in conflict
+    assert "Update the delivery branch" not in conflict and "fixture-grant" not in conflict
+    assert lab.board()[card]["node"] == "develop" and not pending(lab, card)
+    lab.engine.dispatch()
+    correction = prompts.worker(lab.active("Developer"), "", [])
+    assert "Update the delivery branch" in correction and "github_conflict" not in correction
+
+
+def test_manager_socket_refusals_keep_status_and_reserved_guidance(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card, pull, old = self_authored(lab)
+    pull["comments_log"].append(item("operator", PR + "#issuecomment-4", "Wait"))
+    run, error = manager_turn(
+        lab,
+        monkeypatch,
+        "github_latest_approval",
+        "github_permissions",
+        "github_rate_limit",
+        "github_throttled",
+    )
+    manager = Manager(lab.store, lab.project, lab.forge)
+    client = Mock()
+    github = GitHub(manager.cfg, {REPO: "fixture-grant"}, client=client)
+    with channel.serve(lab.store, run, manager):
+        for version in ("Reserved", "Interactive"):
+            manager.gh = lab.forge
+            assert error("confirm", card=card, comment=old["html_url"]) == version + " github_latest_approval"
+            assert pending(lab, card) and not lab.board()[card]["acceptance"]
+            manager.gh = github
+            for status, key in [(403, "github_permissions"), (429, "github_rate_limit")]:
+                client.request.return_value = Mock(status_code=status, headers={}, text="private response")
+                message = error("intake", issue=ISSUE + "0")
+                assert (
+                    message
+                    == f"GitHub returned {status} for GET /repos/demo/project/issues/10. {version} {key}"
+                )
+            client.request.return_value = Mock(status_code=403, headers={"retry-after": "5"})
+            assert (
+                error("intake", issue=ISSUE + "0")
+                == "GitHub rate limit reached. " + version + " github_throttled"
+            )
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

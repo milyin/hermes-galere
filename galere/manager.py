@@ -29,7 +29,7 @@ from .store import Error, encode
 
 def evidence(items, url, operator):
     if not url:
-        raise InvalidAgreement("Supply a GitHub permalink to the operator's decision")
+        raise AgreementFollowUp("github_decision_link")
     for item in items:
         if item.get("html_url") == url and actor(item) == operator.casefold():
             return item
@@ -54,7 +54,7 @@ def approval_links(urls, comment):
     for link in comment:
         url = pulls.get(link.partition("#")[0].casefold()) if isinstance(link, str) else None
         if not url or url in selected:
-            raise InvalidAgreement("Supply one approval permalink per operator-authored PR")
+            raise AgreementFollowUp("github_approval_links")
         selected[url] = link
     return None, selected
 
@@ -546,7 +546,7 @@ class Manager:
             or not re.fullmatch(re.escape(url) + r"#issuecomment-[1-9][0-9]*", link, re.IGNORECASE)
             or not (note.get("body") or "").strip()
         ):
-            raise InvalidAgreement("Supply the latest operator approval comment on this PR")
+            raise AgreementFollowUp("github_latest_approval")
         if not pull["merged"]:
             pushed = self.gh.head_pushed_at(pull)
             # Editing an older message cannot authorize a later revision. GitHub times have
@@ -596,7 +596,7 @@ class Manager:
         url = row["links"].get("report")
         report = next((i for i in comments if url and i["html_url"] == url), None)
         if not report:
-            raise InvalidAgreement("Supply the permalink to the report published on this issue")
+            raise AgreementFollowUp("github_report_link")
         proof = {"url": url, "digest": digest(report)}
         if decision and edited(decision) and edited(report) > edited(decision):
             raise InvalidAgreement("The report changed after the operator's agreement")
@@ -707,9 +707,9 @@ class Manager:
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
             proof = self._delivery_evidence(row, url, pull, decision, selected.get(url), direct)
-            if reason := conflicts.check(self, row["id"], url, pull):
-                conflicts.revise(self, row, reason)
-                raise InvalidAgreement(reason)
+            if conflict := conflicts.check(self, row["id"], url, pull):
+                conflicts.revise(self, row, conflict)
+                raise AgreementFollowUp("github_conflict", conflict["reason"] + " Returned for revision.")
             accepted["pulls"][url] = {
                 "head": pull["head"]["sha"],
                 **proof,

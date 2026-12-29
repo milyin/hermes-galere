@@ -4,6 +4,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from ruamel.yaml import YAML
+
 from .staff_actions import COMMANDS, COMMON, help_key
 from .store import Error, encode
 
@@ -16,7 +18,32 @@ def _help(*roles):
     return {help_key(action, role): () for role in roles for action in COMMANDS[role]}
 
 
+GITHUB_FOLLOW_UPS = (
+    "github_import",
+    "github_registration",
+    "github_slug",
+    "github_scope",
+    "github_access",
+    "github_key",
+    "github_permissions",
+    "github_rate_limit",
+    "github_installation",
+    "github_throttled",
+    "github_connection",
+    "github_timeout",
+)
 MANAGER_FOLLOW_UPS = (
+    "github_merge_evidence",
+    "github_pr_list",
+    *GITHUB_FOLLOW_UPS,
+    "github_verify",
+    "github_conflict",
+    "github_latest_approval",
+    "github_decision_link",
+    "github_approval_links",
+    "github_report_link",
+    "github_history",
+    "github_page_limit",
     "github_narrow",
     "github_schedule",
     "github_interrupted",
@@ -57,10 +84,57 @@ MANAGERS = {
     "github_query": ("label",),
     **_help("GitHubManager", "ProjectManager"),
 }
+CORRECTIONS = {
+    "resend": ("request",),
+    "feedback": ("reason",),
+    "report_reason": ("reason",),
+    "reassess": (),
+    "approval_changed": (),
+    "delivery_rework": ("data",),
+    "correction": ("field", "guidance"),
+    "reply_missing": (),
+    "reply_json": (),
+    "reply_request": (),
+    "reply_status": ("choices",),
+    "reply_reason": (),
+    "reply_unknown": (),
+    "reply_updates": (),
+    "reply_objective": (),
+    "reply_update": (),
+    "reply_link_name": (),
+    "reply_report_only": (),
+    "reply_task": (),
+    "reply_external": (),
+    "reply_report": (),
+    "reply_delivery": (),
+    "reply_proposal": (),
+    "reply_plan": (),
+    "reply_findings": (),
+    "reply_original": (),
+    "reply_required": (),
+    "reply_format": (),
+    "reply_quiet": (),
+    "reply_evidence": (),
+    "reply_receipt": (),
+    "reply_signed_delivery": (),
+    "reply_signed_report": (),
+    "reply_signed_review": (),
+    "reply_signed_proposal": (),
+    "reply_signed_plan": (),
+    "reply_signed_assessment": (),
+    "reply_signed_findings": (),
+    "reply_workspace": (),
+    "reply_checkout": (),
+    "reply_scratch": (),
+    "reply_selection": (),
+    "reply_interrupted": (),
+    "reply_lost": (),
+}
 WORKFLOWS = {
     1: {},
     2: {"quiet_host": ("example",)},
-    3: {"quiet_host": ("example",), **MANAGERS},
+    3: {"quiet_host": ("example",), **CORRECTIONS},
+    4: {"quiet_host": ("example",), **CORRECTIONS, **MANAGERS},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
 SHARED_FOLLOW_UPS = (
@@ -89,6 +163,11 @@ SHARED = {
     **{help_key(action): () for action in COMMON},
 }
 REPAIR_FOLLOW_UPS = (
+    "repair_rebuild",
+    "repair_release",
+    "repair_changed",
+    "repair_update",
+    "repair_retry_install",
     "repair_state_object",
     "repair_state_fields",
     "repair_state_wait",
@@ -128,6 +207,8 @@ REPAIR_FOLLOW_UPS = (
 )
 INSTALLATION = {
     **dict.fromkeys(REPAIR_FOLLOW_UPS, ()),
+    **dict.fromkeys(GITHUB_FOLLOW_UPS, ()),
+    "repair_retry_replacement": ("replaces",),
     **SHARED,
     **STAFF,
     "forum": (),
@@ -316,6 +397,9 @@ class FollowUp(Error):
         self.fact = fact
         self.instruction = None
 
+    def installation_instruction(self, texts):
+        return installed(texts, self.key)
+
     def __str__(self):
         # Non-Staff clients, including the operator UI, retain the original wording.
         instruction = self.instruction
@@ -323,7 +407,7 @@ class FollowUp(Error):
             if self.key in MANAGER_FOLLOW_UPS:
                 instruction = render(_old_managers(ROOT), self.key)
             else:
-                instruction = installed(installation(), self.key)
+                instruction = self.installation_instruction(installation())
         return " ".join(filter(None, (self.fact, instruction)))
 
 
@@ -340,3 +424,16 @@ def refusal(response):
     if key in MANAGER_FOLLOW_UPS + SHARED_FOLLOW_UPS + REPAIR_FOLLOW_UPS:
         return FollowUp(key, response["fact"])
     return Error(response["error"])
+
+
+@lru_cache(maxsize=1)
+def _legacy_corrections():
+    archive = ROOT / "0.9" / "corrections.yaml"
+    return validate(YAML(typ="safe", pure=True).load(archive), CORRECTIONS)
+
+
+def corrections(texts):
+    """Formats 1 and 2 predate editable corrections, including on already reserved turns."""
+    if not texts or "resend" not in texts:
+        return _legacy_corrections()
+    return texts

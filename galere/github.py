@@ -122,19 +122,23 @@ class Unavailable(Error):
     """Temporary failure while checking workspace evidence."""
 
 
-class GitHubResponseError(Error):
+class RetryLater(FollowUp, Unavailable):
+    """Temporary verification failure with a separate next step."""
+
+
+class GitHubResponseError(FollowUp):
     def __init__(self, status, method, path):
         self.status = status
-        hint = "Check installation access, permissions and rate limits."
+        hint = "github_access"
         if status == 401 and path == "/app":
-            hint = "Match the App ID to its private key. Check the gateway clock and import the key again if needed."
+            hint = "github_key"
         elif status == 403:
-            hint = "Check App permissions, pending organization approval and GitHub rate limits."
+            hint = "github_permissions"
         elif status == 429:
-            hint = "Wait for the GitHub rate limit to reset before retrying."
+            hint = "github_rate_limit"
         elif status in {404, 422} and path.endswith("/access_tokens"):
-            hint = "Check the installation ID and grant this App access to the selected repositories."
-        super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
+            hint = "github_installation"
+        super().__init__(hint, f"GitHub returned {status} for {method} {path.split('?')[0]}.")
 
 
 def request(client, method, path, token, body=None, *, deadline=None):
@@ -142,7 +146,7 @@ def request(client, method, path, token, body=None, *, deadline=None):
         raise Error("Invalid GitHub endpoint")
     timeout = 15 if deadline is None else min(15, deadline - time.monotonic())
     if timeout <= 0:
-        raise Error("The GitHub check timed out. Check again.")
+        raise FollowUp("github_timeout", "The GitHub check timed out.")
     try:
         response = client.request(
             method,
@@ -157,13 +161,11 @@ def request(client, method, path, token, body=None, *, deadline=None):
             if response.status_code == 403 and (
                 headers.get("x-ratelimit-remaining") == "0" or headers.get("retry-after")
             ):
-                raise Unavailable("GitHub rate limit reached. Wait before retrying this request.")
+                raise RetryLater("github_throttled", "GitHub rate limit reached.")
             raise GitHubResponseError(response.status_code, method, path)
         return response.json() if response.content else {}
     except (httpx.HTTPError, json.JSONDecodeError):
-        raise Unavailable(
-            "GitHub request failed. Check connectivity and reconcile before retrying a write."
-        ) from None
+        raise RetryLater("github_connection", "GitHub request failed.") from None
 
 
 class Apps:
@@ -185,10 +187,7 @@ class Apps:
         if secret is None:
             secret = self.credentials()
         if not secret:
-            raise Error(
-                "Import your GitHub App's .pem file in Galère or run hermes galere-import-key "
-                "in the default Hermes profile."
-            )
+            raise FollowUp("github_import")
         assertion = jwt(app_id, secret, self.clock())
         info = request(self.client, "GET", "/app", assertion, deadline=deadline)
         if (
@@ -197,7 +196,7 @@ class Apps:
             or not isinstance(info.get("slug"), str)
             or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", info["slug"])
         ):
-            raise Error("Check the App ID and key against the same GitHub App registration.")
+            raise FollowUp("github_registration")
         return assertion, info["slug"]
 
     def check_app(self, app_id, secret, deadline):
@@ -284,7 +283,7 @@ class Apps:
         if fresh or now >= expires:
             assertion, slug = self._identity(app["id"], deadline=deadline)
             if slug != app["slug"]:
-                raise Error(f"GitHub reports the App slug {slug}. Use that slug or check the App ID.")
+                raise FollowUp("github_slug", f"GitHub reports the App slug {slug}.")
             result = request(
                 self.client,
                 "POST",
@@ -294,7 +293,7 @@ class Apps:
                 deadline=deadline,
             )
             if not isinstance(result, dict) or not isinstance(result.get("repositories"), list):
-                raise Error("GitHub did not confirm repository access. Check again.")
+                raise FollowUp("github_timeout", "GitHub did not confirm repository access.")
             names = {
                 str(r.get("full_name", "")).lower() for r in result["repositories"] if isinstance(r, dict)
             }
@@ -303,9 +302,7 @@ class Apps:
                 or not isinstance(result.get("token"), str)
                 or not result["token"]
             ):
-                raise Error(
-                    "GitHub did not grant the requested repository scope. Check which repositories the installation can access."
-                )
+                raise FollowUp("github_scope", "GitHub did not grant the requested repository scope.")
             token = result["token"]
             permissions = result.get("permissions")
             if not isinstance(permissions, dict):
@@ -623,7 +620,7 @@ class GitHub:
             result.extend(page)
             if len(page) < 100:
                 return result
-        raise Error("GitHub result exceeds 10,000 entries. Narrow the intake label.")
+        raise FollowUp("github_page_limit", "GitHub result exceeds 10,000 entries.")
 
     def target(self, repo):
         return self.api(repo["name"], "branches/" + quote(repo["branch"], safe=""))["commit"]["sha"]
@@ -641,7 +638,7 @@ class GitHub:
                 return {}
             raise
         if comparison.get("status") not in {"ahead", "behind", "diverged", "identical"}:
-            raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
+            raise RetryLater("github_history", "GitHub could not confirm the target history.")
         return comparison
 
     def advanced(self, repo, base, head):

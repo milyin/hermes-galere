@@ -210,3 +210,41 @@ repair_propose_first: |-
   Propose a tested hermes-agent candidate first
 repair_proposed: |-
   Choose a proposed Galère repair
+repair_rebuild: |-
+  Rebuild the corrected candidate with npm run build --prefix ui before proposing it.
+repair_release: |-
+  Wait for the release check to finish before preparing a fresh candidate.
+repair_changed: |-
+  Prepare a fresh candidate on the current build.
+repair_update: |-
+  Wait for the current plugin update to finish.
+repair_retry_install: |-
+  After resolving the failure, prepare a new candidate, repeat the change and tests, then propose the new ID with install set to true.
+repair_retry_replacement: |-
+  After resolving the failure, call prepare with replaces={{replaces}} and the original incident topic if applicable. Repeat the change and tests, then propose the new ID.
+
+# GitHub refusals for installation profiles. Managers have project-specific entries.
+github_access: |-
+  Check installation access, permissions and rate limits.
+github_key: |-
+  Match the App ID to its private key. Check the gateway clock and import the key again if needed.
+github_permissions: |-
+  Check App permissions, pending organization approval and GitHub rate limits.
+github_rate_limit: |-
+  Wait for the GitHub rate limit to reset before retrying.
+github_installation: |-
+  Check the installation ID and grant this App access to the selected repositories.
+github_throttled: |-
+  Wait before retrying this request.
+github_connection: |-
+  Check connectivity and reconcile before retrying a write.
+github_timeout: |-
+  Check again.
+github_import: |-
+  Import your GitHub App's .pem file in Galère or run hermes galere-import-key in the default Hermes profile.
+github_registration: |-
+  Check the App ID and key against the same GitHub App registration.
+github_slug: |-
+  Use that slug or check the App ID.
+github_scope: |-
+  Check which repositories the installation can access.
