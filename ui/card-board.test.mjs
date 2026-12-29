@@ -16,13 +16,13 @@ const cards = [
 ]
 
 test('the combined board uses project IDs and intersects search, workflow and prerequisite filters', () => {
-  const view = cardBoard(cards, defaultFilters, '', '')
+  const view = cardBoard(cards, defaultFilters)
   assert.equal(view.active, false)
   assert.deepEqual(view.rows.map((r) => r.id), ['parent', 'other', 'child'])
-  const filters = { ...defaultFilters, project: 'one', prerequisite: 'parent' }
-  assert.deepEqual(cardBoard(cards, filters, '', ' WORK:CHILD ').rows, [cards[1]])
-  assert.deepEqual(cardBoard(cards, { ...filters, project: 'two' }, '', '').rows, [])
-  assert.deepEqual(cardBoard(cards, { ...filters, stop: 'blocked' }, '', '').rows, [])
+  const filters = { ...defaultFilters, prerequisite: 'parent' }
+  assert.deepEqual(cardBoard(cards, filters, { project: 'one', query: ' WORK:CHILD ' }).rows, [cards[1]])
+  assert.deepEqual(cardBoard(cards, filters, { project: 'two' }).rows, [])
+  assert.deepEqual(cardBoard(cards, { ...filters, stop: 'blocked' }).rows, [])
 })
 
 test('card names and permanent IDs find the same row across projects', () => {
@@ -32,7 +32,7 @@ test('card names and permanent IDs find the same row across projects', () => {
   ]
   for (const row of rows) {
     for (const reference of [row.name.toLowerCase(), row.id]) {
-      assert.deepEqual(cardBoard(rows, defaultFilters, '', reference).rows, [row])
+      assert.deepEqual(cardBoard(rows, defaultFilters, { query: reference }).rows, [row])
     }
   }
 })
@@ -62,7 +62,7 @@ test('dashboard counts cover every open ID and shortcuts preserve saved filters 
     card('elsewhere', 'two', { stop: 'stalled' }),
   ]
   const [open, ...groups] = metrics
-  const saved = Object.freeze({ ...defaultFilters, project: 'two', runner: 'Reviewer' })
+  const saved = Object.freeze({ ...defaultFilters, runner: 'Reviewer' })
   for (const project of ['one', 'two']) {
     const ids = ({ match }) => rows.filter((r) => r.project === project && match(r)).map((r) => r.id)
     // waiting-merge appears twice. Adding counts could hide a missing card.
@@ -72,12 +72,14 @@ test('dashboard counts cover every open ID and shortcuts preserve saved filters 
     }
     for (const metric of shortcuts) {
       if (project === 'one') assert.ok(ids(metric).length, metric.label)
-      const result = cardBoard(rows, saved, { key: metric.shortcut, project }, '').rows
+      const result = cardBoard(rows, saved, { shortcut: { key: metric.shortcut }, project }).rows
       assert.deepEqual(result.map((r) => r.id).sort(), ids(metric).sort())
     }
   }
-  assert.equal(cardBoard(rows, saved, { key: 'All' }, '').rows.length, rows.length)
-  assert.deepEqual(cardBoard(rows, saved, '', '').rows, [])
+  assert.equal(cardBoard(rows, saved, { shortcut: { key: 'All' } }).rows.length, rows.length)
+  const scoped = cardBoard(rows, saved, { shortcut: { key: 'All' }, project: 'two' })
+  assert.deepEqual(scoped.rows.map((r) => r.id), ['elsewhere'])
+  assert.deepEqual(cardBoard(rows, saved).rows, [])
   const members = (label) => rows.filter([...metrics, ...shortcuts].find((m) => m.label === label).match)
     .map((r) => r.id)
   assert.deepEqual(members('Processing'), ['reserved', 'running'])
@@ -114,11 +116,11 @@ test('operator control takes precedence over a quiet host wait in the breakdown'
   const rows = [wait, held, blocked]
   const { match, shortcut: key } = shortcuts.find((m) => m.label === 'Waiting for quiet host')
   assert.deepEqual(rows.filter(match), [wait])
-  assert.deepEqual(cardBoard(rows, defaultFilters, { key: 'controlled' }, '').rows, [held])
-  assert.deepEqual(cardBoard(rows, defaultFilters, { key, project: 'one' }, '').rows, [wait])
-  assert.deepEqual(cardBoard(rows, defaultFilters, { key, project: 'two' }, '').rows, [])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { shortcut: { key: 'controlled' } }).rows, [held])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { shortcut: { key }, project: 'one' }).rows, [wait])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { shortcut: { key }, project: 'two' }).rows, [])
   const filters = { ...defaultFilters, stop: 'quiet_host', run: '-', hold: '-' }
-  assert.deepEqual(cardBoard(rows, filters, '', '').rows, [wait])
+  assert.deepEqual(cardBoard(rows, filters).rows, [wait])
 })
 
 test('saved replies stay in Blocked or waiting and only the verifying run filter', () => {
@@ -126,11 +128,11 @@ test('saved replies stay in Blocked or waiting and only the verifying run filter
     card(run_state, 'one', { run: 'run-' + run_state, run_state, run_worker: 'Developer' }))
   const waiting = metrics.find((m) => m.label === 'Blocked or waiting')
   assert.deepEqual(rows.filter(waiting.match), [rows[2]])
-  const shortcut = { key: waiting.shortcut, project: 'one' }
-  assert.deepEqual(cardBoard(rows, defaultFilters, shortcut, '').rows, [rows[2]])
+  const shortcut = { key: waiting.shortcut }
+  assert.deepEqual(cardBoard(rows, defaultFilters, { shortcut, project: 'one' }).rows, [rows[2]])
   for (const row of rows) {
     const filters = { ...defaultFilters, run: row.run_state }
-    assert.deepEqual(cardBoard(rows, filters, '', '').rows, [row])
+    assert.deepEqual(cardBoard(rows, filters).rows, [row])
   }
 })
 
@@ -139,8 +141,10 @@ test('toolbar search finds names and numbers outside the view without changing i
   const parked = card('def', 'two', { name: 'DOCS-1163', hold: 'parked', effective: 5 })
   const renamed = card('ghi', 'two', { name: 'DOCS-index', source: 'https://github.com/team/docs/issues/87' })
   const rows = [closed, parked, renamed, ...cards]
-  const saved = Object.freeze({ ...defaultFilters, project: 'two', step: 'review' })
-  const view = (term) => cardBoard(rows, saved, { key: 'Decisions', project: 'one' }, 'parent', term)
+  const saved = Object.freeze({ ...defaultFilters, step: 'review' })
+  const view = (boardQuery) => cardBoard(rows, saved, {
+    shortcut: { key: 'Decisions' }, project: 'one', query: 'parent', boardQuery,
+  })
   assert.deepEqual(view(' PREB-1163 ').rows, [closed])
   assert.deepEqual(view('preb-1163').rows, [closed])
   assert.deepEqual(view('1163').rows, [parked, closed])
@@ -148,11 +152,11 @@ test('toolbar search finds names and numbers outside the view without changing i
   assert.deepEqual(view('missing').rows, [])
   for (const empty of ['', '   ']) {
     assert.equal(view(empty).searching, false)
-    assert.equal(view(empty).filters.project, 'one')
+    assert.deepEqual(view(empty).filters, defaultFilters)
     assert.deepEqual(view(empty).rows, [cards[0]])
   }
-  assert.deepEqual(cardBoard(rows, defaultFilters, '', '1163').rows, [])
-  assert.deepEqual(cardBoard(rows, { scope: [] }, '', '', '1163').rows, [parked, closed])
+  assert.deepEqual(cardBoard(rows, defaultFilters, { query: '1163' }).rows, [])
+  assert.deepEqual(cardBoard(rows, { scope: [] }, { boardQuery: '1163' }).rows, [parked, closed])
 })
 
 test('a saved issue wait follows intake even when its local card is filtered out', () => {
@@ -163,12 +167,12 @@ test('a saved issue wait follows intake even when its local card is filtered out
   const child = card('child', 'one', { waiting: [issue] })
   const bound = { ...child, waiting: [parent.id] }
   const saved = Object.freeze({ ...defaultFilters, prerequisite: issue.replace('demo', 'Demo') })
-  const board = (rows, filters = saved, search = '') => cardBoard(rows, filters, '', 'notes', search)
+  const board = (rows, filters = saved, search = '') => cardBoard(rows, filters, { query: 'notes', boardQuery: search })
   assert.deepEqual(board([unrelated, other, child]).rows, [child])
   const sibling = card('sibling', 'one', { waiting: [parent.id, 'manual'] })
   const rows = [unrelated, other, parent, bound, sibling]
   assert.deepEqual(board(rows).rows, [bound, sibling])
-  assert.deepEqual(board(rows, { ...saved, project: 'two' }).rows, [])
+  assert.deepEqual(cardBoard(rows, saved, { project: 'two', query: 'notes' }).rows, [])
   assert.deepEqual(board(rows, saved, '13').rows, [parent, other])
   assert.deepEqual(board(rows, saved, '').rows, [bound, sibling])
   assert.deepEqual(board([other, unrelated, parent, { ...bound, waiting: [] }]).rows, [])
@@ -194,8 +198,8 @@ test('a shared issue keeps its project-specific names and each local wait remain
     assert.deepEqual(combined.get(url), { name: 'demo/project#13', title: 'All projects' })
     assert.equal(combined.get(port.id), port)
     assert.equal(combined.has(library.id), wait === library)
-    assert.deepEqual(cardBoard(rows, saved, '', '').rows, [one, two])
-    assert.deepEqual(cardBoard(rows, { ...saved, prerequisite: port.id }, '', '').rows, [one])
-    assert.deepEqual(cardBoard(rows, { ...saved, project: 'two' }, '', '').rows, [two])
+    assert.deepEqual(cardBoard(rows, saved).rows, [one, two])
+    assert.deepEqual(cardBoard(rows, { ...saved, prerequisite: port.id }).rows, [one])
+    assert.deepEqual(cardBoard(rows, saved, { project: 'two' }).rows, [two])
   }
 })
