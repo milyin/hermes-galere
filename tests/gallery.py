@@ -291,7 +291,7 @@ def issue_wait(w, folder):
     forge.issues[task]["title"] = "Measure key rotation on the target branch"
     forge.issues[earlier].update(state="closed", state_reason="completed")
     forge.issues[pending].update(state="closed", state_reason="completed")
-    forge.pulls[pull] = item("author", pull, pending, merged=False)
+    forge.pulls[pull] = item("author", pull, pending, merged=False, base=dict(ref="main"))
     manager.intake(
         dict(
             issue=task,
