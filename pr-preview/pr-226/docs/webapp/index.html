@@ -95,7 +95,8 @@
         <article class=""><h1 id="find-your-way-around-the-webapp">Find your way around the WebApp</h1>
 <p>Open <strong>Galère</strong> in the Hermes sidebar. On your first visit, complete <a href="/hermes-galere/pr-preview/pr-226/docs/setup/#prerequisites">Prerequisites</a>. Use <strong>Set up GitHub App</strong> in the table to give Galère a bot identity. Once the checks pass, choose <strong>Connect a project</strong> to <a href="/hermes-galere/pr-preview/pr-226/docs/connect/#enter-repository-details">add a repository</a> or <strong>Restore backup</strong> to <a href="/hermes-galere/pr-preview/pr-226/docs/backup/#7-back-up-or-restore-configuration">recover a configuration</a>. The other project pages appear after you connect.</p>
 <h2 id="what-belongs-to-a-project">What belongs to a project?<a class="permalink" href="#what-belongs-to-a-project" aria-label="Link to What belongs to a project?">#</a></h2>
-<p>The menu stays the same across the installation.</p>
+<p>Choose a project at the top of the WebApp. For example, select <strong>Portside</strong> in <strong>Cards</strong>, then open <strong>Merge Queues</strong> or <strong>Stats</strong> to follow the same project. <strong>Projects</strong> opens Portside’s <strong>Overview</strong>. Choose <strong>All projects</strong> to see the list again.</p>
+<p>The selector is dimmed in <strong>Forum</strong> and the installation’s <strong>Settings</strong>. Your choice is still there when you return. Forum has its own filters for project and installation topics.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -110,7 +111,7 @@
 </tr>
 <tr>
 <td><strong>Cards</strong></td>
-<td>Search the combined board. Use <strong>Filter → Project</strong> to narrow the list or tree.</td>
+<td>Browse the selected project’s list or tree. <strong>Search all cards</strong> looks across projects.</td>
 </tr>
 <tr>
 <td><a href="/hermes-galere/pr-preview/pr-226/docs/cards/#merge-queues"><strong>Merge Queues</strong></a></td>
@@ -131,11 +132,11 @@
 </tbody>
 </table></div>
 <p><a href="/hermes-galere/pr-preview/pr-226/docs/images/projects.png"><img src="/hermes-galere/pr-preview/pr-226/docs/images/projects.png" alt="Three projects with their repositories, Worker slots, decisions and automation controls" width="1280" height="835" loading="lazy"></a></p>
-<p>Select a name in <strong>Projects</strong> to open its three tabs. <strong>Overview</strong> shows decisions and progress. Its five counts match the project row and open <strong>Cards</strong>, <strong>Stats</strong> or <strong>Merge Queues</strong> with that project selected. <strong>Workflow</strong> defines the team, operations, pipelines and schedules. The project’s <strong>Settings</strong> tab contains its resources, access rules, backup and YAML. Use <strong>All projects</strong> to return to the list.</p>
-<p>Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.</p>
+<p>In <strong>Projects</strong>, choose a project in the header or select its name in the list. Both open <strong>Overview</strong>, which shows decisions and progress. Its six counts match the project row. Choose a count to open <strong>Cards</strong> or <strong>Merge Queues</strong>, or <strong>Stats · Worker slots</strong> for running tasks. <strong>Workflow</strong> defines the team, operations, pipelines and schedules. The project’s <strong>Settings</strong> tab contains its resources, access rules, backup and YAML. Use <strong>All projects</strong> to return to the list.</p>
+<p>Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. If you switch projects with unsaved edits, choose <strong>Cancel</strong> to keep the draft and the original project.</p>
 <p>The top-level <strong>Settings</strong> page applies across projects. Use <strong>System</strong> to check prerequisites, start or stop Galère and change machine limits. <strong>Services</strong> manages the shared Technician and Repair Service profiles. <strong>Repairs</strong> lists proposed fixes and controls publication. Open <strong>Updates</strong> to <a href="/hermes-galere/pr-preview/pr-226/docs/maintenance/#verify-an-update">update Galère</a> and review each project’s prompts and templates. The last tab, <strong>Developer settings</strong>, controls text selection in this browser.</p>
 <h2 id="is-this-the-right-project">Is this the right project?<a class="permalink" href="#is-this-the-right-project" aria-label="Link to Is this the right project?">#</a></h2>
-<p>Use <strong>Projects → Filter</strong> to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the <a href="/hermes-galere/pr-preview/pr-226/docs/images/project-navigation.png">project name beside the tabs</a> before editing. In <a href="/hermes-galere/pr-preview/pr-226/docs/images/stats-navigation.png">Stats</a>, the project selector applies to all six tabs. Choose <strong>All projects</strong> to compare them. In narrow panes, controls wrap onto more lines.</p>
+<p>In <strong>Projects</strong>, choose <strong>All projects</strong>, then <strong>Filter</strong> to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the <a href="/hermes-galere/pr-preview/pr-226/docs/images/project-navigation.png">project name beside the tabs</a> before editing. In <a href="/hermes-galere/pr-preview/pr-226/docs/images/stats-navigation.png">Stats</a>, the project selector applies to all six tabs. Choose <strong>All projects</strong> to compare them. In narrow panes, controls wrap onto more lines.</p>
 <p>If you pause a project while <strong>Automation</strong> is set to <strong>Not paused</strong>, its row disappears and focus returns to <strong>Filter</strong>. Press Enter, change <strong>Automation</strong> to <strong>Paused</strong> and press Escape to find it again. Your search stays in place. Starting the project removes it from <strong>Paused</strong> and returns focus to <strong>Filter</strong> when you close the startup dialog.</p>
 <p><a href="/hermes-galere/pr-preview/pr-226/docs/images/project-filter-focus.png"><img src="/hermes-galere/pr-preview/pr-226/docs/images/project-filter-focus.png" alt="Filter has keyboard focus after pausing the last matching project" width="320" height="610" loading="lazy"></a></p>
 <p>Use <strong>Logs</strong> at the top for <a href="/hermes-galere/pr-preview/pr-226/docs/schedules/#diagnostic-log">recent checks and background operations</a>. In a dialog, <strong>View diagnostic log</strong> opens matching entries. Close the log to return to the same draft or progress checklist.</p>
@@ -295,7 +296,7 @@
 </table></div>
 <p>The <strong>Docs</strong> link and linked terms open the public documentation separately. You can leave a setup form open while you read. Help links carry no project or form values. Remove private details from anything you share.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/1b40b1baf9b67afe26f06508e1d972b468f6c3d1/docs/WEBAPP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/af3133286c52a75256dbd285f3a6388dffcd4e6a/docs/WEBAPP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-226/docs/first-issue/"><span>Previous</span>Your first issue</a><a href="/hermes-galere/pr-preview/pr-226/docs/cards/"><span>Next</span>Cards and approvals</a>
         </nav>
