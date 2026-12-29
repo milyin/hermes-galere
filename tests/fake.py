@@ -340,6 +340,17 @@ class Lab:
         return self.service.staff(self.profile, action, data)
 
 
+def reuse_develop_key(cfg):
+    """Turn the queued Worker step into the approval gate without changing the entry key."""
+    states = cfg["pipelines"]["develop"]["states"]
+    states["implement"] = states.pop("develop")
+    states["develop"] = states.pop("decision")
+    for node in states.values():
+        for route in node["on"].values():
+            if route.get("to") in {"develop", "decision"}:
+                route["to"] = "implement" if route["to"] == "develop" else "develop"
+
+
 def queued_delivery(tx, project, number, urls, **options):
     """Seed verified decisions for scheduling tests, independent of forge latency."""
     source = next(iter(urls)).split("/pull/")[0] + "/issues/" + str(number)

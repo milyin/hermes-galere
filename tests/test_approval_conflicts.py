@@ -108,7 +108,15 @@ def test_source_conflict_cannot_reach_the_queue(tmp_path, monkeypatch, stage):
         lab.reconcile_sources()
         assert lab.board()[card]["phase"] == "approval"
         lab.operator("card.unpark", card=card)
+        lab.t += 10
         lab.reconcile_sources()
+        for project_id in ("", lab.project):
+            stats = lab.service.read(
+                "stats", dict(project=project_id, start=lab.now() - 1, end=lab.now() + 1)
+            )
+            (move,) = stats["timeline"]
+            assert move["details"]["result"] == "revise"
+            assert move["initiator"] == move["actor"] == "GitHubManager"
     row = lab.board()[card]
     assert row["node"] == "develop" and not pending(lab, card)
     assert "Source conflicts in src.txt" in row["reason"] and not row["acceptance"]
@@ -200,8 +208,10 @@ def test_check_the_live_destination_after_intervening_steps(tmp_path, monkeypatc
     if change == "introduced":
         pull["base"]["sha"] = lab.forge.targets[REPO] = repo.git("-C", "src", "rev-parse", "main^")
     pull.update(mergeable=change == "introduced")
+    lab.t += 10
     lab.act("Reviewer", "accept")
     tester = lab.active("Tester")
+    lab.t += 10
     if automatic:
         lab.reply(tester["request"])
         lab.engine.reconcile()
@@ -213,6 +223,7 @@ def test_check_the_live_destination_after_intervening_steps(tmp_path, monkeypatc
     pull["base"]["sha"] = lab.forge.targets[REPO] = repo.tip()
     pull.update(mergeable=False)
     if automatic:
+        lab.t += 10
         lab.engine.tick()
     else:
         lab.act("Tester")
@@ -222,6 +233,15 @@ def test_check_the_live_destination_after_intervening_steps(tmp_path, monkeypatc
     else:
         assert not pending(lab, card) and row["node"] == "develop"
         assert repo.tip() in row["reason"] and "src.txt" in row["reason"]
+
+    expected = [("check" if automatic else "test", "decision", "scheduler" if automatic else "Tester")]
+    if change != "resolved":
+        expected.append(("decision", "develop", "scheduler"))
+    for project in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project, start=lab.now() - 1, end=lab.now() + 1))
+        moves = [e for e in stats["timeline"] if e["kind"] == "status"]
+        assert [(e["details"]["step"], e["details"]["state"], e["initiator"]) for e in moves] == expected
+        assert all(e["at"] == lab.now() and e["actor"] == "scheduler" for e in moves)
 
 
 @pytest.mark.parametrize("same_head", [False, True])

@@ -358,6 +358,121 @@ def validation_failures(tx, project, start, end):
     return failures
 
 
+CARD_STATUS_LABELS = {
+    "closed": "Complete",
+    "blocked": "Blocked",
+    "invalid": "Invalid pipeline",
+    "stalled": "Stalled",
+    "quiet_host": "Wait for quiet host",
+}
+
+
+def _repair_target(details):
+    """Expose only the change in card status, never the repair proposal."""
+    change = details.get("change", {})
+    if change.get("kind") != "cards" or "phase" not in change["after"]:
+        return None
+    before = CARD_STATUS_LABELS.get(change["before"]["phase"], "Open")
+    after = CARD_STATUS_LABELS.get(change["after"]["phase"], "Open")
+    return after if before != after else None
+
+
+def status_changes(tx, project, start, end):
+    """Project historical changes without consulting the card's current workflow."""
+    # Approval and closure always advance the pipeline. Their card.accept and
+    # card.close receipts would only repeat the transition (sometimes several
+    # automatic steps run in that same transaction). Taking control or
+    # parking again is a no-op, even when the first hold predates the window.
+    rows = tx.all(
+        """SELECT e.seq,e.at,e.project,e.card,e.run,e.actor,e.kind,e.details,r.worker
+           FROM events e LEFT JOIN runs r ON r.id=e.run AND r.card=e.card AND r.project=e.project
+           WHERE e.card IS NOT NULL AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
+             AND e.kind IN ('pipeline.transition','pipeline.preflight','pipeline.loop','pipeline.invalid',
+                            'pipeline.stalled','pipeline.reselected','pipeline.review_restored',
+                            'plan.reconsider','plan.cycle','repair.applied','host.wait','host.resumed',
+                            'card.restart','card.take','card.release','card.park','card.unpark',
+                            'card.delete','card.retry','card.route','card.repair','card.tracking')
+             AND (e.kind NOT IN ('card.take','card.park') OR e.kind IS NOT (
+                 SELECT h.kind FROM events h WHERE h.card=e.card AND h.seq<e.seq
+                   AND h.kind IN ('card.take','card.release','card.park','card.unpark','card.restart')
+                 ORDER BY h.seq DESC LIMIT 1))
+           ORDER BY e.at,e.seq""",
+        project,
+        project,
+        start,
+        end,
+    )
+    quiet_requests = set()
+    for row in rows:
+        event = row.pop("kind")
+        details = row.pop("details")
+        worker = row.pop("worker")
+        # The initial request also emits host.wait in the same transaction.
+        # A lost reply on a later run returns to waiting without a transition.
+        if event == "pipeline.transition" and details.get("target") == CARD_STATUS_LABELS["quiet_host"]:
+            quiet_requests.add(row["run"])
+        if event == "host.wait":
+            if row["run"] in quiet_requests:
+                continue
+            details = {"target": CARD_STATUS_LABELS["quiet_host"]}
+        if event == "repair.applied":
+            target = _repair_target(details)
+            if not target:
+                continue
+            details = {"target": target}
+        if event == "plan.cycle" and not details.get("target"):
+            # Repeated scans observe the same block without entering it again.
+            continue
+        if event in {"pipeline.transition", "plan.reconsider"}:
+            # A planner wake-up without a direct move has no positions.
+            source = (details.get("pipeline"), details.get("step"))
+            destination = (details.get("destination"), details.get("state"))
+            if not details.get("target") and not details.get("from_status") and source == destination:
+                continue
+        if event == "card.route":
+            # A receipt alone cannot distinguish a re-send from a move.
+            if not details.get("move"):
+                continue
+            details.update(details["move"])
+        # A run can finish outside the window. Never infer its Worker from
+        # the current step, the destination Worker or a nearby run.
+        if event == "pipeline.stalled":
+            initiator = details.get("initiator")
+        elif event == "pipeline.transition" and row["run"]:
+            initiator = worker
+        elif (
+            event == "pipeline.transition"
+            and row["actor"] == "GitHubManager"
+            and details.get("result") in {"approve", "approve_local", "revise"}
+        ):
+            # Older receipts identify the recorder alone.
+            initiator = details.get("initiator")
+        else:
+            initiator = details.get("initiator", row["actor"])
+        yield dict(
+            **row,
+            kind="status",
+            event=event,
+            initiator=initiator or None,
+            details={
+                key: details[key]
+                for key in (
+                    "pipeline",
+                    "step",
+                    "result",
+                    "destination",
+                    "state",
+                    "from_status",
+                    "to_status",
+                    "target",
+                    "generation",
+                    "cause",
+                )
+                if details.get(key) is not None
+            },
+        )
+
+
 def stats(tx, project="", start=None, end=None):
     start = tx.at - 86400 if start is None else float(start)
     end = tx.at if end is None else float(end)
@@ -410,6 +525,7 @@ def stats(tx, project="", start=None, end=None):
             merge_usage(group, report)
         if r["metrics"].get("cost") is not None:
             group["cost"] = (group["cost"] or 0) + r["metrics"]["cost"]
+    timeline.extend(status_changes(tx, project, start, end))
     refusals = tx.all(
         """SELECT * FROM events WHERE kind='admission.refused' AND
                  (?='' OR project=?) AND at BETWEEN ? AND ? ORDER BY at,seq""",

@@ -233,9 +233,18 @@ def test_extra_steps_still_run_and_recheck_approval_at_the_decision(tmp_path, au
     lab.boot()
     if not automatic:
         pull["reviews"][0]["state"] = "DISMISSED"
+    lab.t += 10
     lab.act("Tester")
     if automatic:
         assert lab.active("Merge queue")["context"]["evidence"]["pulls"][PR]["head"] == FIX
+        for project in ("", lab.project):
+            stats = lab.service.read("stats", dict(project=project, start=lab.now() - 1, end=lab.now() + 1))
+            moves = [e for e in stats["timeline"] if e["kind"] == "status"]
+            assert [(e["details"]["step"], e["details"]["state"], e["initiator"]) for e in moves] == [
+                ("test", "check", "Tester"),
+                ("check", "decision", "scheduler"),
+                ("decision", "merge", "scheduler"),
+            ]
     else:
         assert pending(lab, card) and not lab.board()[card]["acceptance"]
 
