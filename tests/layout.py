@@ -187,7 +187,7 @@ def layout(w):
         if name == "Project":
             w.click("Discard")
             w.click("Discard changes")
-    w.nav("Projects")
+    w.project_list()
     setup(w, 320, 320)
 
 
