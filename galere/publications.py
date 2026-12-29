@@ -6,6 +6,8 @@ identities inferred from the text. Keep the original discussions for judgment.
 
 import re
 
+from markdown_it import MarkdownIt
+
 from . import steps
 from .github import canonical, digest, reference, signed_by
 from .store import Error
@@ -16,44 +18,34 @@ EDGE = re.compile(r"- Blocked by (\S+) — (After review|Wait for merge) — (\S
 MARKER = re.compile(r"\b(?:Blocked by|Wait for merge)\b", re.I)
 HTML = re.compile(r"<!--|<(?:pre|code|blockquote|script|style|textarea)\b", re.I)
 INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
-QUOTE = re.compile(r"[ \t]*(?:(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*>")
+BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
 
 
 def _lines(item):
-    """Only plain, unindented lines can make a declaration or sign it.
+    """Keep exact source text for signatures and links, using CommonMark for block boundaries."""
+    body = (item.get("body") or "").replace("\r\n", "\n").replace("\r", "\n")
+    examples = set()
+    for token in BLOCKS.parse(body):
+        if token.level >= BLOCKS.options["maxNesting"] - 1:
+            # Beyond the parser's nesting limit we cannot establish visibility.
+            return None
+        if token.type in {"blockquote_open", "fence", "code_block"}:
+            examples.update(range(*token.map))
+        elif token.type == "html_block" and token.map[0] not in examples:
+            # Raw HTML has its own visibility rules, even for apparent fences.
+            return None
 
-    Keep a barrier at examples so removing them cannot join two fragments.
-    An unclosed fence hides the rest of the publication, including its signature.
-    Return None if raw HTML makes the scope of a declaration uncertain.
-    """
     lines = []
-    fence = ""
-    quoted = False
-    for line in (item.get("body") or "").split("\n"):
+    for index, line in enumerate(body.split("\n")):
         line = line.rstrip()
-        if fence:
-            closing = line.lstrip(" ")
-            if len(line) - len(closing) <= 3 and closing.startswith(fence) and not closing.strip(fence[0]):
-                fence = ""
-            continue
-        if match := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
-            fence = match[1]
-            quoted = False
+        if index in examples:
+            # A hidden block must not join two fragments of a declaration.
             lines.append("#")
         elif HTML.search(INLINE_CODE.sub("", line)):
-            # An opaque publication may still supersede earlier prerequisites.
             return None
-        elif not line:
-            quoted = False
-        else:
-            # Markdown allows lazy paragraph continuations without another >.
-            # A top-level heading starts a new block even without a blank line.
-            if QUOTE.match(line):
-                quoted = True
-            elif re.match(r"^#{1,6}(?:[ \t]|$)", line):
-                quoted = False
-            lines.append("#" if quoted or line.startswith((" ", "\t")) else line)
+        elif line:
+            lines.append(line)
     return lines
 
 
@@ -121,7 +113,7 @@ def prerequisites(cfg, issue, authors):
             if item is not issue and (INITIAL in body or MARKER.search(body)):
                 return dict(status="conflict", source=url)
             continue
-        headings = [i for i, line in enumerate(lines) if line.startswith(INITIAL)]
+        headings = [i for i, line in enumerate(lines) if line.lstrip().startswith(INITIAL)]
         if not headings:
             if any(MARKER.search(line) for line in lines):
                 ambiguous = ambiguous or url

@@ -139,6 +139,45 @@ def test_no_partial_facts_from_ambiguous_sections(body):
     assert result["status"] == "conflict" and "requirements" not in result
 
 
+LIST_COMMAND = "- ```sh\n  make sign\n  ```\n\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        LIST_COMMAND,
+        "1. ~~~sh\n   make sign\n   ~~~\n\n",
+        "- Install\n  - ```sh\n    make sign\n    ```\n\n",
+        "- Run\n  ```sh\n  make sign\n\n",  # Dedenting ends the item and its fence.
+    ],
+)
+def test_signed_update_after_list_command_supersedes_empty_declaration(command):
+    issue = signed_issue(NONE)
+    body = command + f"## Prerequisites update\n{EDGE}\n\n{AUTHOR['signature']}"
+    note = item(BOT, ISSUE + "#issuecomment-2", body)
+    issue["comments_log"] = [note]
+    result = publications.prerequisites(project(), issue, [AUTHOR])
+    assert result["source"] == note["html_url"]
+    assert result["status"] == "explicit" and result["requirements"][ISSUE + "0"]["merge"]
+
+
+def test_new_code_example_after_list_command_cannot_clear_a_merge_wait():
+    issue = signed_issue(MIXED)
+    body = LIST_COMMAND + f"```\n## Prerequisites update\n- None\n\n{AUTHOR['signature']}"
+    issue["comments_log"] = [item(BOT, ISSUE + "#issuecomment-2", body)]
+    result = publications.prerequisites(project(), issue, [AUTHOR])
+    assert result["source"] == ISSUE and result["requirements"][ISSUE + "0"]["merge"]
+
+
+@pytest.mark.parametrize("bullet", ["- ", "* ", "1. ", "  - "])
+def test_operator_list_interrupts_quoted_paragraph(bullet):
+    issue = signed_issue(NONE)
+    note = item("operator", ISSUE + "#issuecomment-2", "> Can we stack?\n" + bullet + EDGE.removeprefix("- "))
+    issue["comments_log"] = [note]
+    result = publications.prerequisites(project(), issue, [AUTHOR])
+    assert result == dict(status="conflict", source=note["html_url"])
+
+
 def test_inline_html_before_update_does_not_restore_an_older_empty_list():
     issue = signed_issue(NONE)
     note = item(
@@ -152,8 +191,16 @@ def test_inline_html_before_update_does_not_restore_an_older_empty_list():
     assert result["status"] == "explicit" and result["requirements"][ISSUE + "0"]["merge"]
 
 
-@pytest.mark.parametrize("body", [f"<pre>\n## Prerequisites update\n{EDGE}", "<!--\n" + EDGE])
-def test_uncertain_html_scope_cannot_reinstate_an_earlier_declaration(body):
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"<pre>\n## Prerequisites update\n{EDGE}",
+        "<!--\n" + EDGE,
+        f"<div>\n```\n## Prerequisites update\n{EDGE}",
+        "> " * 30 + "nested\n\n## Prerequisites update\n" + EDGE,
+    ],
+)
+def test_uncertain_scope_cannot_reinstate_an_earlier_declaration(body):
     issue = signed_issue(NONE)
     note = item(BOT, ISSUE + "#issuecomment-3", body + "\n" + AUTHOR["signature"])
     issue["comments_log"] = [note]
@@ -220,15 +267,22 @@ def test_delivery_notes_are_context_in_the_worker_result_and_the_reader(tmp_path
 
 @pytest.mark.parametrize("kind", ["task", "review"])
 @pytest.mark.parametrize(
-    "quote", ["> Example from another discussion", "  > A quote\ncontinued", "- > Example", "1. > Example"]
+    "prefix, boundary",
+    [
+        ("> Example from another discussion", "\n"),
+        ("  > A quote\ncontinued", "\n"),
+        ("- > Example", "\n"),
+        ("1. > Example", "\n"),
+        (LIST_COMMAND + "```", "```\n"),
+    ],
 )
-def test_blockquote_continuations_are_not_publications(kind, quote):
+def test_only_publications_outside_examples_count(kind, prefix, boundary):
     developer = dict(AUTHOR, signature="Developer signature", publications={"ready": "delivery"})
     reviewer = dict(AUTHOR, signature="Reviewer signature", publications={"accept": "review"})
     pull = item(BOT, PR, head=dict(sha=HEAD), base=dict(ref="main"), reviews=[])
 
     def read(separator):
-        lead = quote + separator
+        lead = prefix + "\n" + separator
         if kind == "task":
             pull["body"] = lead + f"Refs {ISSUE}\n\n{developer['signature']}"
             return publications.delivery_references(
@@ -238,9 +292,9 @@ def test_blockquote_continuations_are_not_publications(kind, quote):
         pull["comments_log"] = [note]
         return publications.review_reference(project(), pull, note, reviewer)
 
-    assert read("\n\n")["head"] == HEAD
     with pytest.raises(Error):
-        read("\n")
+        read("")
+    assert read(boundary)["head"] == HEAD
 
 
 def test_current_delivery_set_and_independent_review_with_shared_app(tmp_path):
@@ -299,6 +353,8 @@ def test_current_delivery_set_and_independent_review_with_shared_app(tmp_path):
         dict(user=dict(login="other")),
         dict(html_url=old),
         dict(body="> " + original["body"]),
+        dict(body="<div>\n" + original["body"]),
+        dict(body="> " * 30 + "nested\n\n" + original["body"]),
         dict(body=f"```\nRefs {ISSUE}\n```\n" + developer["config"]["signature"]),
         dict(body=f"Refs {ISSUE}0\n" + original["body"]),
         dict(body=original["body"].replace(ISSUE, ISSUE + "0")),
@@ -313,6 +369,8 @@ def test_current_delivery_set_and_independent_review_with_shared_app(tmp_path):
     assert publications.review_reference(cfg, pull, note, reviewer["config"]) == receipts[PR]
     for body in (
         "> " + note["body"],
+        "<div>\n" + note["body"],
+        "> " * 30 + "nested\n\n" + note["body"],
         "c" * 40 + "\n" + note["body"],
         "```\n" + note["body"],
         HEAD + "\n" + developer["config"]["signature"],
