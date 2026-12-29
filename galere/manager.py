@@ -158,6 +158,18 @@ class Manager:
             if prev and prev["phase"] != "closed":
                 return prev["id"]
         issue = self.gh.issue(url)
+        with self.store.transaction("GitHubManager") as tx:
+            created = self.admit(tx, issue, prev, data)
+        issue_dependencies.refresh(self, created)
+        if not prev and UMBRELLA in labels(issue):
+            roadmap._sync(self, self.card(created), issue, {})
+        return created
+
+    def admit(self, tx, issue, prev, data):
+        """Admit an observed issue under the same authorization and routing rules for both callers."""
+        url = canonical(self.cfg, data["issue"], "issues")
+        if issue["html_url"].casefold() != url.casefold():
+            raise Error("The observation does not match the intake source")
         tags = labels(issue)
         if issue["state"] != "open" or self.cfg["label"].casefold() not in tags:
             if prev:
@@ -165,55 +177,49 @@ class Manager:
             raise Error("Only open issues with this installation's intake label are eligible")
         if needs_authorization(self.cfg, issue):
             evidence(issue["comments_log"], data.get("authorization"), self.operator)
-        with self.store.transaction("GitHubManager") as tx:
-            # A Manager turn can straddle a settings edit. Pick the route under
-            # the same lock as creation, while respecting the original grants.
-            cfg = tx.project(self.project)["config"]
-            if any(
-                self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")
-            ):
-                raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
-            prerequisites = dependency_fields(tx, self.project, data, external=True)
-            kind = "objective" if UMBRELLA in tags else "task"
-            if prev:
-                # The issue was reopened and selected for intake again. Keep one
-                # card, but never reuse a closed generation's sessions or approval.
-                card = prev["id"]
-                row = tx.card(card, self.project)
-                if row["phase"] != "closed" or row["generation"] != prev["generation"]:
-                    return card
-                cards.command(
-                    tx,
-                    self.project,
-                    card,
-                    "edit",
-                    {
-                        "title": issue["title"][:250],
-                        "pipeline": cards.default_pipeline(cfg, kind),
-                        "priority": data.get("priority", row["priority"]),
-                        **prerequisites,
-                    },
-                )
-                issue_dependencies.reopen(tx, card)
-                created = cards.command(tx, self.project, card, "restart", reopened=True)
-            else:
-                created = cards.create(
-                    tx,
-                    self.store.ident,
-                    self.project,
-                    {
-                        "title": issue["title"][:250],
-                        "links": {"task": url},
-                        **({"name": data["name"]} if "name" in data else {}),
-                        "priority": data.get("priority", 0),
-                        **prerequisites,
-                    },
-                    source=url,
-                    kind=kind,
-                )
-        issue_dependencies.refresh(self, created)
-        if not prev and UMBRELLA in tags:
-            roadmap._sync(self, self.card(created), issue, {})
+        # A Manager turn can straddle a settings edit. Pick the route under
+        # the same lock as creation, while respecting the original grants.
+        cfg = tx.project(self.project)["config"]
+        if any(self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")):
+            raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
+        prerequisites = dependency_fields(tx, self.project, data, external=True)
+        kind = "objective" if UMBRELLA in tags else "task"
+        if prev:
+            # The issue was reopened and selected for intake again. Keep one
+            # card, but never reuse a closed generation's sessions or approval.
+            card = prev["id"]
+            row = tx.card(card, self.project)
+            if row["phase"] != "closed" or row["generation"] != prev["generation"]:
+                return card
+            cards.command(
+                tx,
+                self.project,
+                card,
+                "edit",
+                {
+                    "title": issue["title"][:250],
+                    "pipeline": cards.default_pipeline(cfg, kind),
+                    "priority": data.get("priority", row["priority"]),
+                    **prerequisites,
+                },
+            )
+            issue_dependencies.reopen(tx, card)
+            created = cards.command(tx, self.project, card, "restart", reopened=True)
+        else:
+            created = cards.create(
+                tx,
+                self.store.ident,
+                self.project,
+                {
+                    "title": issue["title"][:250],
+                    "links": {"task": url},
+                    **({"name": data["name"]} if "name" in data else {}),
+                    "priority": data.get("priority", 0),
+                    **prerequisites,
+                },
+                source=url,
+                kind=kind,
+            )
         return created
 
     def track(self, card):

@@ -1,0 +1,408 @@
+"""From simulated GitHub reads through the real card transactions, restarts and scheduler."""
+
+import pytest
+
+from galere import admission, cards, prompts, workspace
+
+from . import test_planning
+from .fake import HEAD, ISSUE, PR, Lab, item, project
+from .test_cards import change
+from .test_intake import RESOURCES, SECOND, Replay
+from .test_manager import DELIVERY, OTHER, PAST, deliver, land
+
+CHILD = ISSUE + "2"
+CLIENT = ISSUE + "3"
+BOT = "example[bot]"
+
+
+def apply(lab, replay=None, **options):
+    before = list(lab.trace)
+    replay = replay or Replay(lab)
+    result = admission.reconcile(replay.manager, replay.scan(), **options)
+    assert lab.trace == before
+    return {link: decision["action"] for link, decision in result.items()}
+
+
+def sources(lab):
+    return {row["source"]: row for row in lab.board().values()}
+
+
+def test_project_policy_and_plan_order_from_a_single_scan(tmp_path):
+    lab = Lab(
+        tmp_path,
+        schedules={"plan": {**test_planning.PLAN_JOB["plan"], "cron": "* * * * *"}},
+        resources=RESOURCES,
+    )
+    for url in (ISSUE, SECOND, CHILD, CLIENT):
+        lab.forge.open(url)
+    lab.forge.open(PAST, author="other")
+    lab.forge.label(ISSUE, "umbrella")
+    lab.forge.label(PAST, "public")
+    lab.forge.label(CHILD, "public")
+    other = lab.service.projects.create(
+        project(name="Public", label="public", external_issues="allow"), paused=False
+    )
+    lab.forge.issues[CHILD]["body"] = f"For {ISSUE}."
+    lab.engine.tick()
+    lab.t += 60
+    test_planning.publish(lab, children=[CLIENT, CHILD], priority=752)
+    expected = {
+        CLIENT: "intake",
+        CHILD: "intake",
+        ISSUE: "intake",
+        PAST: "check_authorization",
+        SECOND: "intake",
+    }
+    assert apply(lab, preview=True) == expected
+    assert not lab.board()
+    assert apply(lab) == expected
+    rows = sources(lab)
+    assert list(rows)[:2] == [CLIENT, CHILD]
+    assert rows[ISSUE]["phase"] == "tracking"
+    assert rows[CLIENT]["effective"] == rows[CHILD]["effective"] == 752
+    assert (rows[CLIENT]["position"], rows[CHILD]["position"]) == (1, 2)
+    assert not rows[CHILD]["dependencies"] and rows[CHILD]["eligible"]
+    assert rows[SECOND]["effective"] == 0
+    assert apply(lab, Replay(lab, other)) == {CHILD: "intake", PAST: "intake"}
+    with lab.store.transaction(read=True) as tx:
+        assert {r["source"] for r in cards.board(tx, other).values()} == {CHILD, PAST}
+    lab.boot()
+    apply(lab)
+    assert sources(lab) == rows
+    lab.forge.issues[CHILD]["labels"] = []
+    lab.forge.label(CHILD, "umbrella")
+    assert apply(lab)[CHILD] == "manual_conversion"
+    assert sources(lab)[CHILD]["phase"] == "work"
+
+
+def test_reopen_reuses_card_once_and_discards_old_consent(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    lab.tool("close", card=card)
+    issue = lab.forge.issues[ISSUE]
+    issue.update(state="open", labels=[], state_reason="reopened")
+    assert apply(lab) == {}
+    lab.forge.label(ISSUE, "build")
+    assert apply(lab) == {ISSUE: "reopen"}
+    lab.boot()
+    assert apply(lab) == {ISSUE: "unchanged"}
+    row = lab.board()[card]
+    assert row["generation"] == 2 and not row["acceptance"] and row["links"] == {"task": ISSUE}
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("Developer")["generation"] == 2
+
+
+def test_shared_prerequisite_binds_then_review_releases_only_one_child(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open(label="other")
+    for url in (CLIENT, CHILD):
+        lab.forge.open(url)
+        lab.forge.issues[url]["body"] = f"Blocked by {ISSUE}" + (". Wait for merge." if url == CHILD else "")
+    replay = Replay(lab)
+    assert apply(lab, replay) == {CLIENT: "intake", CHILD: "intake"}
+    assert replay.reads["demo/project/issues/1", 1] == 1
+    for url, row in sources(lab).items():
+        assert row["waiting"] == row["dependencies"] == [ISSUE]
+        assert row["require_closed"] == ([ISSUE] if url == CHILD else [])
+    lab.engine.tick()
+    assert not lab.pending
+    lab.boot()
+    lab.forge.label(ISSUE, "build")
+    apply(lab)
+    parent = sources(lab)[ISSUE]["id"]
+    for url in (CLIENT, CHILD):
+        row = sources(lab)[url]
+        assert row["waiting"] == row["dependencies"] == [parent] and not row["issue_dependencies"]
+        assert row["require_closed"] == ([parent] if url == CHILD else [])
+    lab.engine.tick()
+    lab.forge.publish(lab.active("Developer"))
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    assert not sources(lab)[CLIENT]["eligible"]
+    lab.forge.report(lab.active("Reviewer"))
+    lab.reply(lab.active("Reviewer")["request"], "accept")
+    lab.engine.reconcile()
+    apply(lab)
+    rows = sources(lab)
+    assert rows[CLIENT]["eligible"] and rows[CHILD]["waiting"] == [parent]
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == rows[CLIENT]["id"]
+
+
+def external(lab):
+    lab.forge.open(PAST, label="legacy")
+    lab.forge.issues[PAST].update(
+        state="closed", state_reason="completed", body=f"Deliveries: {DELIVERY}, {OTHER}"
+    )
+    for url, branch in ((DELIVERY, "main"), (OTHER, "release/v2")):
+        lab.forge.pulls[url] = item(
+            "external", url, "Refs " + PAST, base=dict(ref=branch), merged=False, merge_commit_sha=HEAD
+        )
+
+
+def test_two_targets_failed_lookup_changed_evidence_and_one_worker_retry(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    lab.forge.open()
+    external(lab)
+    apply(lab)
+    lab.engine.tick()
+    run = lab.active("Developer")
+    reason = f"Blocked by {PAST}. Wait for merge."
+    lab.forge.issues[ISSUE].update(
+        labels=[], comments_log=[item("operator", ISSUE + "#issuecomment-1", reason)]
+    )
+    lab.act("Developer", "blocked", reason=reason)
+    assert apply(lab) == {ISSUE: "dependencies"}
+    lab.forge.pulls[DELIVERY]["merged"] = True
+    lab.boot()
+    apply(lab)
+    row = sources(lab)[ISSUE]
+    assert row["require_closed"] == row["waiting"] == row["dependencies"] == [PAST]
+    assert row["issue_dependencies"][PAST]["pulls"] == [DELIVERY, OTHER]
+    lab.forge.pulls[OTHER].update(merged=True, base=dict(ref="main"))
+    apply(lab)
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    lab.forge.pulls[OTHER]["base"]["ref"] = "release/v2"
+    replay = Replay(lab)
+    replay.fail["demo/consumer/pulls/42", 1] = 503
+    assert apply(lab, replay) == {ISSUE: "retry"}
+    lab.engine.tick()
+    assert not lab.pending
+    lab.forge.issues[PAST]["body"] += f"\nSee also {PR}"
+    assert apply(lab) == {ISSUE: "inconsistent"}
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    lab.forge.issues[PAST]["body"] = f"Deliveries: {DELIVERY}, {OTHER}"
+    assert apply(lab) == {ISSUE: "retry_worker"}
+    lab.boot()
+    assert apply(lab) == {ISSUE: "unchanged"}
+    row = sources(lab)[ISSUE]
+    assert row["eligible"] and row["issue_dependencies"][PAST]["commits"] == {DELIVERY: HEAD, OTHER: HEAD}
+    lab.engine.tick()
+    assert lab.active("Developer")["session"] == run["session"]
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 1
+
+
+@pytest.mark.parametrize("event", ["pause", "settings", "park", "restart", "dispatch"])
+def test_changed_after_collection_is_stale(tmp_path, event):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.forge.open(CHILD)
+    replay = Replay(lab)
+    scan = replay.scan()
+    if event == "pause":
+        lab.operator("pause")
+        lab.service.projects.pause(lab.project, False)
+    elif event == "settings":
+        change(lab, lambda cfg: cfg.update(external_issues="allow"))
+    elif event == "dispatch":
+        lab.engine.tick()
+    else:
+        lab.operator("card." + event, card=card)
+    assert admission.reconcile(replay.manager, scan) == {lab.project: dict(action="stale")}
+    assert list(lab.board()) == [card]
+
+
+def test_signed_replacement_keeps_technician_and_manual_requirements(tmp_path):
+    from .test_operations import profile
+
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    run = lab.active("Developer")
+    signature = prompts.signature(run)
+    for url in (CHILD, CLIENT, PAST):
+        lab.forge.open(url)
+    tech = lab.tool("intake", issue=CHILD)
+    manual = lab.tool("intake", issue=CLIENT)
+    lab.reply(run["request"], "blocked", reason="Need the baseline")
+    lab.engine.reconcile()
+    lab.service.staff(
+        profile(lab, "Technician"),
+        "dependencies",
+        dict(project=lab.project, card=card, dependencies=[tech], require_closed=[tech]),
+    )
+    lab.operator("card.dependencies", card=card, dependencies=[tech, manual], require_closed=[tech])
+    notes = lab.forge.issues[ISSUE]["comments_log"]
+    notes.append(
+        item(
+            BOT,
+            ISSUE + "#issuecomment-2",
+            f"## Prerequisites update\n- Blocked by {CHILD} — After review — Need the API.\n"
+            f"- Blocked by {CLIENT} — Wait for merge — Needs signed build.\n"
+            f"- Blocked by {PAST} — After review — Needs the headers.\n\n{signature}",
+        )
+    )
+    assert apply(lab)[ISSUE] == "dependencies"
+    third = sources(lab)[PAST]["id"]
+    row = lab.board()[card]
+    assert set(row["dependencies"]) == {tech, manual, third}
+    assert set(row["require_closed"]) == {tech, manual}
+    lab.boot()
+    notes.append(
+        item("someone", ISSUE + "#issuecomment-3", f"## Prerequisites update\n- None\n\n{signature}")
+    )
+    assert apply(lab)[ISSUE] == "inconsistent"
+    assert lab.board()[card] == row
+    notes.append(item(BOT, ISSUE + "#issuecomment-4", f"## Prerequisites update\n- None\n\n{signature}"))
+    assert apply(lab)[ISSUE] == "dependencies"
+    row = lab.board()[card]
+    assert set(row["dependencies"]) == {tech, manual} and row["require_closed"] == [tech]
+    notes[0]["body"] += "\nChanged older text"
+    apply(lab)
+    assert lab.board()[card] == row
+
+
+def test_linked_instruction_and_conflicting_edit_do_not_clear_the_wait(tmp_path):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.label(CHILD, "other")
+    lab.forge.issues[CHILD]["body"] = f"For {ISSUE}\n\n> Blocked by {ISSUE}\n\n```\nBlocked by {PAST}\n```"
+    assert apply(lab)[CHILD] == "intake"
+    assert sources(lab)[CHILD]["eligible"]
+    child = sources(lab)[CHILD]["id"]
+    lab.operator("card.edit", card=child, links=dict(task=CHILD, delivery=DELIVERY))
+    lab.forge.pulls[DELIVERY] = item(
+        BOT,
+        DELIVERY,
+        "Refs " + CHILD,
+        state="open",
+        merged=False,
+        base=dict(ref="main"),
+        head=dict(sha=HEAD),
+        reviews=[],
+        comments_log=[],
+    )
+    replay = Replay(lab)
+    note = item("operator", DELIVERY + "#discussion_r55", f"Wait for merge of {PR}.")
+    replay.routes["demo/project/pulls/1097/comments"].append(note)
+    assert apply(lab, replay)[CHILD] == "dependencies"
+    row = lab.board()[child]
+    assert row["require_closed"] == row["waiting"] == [parent]
+    note["body"] = "Actually this depends on the next release."
+    assert apply(lab, replay)[CHILD] == "inconsistent"
+    assert lab.board()[child] == row
+    note["body"] = "See previous discussion"
+    assert apply(lab, replay)[CHILD] == "inconsistent"
+    assert lab.board()[child] == row
+
+
+def test_cycle_is_rejected_without_losing_independent_work(tmp_path):
+    lab = Lab(tmp_path)
+    for url in (ISSUE, CHILD, CLIENT):
+        lab.forge.open(url)
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {CHILD}"
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    actions = apply(lab)
+    assert "inconsistent" in actions.values() and sources(lab)[CLIENT]["eligible"]
+    assert all(not row["eligible"] for url, row in sources(lab).items() if url != CLIENT)
+
+
+@pytest.mark.parametrize(
+    "reason", ["No disk space", f"Blocked by {PAST}. Wait for merge. Also need credentials"]
+)
+def test_operational_block_and_parked_work_are_untouched(tmp_path, reason):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    lab.forge.open(CHILD)
+    parked = lab.tool("intake", issue=CHILD)
+    lab.operator("card.park", card=parked)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {PAST}"
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {PAST}. Wait for merge."
+    before = lab.board()
+    apply(lab)
+    assert lab.board() == before
+    lab.act("Developer", "blocked", reason=reason)
+    for pull in lab.forge.pulls.values():
+        pull["merged"] = True
+    apply(lab)
+    assert lab.board()[parked] == before[parked]
+    assert lab.board()[card]["phase"] == "blocked" and lab.board()[card]["reason"] == reason
+    assert not lab.pending
+
+
+def test_unresolved_prose_and_incomplete_discussion_do_not_start_work(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.forge.issues[ISSUE]["body"] = "This depends on the database rollout."
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["comments"] = 1
+    assert apply(lab) == {ISSUE: "inconsistent", CHILD: "retry"}
+    assert not lab.board()
+
+
+def test_lookup_failure_invalidates_saved_proof_before_dispatch(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    for pull in lab.forge.pulls.values():
+        pull["merged"] = True
+    lab.forge.open()
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {PAST}. Wait for merge."
+    apply(lab)
+    assert sources(lab)[ISSUE]["eligible"]
+    replay = Replay(lab)
+    replay.fail["demo/consumer/pulls/42", 1] = 503
+    assert apply(lab, replay) == {ISSUE: "retry"}
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    lab.engine.tick()
+    assert not lab.pending
+    assert apply(lab) == {ISSUE: "refresh"}
+    assert sources(lab)[ISSUE]["eligible"]
+
+
+def test_repeated_worker_block_needs_judgment_instead_of_a_retry_loop(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    lab.forge.open(PAST, label="legacy")
+    lab.forge.issues[PAST].update(state="closed", state_reason="completed")
+    reason = f"Blocked by {PAST}"
+    lab.forge.issues[ISSUE]["body"] = reason
+    lab.act("Developer", "blocked", reason=reason)
+    assert apply(lab) == {ISSUE: "retry_worker"}
+    lab.engine.tick()
+    lab.act("Developer", "blocked", reason=reason)
+    lab.boot()
+    assert apply(lab) == {ISSUE: "inconsistent"}
+    assert sources(lab)[ISSUE]["phase"] == "blocked"
+
+
+def test_recheck_generation_after_external_lookup(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.forge.open(PAST, label="legacy")
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {PAST}"
+    replay = Replay(lab)
+    scan = replay.scan()
+    replay.interrupt = lambda: lab.operator("card.restart", card=card)
+    assert admission.reconcile(replay.manager, scan) == {lab.project: dict(action="stale")}
+    assert not lab.board()[card]["dependencies"]
+
+
+def test_new_stack_needs_a_complete_unchanged_reviewed_delivery(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    lab.forge.targets["demo/consumer"] = HEAD
+    parent = deliver(lab, (PR, OTHER))
+    lab.forge.pulls[OTHER]["base"]["ref"] = "release/v2"
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    replay = Replay(lab)
+    replay.fail["demo/consumer/pulls/42", 1] = 503
+    assert apply(lab, replay)[CHILD] == "retry"
+    assert list(lab.board()) == [parent]
+    lab.forge.pulls[OTHER]["head"]["sha"] = "b" * 40
+    assert apply(lab)[CHILD] == "inconsistent"
+    assert list(lab.board()) == [parent]
+    lab.forge.pulls[OTHER]["head"]["sha"] = HEAD
+    assert apply(lab)[CHILD] == "intake"
+    row = sources(lab)[CHILD]
+    assert row["eligible"] and row["dependencies"] == [parent] and not row["require_closed"]

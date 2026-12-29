@@ -17,7 +17,7 @@ from .github import (
     reference,
 )
 from .manager import Manager, needs_authorization
-from .store import Error
+from .store import Error, Tx
 
 
 class _MissingGrant(Error):
@@ -70,6 +70,8 @@ class _Reads(GitHub):
         issue = super().issue_record(url)
         if issue.get("state") not in {"open", "closed"}:
             raise Unavailable("Missing issue state.")
+        if not isinstance(issue.get("html_url"), str) or issue["html_url"].casefold() != url.casefold():
+            raise Unavailable("Unexpected prerequisite issue.")
         _tags(issue)
         if issue.get("closed_by") is not None and not isinstance(issue["closed_by"], dict):
             raise Unavailable("Invalid closure record.")
@@ -77,6 +79,8 @@ class _Reads(GitHub):
 
     def pull_record(self, url):
         pull = super().pull_record(url)
+        if not isinstance(pull.get("html_url"), str) or pull["html_url"].casefold() != url.casefold():
+            raise Unavailable("Unexpected delivery record.")
         if not isinstance(pull.get("merged"), bool):
             raise Unavailable("Missing delivery merge state.")
         if pull.get("body") is not None and not isinstance(pull["body"], str):
@@ -220,6 +224,10 @@ def _source(manager, case, row, heads):
     if not row or row["closed"]:
         case["selected"] = issue["state"] == "open" and manager.cfg["label"].casefold() in tags
         case["needs_authorization"] = needs_authorization(manager.cfg, issue)
+        if case["selected"] and case["umbrella"] and not case["needs_authorization"]:
+            # The incoming generation has no prior assessment or approval.
+            incoming = dict(id=None, source=url, phase="tracking")
+            case["objective"] = roadmap.observe(manager, incoming, issue, heads, verify=True)
     elif row["phase"] == "report_decision":
         case["proposal"] = reports.current(manager, row, issue)
     elif cards.tracking(row):
@@ -289,22 +297,7 @@ def _tracked(tx, project):
     return {r["source"].casefold(): r for r in table.values() if r["source"]}
 
 
-def collect(manager):
-    """Collect once with the scheduled Manager's existing App grants. Never reuse a previous scan."""
-    with manager.store.transaction(read=True) as tx:
-        project = tx.project(manager.project)
-        tracked = _tracked(tx, manager.project)
-        start = tx.one("SELECT COALESCE(MAX(seq), 0) AS seq FROM events")["seq"]
-    scan = dict(
-        project=manager.project,
-        revision=project["revision"],
-        operator=manager.operator,
-        branches=roadmap.branches(manager.cfg),
-        heads={},
-        problems={},
-        cases={},
-        status="complete",
-    )
+def same_settings(manager, project):
     keys = (
         "resources",
         "apps",
@@ -314,7 +307,45 @@ def collect(manager):
         "default_pipeline",
         "umbrella_pipeline",
     )
-    if project["paused"] or any(manager.cfg[k] != project["config"][k] for k in keys):
+    return all(manager.cfg[key] == project["config"][key] for key in keys)
+
+
+def checkpoint(tracked):
+    """Identify the observed card states without serializing every workflow definition."""
+    return roadmap.fingerprint(
+        [
+            {**row, "snapshot": Tx.position(row["snapshot"]) if row["snapshot"] else None}
+            for row in tracked.values()
+        ],
+    )
+
+
+def pause_marker(tx, project):
+    return tx.one(
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE project=? AND kind='project.paused'",
+        project,
+    )["seq"]
+
+
+def collect(manager):
+    """Collect once with the scheduled Manager's existing App grants. Never reuse a previous scan."""
+    with manager.store.transaction(read=True) as tx:
+        project = tx.project(manager.project)
+        tracked = _tracked(tx, manager.project)
+        pause = pause_marker(tx, manager.project)
+    scan = dict(
+        project=manager.project,
+        revision=project["revision"],
+        pause=pause,
+        operator=manager.operator,
+        branches=roadmap.branches(manager.cfg),
+        heads={},
+        problems={},
+        cases={},
+        status="complete",
+        checkpoint=checkpoint(tracked),
+    )
+    if project["paused"] or not same_settings(manager, project):
         scan["status"] = "stale"
         return scan
 
@@ -368,14 +399,8 @@ def collect(manager):
         scan["status"] = "partial"
     with manager.store.transaction(read=True) as tx:
         current = tx.project(manager.project)
-        # A pause followed by resume leaves the revision and running flag unchanged.
-        interrupted = tx.one(
-            "SELECT 1 FROM events WHERE seq>? AND project=? AND kind='project.paused' LIMIT 1",
-            start,
-            manager.project,
-        )
         if (
-            interrupted
+            pause_marker(tx, manager.project) != pause
             or current["paused"]
             or current["revision"] != project["revision"]
             or _tracked(tx, manager.project) != tracked

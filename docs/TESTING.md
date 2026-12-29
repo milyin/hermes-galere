@@ -76,6 +76,26 @@ The collector checks conversation and inline counts independently. If GitHub rep
 
 The two-repository discovery fixture makes 11 GETs including a second page of results. The active task with two deliveries makes 16 including a second page of inline comments and a branch activity check. Two tasks sharing one external merge prerequisite use eight GETs in total. The collector shares reads only within one scan. Conflict checks reread the head and destination after Git inspection.
 
+### Replay issue admission and dependency release
+
+Run `python -m pytest -q tests/test_admission.py`. The [admission replay](../tests/test_admission.py) starts with two projects that share an issue. A signed plan puts a later issue first in the queue. An ordinary parent reference leaves the child free to start. An external author needs authorization in one project and can enter the other directly.
+
+Use the [handler](../galere/admission.py) with a fresh project scan in the simulator. The preview makes reads for new prerequisites. Applying the scan checks the project and card state again under the write lock. Only this second step changes the board. The handler leaves dispatch to the scheduler.
+
+```python
+from galere import admission, intake
+
+scan = intake.collect(manager)
+proposed = admission.reconcile(manager, scan, preview=True)
+assert proposed[issue]["action"] == "intake"
+applied = admission.reconcile(manager, scan)
+assert applied[issue]["action"] == "intake"
+```
+
+A shared prerequisite starts as a URL and binds to a card when it receives the intake label. One child can stack after review. Another requires closure. For an older completed issue without a card, the replay uses an operator comment or description listing both deliveries on one line, such as `Deliveries: https://github.com/demo/project/pull/53, https://github.com/demo/consumer/pull/48`. A previously selected Manager list also works. Incidental links cannot establish the complete set. A changed or uncertain list needs judgment. Both merge commits must be present on their respective targets before the blocked Worker can resume.
+
+Check the returned source decisions as well as the board. A failed read can return `retry` while the card retains a wait. `retry_worker` means the matching Worker block cleared. Repeating the same block after that retry requires judgment. The replay checks model requests, graph membership, dispatch, retry events and recovery across a restart. Scheduled activation is separate.
+
 ### Pipelines and project planning
 
 Run `python -m tests.replay docs/scenarios/workflow-at-dispatch.yaml` to change the Reviewer from Codex to Copilot and add a new result while a second card waits for the same slot. The [dispatch tests](../tests/test_dispatch.py) change pipeline defaults, instructions and Worker names before and after the first reservation. They check shared definitions, rollback after an interrupted start, dependency gates, current permissions and operator conversations with a retired Worker. The [pipeline tests](../tests/test_pipelines.py) rename pipelines and Workers, change the route after a declined review, capture a project revision and replay a custom testing step. They check malformed replies, outage recovery and retry limits. The [conditional testing replay](scenarios/conditional-testing.yaml) is a short example of how to exercise a project-specific result.
