@@ -8,6 +8,7 @@ from collections import defaultdict, deque
 from . import card_names, forum, issue_dependencies, loops, ollama_shell, protocol, steps, terminal
 from . import pipelines as flow
 from .github import canonical
+from .prompt_templates import FollowUp
 from .store import Error, encode
 
 DEPENDENCY_FIELDS = {"dependencies", "require_closed", "merge_evidence"}
@@ -1126,7 +1127,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             runs.cancel(tx, active, action)
         ollama_shell.check_cleanup(tx, project, card)
     elif active and action not in {"take", "edit", "dependencies", "terminate"}:
-        raise Error("Wait for the current turn to finish first")
+        raise FollowUp("tool_wait_turn")
     if row["hold"] and action not in {
         "edit",
         "dependencies",

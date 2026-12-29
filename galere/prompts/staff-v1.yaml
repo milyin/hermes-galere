@@ -38,6 +38,28 @@ help_forum_close: |-
 help_configuration: |-
   Read the current project settings and revision. Installation Staff supply project.
 
+# Shared follow-up guidance
+forum_closed: |-
+  Start a new topic to continue.
+forum_stale: |-
+  Read it before closing this topic.
+forum_members: |-
+  Choose a Forum member from forum.members.
+forum_project: |-
+  Select a project to address its GitHub Manager or Project Manager.
+forum_mentions: |-
+  Supply mentions as an array of names from forum.members.
+forum_invite: |-
+  Choose a project only when first inviting a manager to an installation topic.
+forum_cursor: |-
+  Supply the before cursor returned by the previous page.
+tool_wait_turn: |-
+  Wait for the current turn to finish first
+tool_check_external: |-
+  Check the external state before repeating this request.
+tool_tracked: |-
+  Check cards and intake first.
+
 # Installation Staff only. Project managers use their workflow.
 staff_chat: |-
   Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.
@@ -114,3 +136,77 @@ repair_help_assess: |-
   id, assessment (test evidence), decision (closed or postponed). For a pending update review only. For a reproduced fault prepare with replaces instead.
 repair_help_retain: |-
   id and assessment of an earlier fix for this version.
+
+# Repair Service follow-up guidance
+repair_state_object: |-
+  Choose an object from state.inspect
+repair_state_fields: |-
+  Choose writable fields from state.inspect
+repair_state_wait: |-
+  Wait for the hold or active turn to end
+repair_state_card: |-
+  Check the card purpose, failures and generation
+repair_state_prerequisites: |-
+  Resolve outstanding prerequisites before closing
+repair_state_changed: |-
+  Inspect again.
+repair_state_reason: |-
+  Explain the diagnosis, evidence and reason for this repair
+repair_state_select: |-
+  Choose a state repair topic
+repair_state_authorization: |-
+  Await explicit operator authorization on the repair topic
+repair_state_stale: |-
+  Inspect again and request a new repair.
+repair_state_topic: |-
+  Supply only the state repair topic ID
+repair_refresh: |-
+  Wait for the next scheduler check and run hermes galere-check --refresh-staff before retrying.
+repair_private: |-
+  Review the patch for changed or private content
+repair_notebook: |-
+  Choose a Galère repair from the notebook.
+repair_incident: |-
+  Choose a pending reassessment or a newer open incident that mentions Repair Service.
+repair_original: |-
+  Use the original repair's project.
+repair_adapt: |-
+  Prepare a new candidate for an adaptation
+repair_candidate: |-
+  Prepare a new candidate on this build.
+repair_evidence: |-
+  Record distinct failing and passing observations
+repair_decision: |-
+  Choose a pending Galère repair and a decision of closed or postponed.
+repair_assess: |-
+  Use assess for a pending reassessment.
+repair_fetch: |-
+  Check connectivity and retry.
+repair_build: |-
+  Prepare a new repair on this build
+repair_branch: |-
+  Prepare a new repair.
+repair_review_open: |-
+  Close the previous upstream review before changing the proposal
+repair_upstream_topic: |-
+  Choose an upstream review topic
+repair_upstream_authorization: |-
+  Await explicit operator authorization in the open upstream review topic
+repair_target: |-
+  Request a fresh review.
+repair_pulls: |-
+  Check existing upstream pull requests before retrying
+repair_base: |-
+  Reproduce the fix on a fresh checkout.
+repair_check_branch: |-
+  Check the repair before retrying.
+repair_proposal: |-
+  Inspect it before retrying.
+repair_latest: |-
+  Review the latest reply.
+repair_verify: |-
+  Inspect the repair branch and PR.
+repair_propose_first: |-
+  Propose a tested hermes-agent candidate first
+repair_proposed: |-
+  Choose a proposed Galère repair

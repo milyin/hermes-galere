@@ -4,6 +4,7 @@ import hashlib
 import sqlite3
 
 from . import activation, cards, forum, issue_dependencies, logs
+from .prompt_templates import FollowUp
 from .safe_text import public
 from .store import Error, encode
 
@@ -33,7 +34,7 @@ def _digest(value):
 
 def _read(tx, kind, key):
     if not isinstance(kind, str) or kind not in OBJECTS:
-        raise Error("Choose an object from state.inspect")
+        raise FollowUp("repair_state_object")
     keys, fields = (part.split() for part in OBJECTS[kind])
     if (
         not isinstance(key, dict)
@@ -88,7 +89,7 @@ def _read(tx, kind, key):
 def _validate(tx, row, view, changes):
     kind, state = view["kind"], view["state"]
     if not isinstance(changes, dict) or not changes or changes.keys() - state.keys():
-        raise Error("Choose writable fields from state.inspect")
+        raise FollowUp("repair_state_fields")
     for field, value in changes.items():
         old = state[field]
         if field in {"last_sync", "resolved", "closed", "due", "seen"}:
@@ -114,7 +115,7 @@ def _validate(tx, row, view, changes):
     if kind in {"cards", "sessions", "messages"} and view["card"]:
         card = tx.card(view["card"])
         if card["hold"] or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", card["id"]):
-            raise Error("Wait for the hold or active turn to end")
+            raise FollowUp("repair_state_wait")
     if kind == "cards":
         updated = state | changes
         cards._fields(updated["title"], updated["priority"])
@@ -122,11 +123,11 @@ def _validate(tx, row, view, changes):
             updated["purpose"] not in {"task", "resend"}
             or min(updated["failures"], updated["generation"] - 1) < 0
         ):
-            raise Error("Check the card purpose, failures and generation")
+            raise FollowUp("repair_state_card")
         if changes.get("phase") == "closed":
             item = cards.board(tx, row["project"])[row["id"]]
             if item["waiting"] or item["unfinished"]:
-                raise Error("Resolve outstanding prerequisites before closing")
+                raise FollowUp("repair_state_prerequisites")
             for parent in updated["dependencies"]:
                 if parent.startswith("https://"):
                     edge = item["issue_dependencies"].get(parent)
@@ -134,7 +135,7 @@ def _validate(tx, row, view, changes):
                         continue
                 elif tx.card(parent, row["project"])["phase"] == "closed":
                     continue
-                raise Error("Resolve outstanding prerequisites before closing")
+                raise FollowUp("repair_state_prerequisites")
 
 
 def _review_text(tx, view, change):
@@ -155,10 +156,10 @@ def _review_text(tx, view, change):
 def _propose(tx, data):
     row, view, _, _ = _read(tx, data["kind"], data["key"])
     if data.get("revision") != view["revision"]:
-        raise Error("State changed. Inspect again.")
+        raise FollowUp("repair_state_changed", "State changed.")
     changes, reason = data.get("changes"), data.get("reason")
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
-        raise Error("Explain the diagnosis, evidence and reason for this repair")
+        raise FollowUp("repair_state_reason")
     # Freeze references before review so a later rename cannot redirect an approved change.
     if view["kind"] == "cards" and isinstance(changes, dict):
         changes = dict(changes)
@@ -205,7 +206,7 @@ def _apply(tx, topic):
         topic,
     )
     if not proposal:
-        raise Error("Choose a state repair topic")
+        raise FollowUp("repair_state_select")
     if tx.one(
         "SELECT 1 FROM events WHERE kind='repair.applied' AND json_extract(details,'$.topic')=?", topic
     ):
@@ -216,12 +217,12 @@ def _apply(tx, topic):
         topic,
     )
     if not post or post["author"] != forum.OPERATOR or post["body"] != "@RepairService apply":
-        raise Error("Await explicit operator authorization on the repair topic")
+        raise FollowUp("repair_state_authorization")
     change = proposal["details"]["change"]
     kind, changes = change["kind"], change["after"]
     row, view, where, args = _read(tx, kind, change["key"])
     if view["revision"] != change["revision"] or change["build"] != activation.LOADED_BUILD:
-        raise Error("State or build changed. Inspect again and request a new repair.")
+        raise FollowUp("repair_state_stale", "State or build changed.")
     _validate(tx, row, view, changes)
     if kind == "cards":
         closing = changes.get("phase") == "closed"
@@ -268,6 +269,6 @@ def execute(tx, action, data):
             return _propose(tx, data)
         if action == "state.apply" and set(data) == {"topic"} and isinstance(data["topic"], str):
             return _apply(tx, data["topic"])
-        raise Error("Supply only the state repair topic ID")
+        raise FollowUp("repair_state_topic")
     except (sqlite3.IntegrityError, OverflowError) as exc:
         raise Error("The requested change conflicts with stored state") from exc

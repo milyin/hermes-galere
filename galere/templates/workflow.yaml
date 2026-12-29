@@ -491,3 +491,65 @@ prompt_templates:
     Complete config object and revision from configuration. Confirm scope with the operator.
   project_help_label: |-
     issue URL and label. Add the project's intake label at the operator's request.
+
+  # Manager follow-up guidance
+  github_narrow: |-
+    Narrow the query.
+  github_schedule: |-
+    Run the GitHub Manager schedule to access the repository
+  github_interrupted: |-
+    Check existing work before retrying.
+  github_source: |-
+    Check source data.
+  project_label: |-
+    Choose this project's intake label
+  github_settings: |-
+    Retry with the current settings.
+  github_intake_changed: |-
+    Retry with a fresh Manager run.
+  github_proposal: |-
+    Wait for the Architect’s latest proposal on the issue.
+  github_pipeline: |-
+    Read the card again before verifying it.
+  github_review: |-
+    Wait for the independent review
+  github_plan: |-
+    Wait for the Architect to propose a plan for this report.
+  github_pipeline_first: |-
+    Finish the approved pipeline and its prerequisites first
+  github_close: |-
+    Wait for the configured close operation.
+  github_outstanding: |-
+    Wait for outstanding work before closing this objective.
+  github_republish: |-
+    Request a fresh Developer publication.
+  github_every_pr: |-
+    Request a Developer publication and fresh review of every PR.
+  github_review_again: |-
+    Request a fresh Developer publication and review.
+  github_rework: |-
+    Obtain fresh operator approval after rework.
+  github_restart: |-
+    Obtain a fresh review and operator approval after restart or rework.
+  github_after_push: |-
+    Verify the current branch push and obtain approval after it
+  github_latest: |-
+    Read the latest operator message and obtain fresh approval
+  github_independent: |-
+    Request another review.
+  github_agreement: |-
+    Obtain a fresh independent review and explicit operator agreement.
+  github_read: |-
+    Read the latest operator comment before closing.
+  github_track: |-
+    Track this umbrella as a plan before approving or closing it.
+  github_approval_comment: |-
+    Obtain a fresh operator approval comment without reopening.
+  github_after_report: |-
+    Publish a fresh proposal on this issue after the report.
+  github_decide_again: |-
+    The Architect must ask for a new decision.
+  github_reply: |-
+    Reply on this issue after the latest Architect proposal.
+  github_check_comment: |-
+    Check the operator’s latest comment before continuing.

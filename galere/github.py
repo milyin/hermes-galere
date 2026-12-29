@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from . import diagnostics, host, steps
 from .config import UMBRELLA, App, InvalidFields, Repository, selected_app
 from .keys import signing_key
+from .prompt_templates import FollowUp
 from .store import Error, encode
 
 API = "https://api.github.com"
@@ -53,6 +54,10 @@ def canonical(cfg, link, kind):
 
 class InvalidAgreement(Error):
     """A verified external fact no longer supports delivery."""
+
+
+class AgreementFollowUp(FollowUp, InvalidAgreement):
+    """An agreement refusal with a separate instruction for the Manager."""
 
 
 def digest(item):

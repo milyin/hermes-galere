@@ -6,8 +6,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from galere import api, documents, forum, host, prompt_templates, prompts, staff
+from galere import api, channel, documents, forum, host, owner, prompt_templates, prompts, staff
 from galere.config import settings
+from galere.manager import Manager
 from galere.scheduler import complete, slots
 from galere.store import Error
 
@@ -792,3 +793,131 @@ def test_installation_chat_mention_and_registered_tool(tmp_path, monkeypatch, ro
     chat = staff.context()["context"]
     assert all(chat.count("New " + name) == 1 for name in ("role", "policy", "addition", "chat"))
     assert "Old" not in chat and "postponed" not in chat and "summary" not in chat
+
+
+def test_invalid_staff_override_does_not_stall_dispatch_or_claim_mentions(tmp_path):
+    lab = Lab(tmp_path, schedules={"intake": {"agent": "GitHubManager", "cron": "*/10 * * * *"}})
+    member(lab, "Technician")
+    topic = lab.operator("forum.create", body="@Technician investigate")
+    other = lab.service.projects.create(project(name="Another"), paused=False)
+    card = lab.service.operator("card.create", dict(project=other, title="Task", links={"task": "work:X"}))
+    install_overrides(lab, staff_mention="private value")
+    lab.t = 600
+    for _ in range(3):
+        lab.engine.tick()
+        lab.t += 60
+    assert lab.active("Developer")["card"] == card
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT reason FROM occurrences WHERE job='intake'")["reason"] == "staff-v1.yaml"
+        assert [x["topic"] for x in forum.pending(tx)] == [topic]
+        notices = tx.all("SELECT title FROM notices WHERE resolved IS NULL AND kind='configuration'")
+        assert len(notices) == 1
+        assert "staff_mention" in notices[0]["title"] and "private value" not in str(notices)
+        assert not tx.one("SELECT 1 FROM runs WHERE kind='staff'")
+    install_overrides(lab, staff_mention="Restored {{topic}}")
+    lab.engine.tick()
+    assert "Restored " + topic in prompts.staff(lab.active("Technician"))
+    lab.act("Technician")
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        assert not forum.pending(tx)
+        assert not tx.one("SELECT 1 FROM notices WHERE resolved IS NULL AND kind='configuration'")
+        assert len(tx.all("SELECT id FROM runs WHERE worker='Technician'")) == 1
+    lab.t = 1200
+    lab.engine.tick()
+    assert lab.active("GitHubManager")["job"] == "intake"
+
+
+@pytest.mark.parametrize("role", ["Technician", "RepairService"])
+def test_invalid_staff_override_preserves_chat_and_recovers(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    profile = member(lab, role).profile
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, profile))
+    with lab.store.transaction() as tx:
+        cfg = settings(tx)
+        cfg["staff"][role]["prompt"] = "Profile addition"
+        tx.set_option("settings", cfg)
+    baseline = staff.context()["context"]
+    install_overrides(lab, staff_mention="{{private_name}}", forum="Partial edit")
+    chat = staff.context(user_message="Help")["context"]
+    assert baseline in chat and "Profile addition" in chat and "staff-v1.yaml" in chat
+    assert "private_name" not in chat and "Partial edit" not in chat
+    assert staff.restrict_tools(tool_name="write_file")["action"] == "block"
+    assert lab.service.staff(profile, "help", {})["actions"]["health"]
+    install_overrides(lab, staff_mention="Fixed {{topic}}", forum="Restored policy")
+    chat = staff.context(user_message="Help")["context"]
+    assert "Restored policy" in chat and "Profile addition" in chat and "staff-v1.yaml" not in chat
+
+
+def registered_error(lab, profile):
+    ctx = Mock()
+    staff.register_tool(ctx, resolver=lambda: (lab.service, profile))
+    handler = ctx.register_tool.call_args.kwargs["handler"]
+
+    def error(action, **data):
+        response = json.loads(handler(dict(action=action, data=data)))
+        assert not response["ok"]
+        return response["error"]
+
+    return error
+
+
+def test_manager_and_shared_follow_ups_use_reserved_or_live_resources(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    lab.service.github = None
+
+    def edit(version):
+        install_overrides(lab, forum_closed=version + " reopen", forum_stale=version + " read")
+        change(
+            lab,
+            lambda cfg: cfg["prompt_templates"].update(
+                github_schedule=version + " schedule", github_review=version + " review"
+            ),
+        )
+
+    edit("Old")
+    topic = lab.operator("forum.create", body="@GitHubManager investigate")
+    lab.engine.tick()
+    run = lab.active("GitHubManager")
+    earlier = lab.tool("forum.read", topic=topic)["latest"]
+    lab.operator("forum.reply", topic=topic, body="More evidence")
+    edit("New")
+    card = lab.create()
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    error = registered_error(lab, lab.profile)
+    for version in ("Old", "New"):
+        assert (
+            error("forum.close", topic=topic, through=earlier) == "A new reply arrived. " + version + " read"
+        )
+        assert error("intake", issue=ISSUE) == version + " schedule"
+        with channel.serve(lab.store, run, Manager(lab.store, lab.project, lab.forge)):
+            assert error("confirm", card=card) == version + " review"
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    lab.operator("forum.close", topic=topic)
+    assert error("forum.reply", topic=topic, body="Late") == "This topic is closed. New reopen"
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    assert error("forum.reply", topic=topic, body="Late") == "This topic is closed. Old reopen"
+    with pytest.raises(Error, match="Start a new topic"):
+        lab.operator("forum.reply", topic=topic, body="Late")
+
+
+def test_repair_follow_ups_include_owner_refusals(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    profile = member(lab, "RepairService").profile
+
+    def edit(version):
+        install_overrides(
+            lab, repair_state_topic=version + " state", repair_upstream_topic=version + " upstream"
+        )
+
+    edit("Old")
+    lab.service.operator("forum.create", {"body": "@RepairService investigate"})
+    lab.engine.tick()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active("RepairService")["id"])
+    monkeypatch.setattr(host, "hermes", lambda store, cmd, flag, key, **kw: owner.apply(store, key))
+    edit("New")
+    error = registered_error(lab, profile)
+    for version in ("Old", "New"):
+        assert error("state.apply", topic="unknown", extra="no") == version + " state"
+        assert error("upstream.publish", topic="unknown") == version + " upstream"
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

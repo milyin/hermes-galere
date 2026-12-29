@@ -211,6 +211,7 @@ To change how both managers answer a Forum request in one project, open **Workfl
 | Forum mention only | `staff_mention` with the topic ID. The manager reads the discussion through the tool. |
 | GitHub Manager with authorized reads | `github_commands` with the repository prefixes. Outside a mention, `github_query` also receives the encoded intake label. |
 | Role actions in tool help | `github_help_*` and `project_help_*` |
+| Manager follow-up guidance | For example, `github_schedule` when a chat has no repository access, `github_review` when confirmation is premature and `project_label` for an incorrect intake label |
 
 Keep the role and general Forum policy in **Project base prompts**. Use **Team → Edit** for profile additions and **Schedules** for a job's own prompt. Each applies once. A direct chat uses the current project settings and receives no turn-specific GitHub commands.
 
@@ -229,7 +230,11 @@ repair_review: |-
 
 All three slots receive the same assigned ID. Keep each declared slot once. For YAML conflicts, `repair_merge` takes one `{{case}}` containing the untrusted files and marked conflicts. The only output is a draft. Review it and explicitly save to change the project. Tool permissions, the first read, review scope and the emergency stop remain enforced by Galère.
 
-Use plain YAML text values. Unknown keys, duplicates, blank instructions, invalid slots and detected credentials prevent a new reservation. Remove an entry to restore its packaged default. New turns read overrides at reservation and interactive context and help read them at use. Hermes registers tool descriptions at startup, so reopen or reload an existing profile to refresh those descriptions. The optional file survives package updates. Unspecified entries follow the installed build. A different resource filename denotes a new version. Review its slots and copy applicable edits to the new filename before using it. Galère never rewrites the override or includes it in project backups.
+The tool keeps observed facts separate from editable next steps. For example, a stale close reports “A new reply arrived.” Set `forum_stale` to change what Staff should do next, or `forum_closed` to explain how to continue after closure. These entries apply across profiles. Use `repair_state_topic` for a malformed `state.apply` call and `repair_upstream_topic` for an unknown upstream review. Follow-up guidance uses the same reserved or interactive version as action help, including when a separate process performs the action.
+
+Use plain YAML text values. Unknown keys, duplicates, blank instructions, invalid slots and detected credentials prevent new Staff reservations. The scheduler displays one configuration notice. It skips affected schedule occurrences, leaves mentions pending and preserves the repair review attempt count. Independent Worker dispatch continues. Interactive chats report the problem and use the complete packaged installation defaults with the current profile additions. Project managers keep their project instructions. Correct the file or remove the faulty entry. The next successful Staff reservation clears the notice.
+
+Remove an entry to restore its packaged default. New turns read overrides at reservation and interactive context and help read them at use. Hermes registers tool descriptions at startup, so reopen or reload an existing profile to refresh those descriptions. The optional file survives package updates. Unspecified entries follow the installed build. A different resource filename denotes a new version. Review its slots and copy applicable edits to the new filename before using it. Galère never rewrites the override or includes it in project backups.
 
 ### Upgrading an existing workflow
 

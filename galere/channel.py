@@ -15,6 +15,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from .prompt_templates import FollowUp, failure, refusal
 from .store import Error, encode
 
 ALLOWED = frozenset({"intake", "dependencies", "confirm", "close", "feedback"})
@@ -48,12 +49,12 @@ def serve(store, run, manager):
                 result = perform(manager, payload["action"], payload["data"])
                 response = encode({"ok": True, "value": result}).encode()
                 if len(response) > LIMIT:
-                    raise Error("Too much GitHub history. Narrow the query.")
+                    raise FollowUp("github_narrow", "Too much GitHub history.")
             except Error as exc:
-                response = encode({"ok": False, "error": str(exc)[:500]}).encode()
+                response = encode({"ok": False, **failure(exc)}).encode()
             except Exception:
                 response = encode(
-                    {"ok": False, "error": "Manager action failed. Check source data."}
+                    {"ok": False, **failure(FollowUp("github_source", "Manager action failed."))}
                 ).encode()
             try:
                 self.wfile.write(response + b"\n")
@@ -81,7 +82,7 @@ def call(store, project, action, data):
     with store.transaction(read=True) as tx:
         connection = tx.option("manager-" + project)
         if not connection or tx.run(connection["run"])["handled"]:
-            raise Error("Run the GitHub Manager schedule to access the repository")
+            raise FollowUp("github_schedule")
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(90)
@@ -90,7 +91,7 @@ def call(store, project, action, data):
             with client.makefile("rb") as stream:
                 result = json.loads(stream.readline(LIMIT + 1))
     except (OSError, ValueError):
-        raise Error("Manager connection interrupted. Check existing work before retrying.") from None
+        raise FollowUp("github_interrupted", "Manager connection interrupted.") from None
     if not result["ok"]:
-        raise Error(result["error"])
+        raise refusal(result)
     return result["value"]

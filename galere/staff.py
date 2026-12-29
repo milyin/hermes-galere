@@ -36,7 +36,7 @@ def _tools(store, profile):
     reserved = _reservation(store, profile)
     if reserved is not None:
         return prompt_templates.reserved_installation(reserved)
-    return prompt_templates.installation(store.root)
+    return prompt_templates.interactive(store.root)[0]
 
 
 def restrict_tools(tool_name="", **kwargs):
@@ -59,7 +59,7 @@ def restrict_tools(tool_name="", **kwargs):
         texts = (
             prompt_templates.reserved_installation(reserved)
             if reserved is not None
-            else prompt_templates.installation(store.root)
+            else prompt_templates.interactive(store.root)[0]
         )
     except (OSError, Error, sqlite3.Error):
         # Do not open the host toolset to a managed profile during a database outage.
@@ -96,8 +96,9 @@ def context(**kwargs):
                 ):
                     return None
             config = tx.project(project)["config"] if project else settings(tx)
-        installation = None if project else prompt_templates.installation(store.root)
-        return {"context": staff_chat(role, config, installation=installation)}
+        installation, warning = prompt_templates.interactive(store.root)
+        chat = staff_chat(role, config, installation=None if project else installation)
+        return {"context": "\n\n".join(filter(None, (chat, warning)))}
     except (OSError, Error):
         return None
 
@@ -162,19 +163,23 @@ def handle(args, resolver):
         return encode({"ok": False, "error": str(exc)[:500]})
 
 
+def _manager_texts(store, profile, reserved):
+    if reserved is None:
+        with store.transaction(read=True) as tx:
+            reserved = tx.project(profile["project"])["config"]
+    return prompt_templates.managers(reserved)
+
+
 def _help(store, profile, actions, *, review=None):
     role = profile["role"]
     reserved = review["context"] if review else _reservation(store, profile)
     texts = (
         prompt_templates.reserved_installation(reserved)
         if reserved is not None
-        else prompt_templates.installation(store.root)
+        else prompt_templates.interactive(store.root)[0]
     )
     if profile["project"]:
-        if reserved is None:
-            with store.transaction(read=True) as tx:
-                reserved = tx.project(profile["project"])["config"]
-        managers = prompt_templates.managers(reserved)
+        managers = _manager_texts(store, profile, reserved)
     result = {}
     for action in actions:
         if action in COMMON:
@@ -189,6 +194,22 @@ def _help(store, profile, actions, *, review=None):
 
 
 def execute(service, staff, action, data):
+    try:
+        return _execute(service, staff, action, data)
+    except prompt_templates.FollowUp as exc:
+        # Resolve after the action's transaction rolls back. Preserve the refusal type.
+        if exc.key in prompt_templates.MANAGER_FOLLOW_UPS:
+            texts = _manager_texts(service.store, staff, _reservation(service.store, staff))
+            if exc.key in texts:
+                exc.instruction = prompt_templates.render(texts, exc.key)
+        else:
+            texts = _tools(service.store, staff)
+            if exc.key in texts:
+                exc.instruction = installed(texts, exc.key)
+        raise
+
+
+def _execute(service, staff, action, data):
     from . import cards, forum, runs, views
     from .manager import dependency_fields
 

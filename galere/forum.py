@@ -10,6 +10,7 @@ import re
 from urllib.parse import urlsplit
 
 from . import logs
+from .prompt_templates import FollowUp
 from .safe_text import public
 from .store import Error, encode
 
@@ -87,15 +88,15 @@ def _clean(value):
 def _handles(actor, project, data, body):
     extra = data.get("mentions", [])
     if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
-        raise Error("Supply mentions as an array of names from forum.members.")
+        raise FollowUp("forum_mentions")
     names = {m.casefold(): m for m in (OPERATOR, *SHARED, *PROJECT)}
     targets = []
     for value in [*extra, *HANDLE.findall(body)]:
         role = names.get(value.strip().removeprefix("@").casefold())
         if not role:
-            raise Error("Choose a Forum member from forum.members.")
+            raise FollowUp("forum_members")
         if role in PROJECT and not project:
-            raise Error("Select a project to address its GitHub Manager or Project Manager.")
+            raise FollowUp("forum_project")
         if role != actor and role not in targets:
             targets.append(role)
     return targets
@@ -245,7 +246,7 @@ def _limit(data, default):
     if type(limit) is not int or not 1 <= limit <= 100:
         raise Error("Choose between 1 and 100 entries per page.")
     if before is not None and (type(before) is not int or not 0 < before <= 2**63 - 1):
-        raise Error("Supply the before cursor returned by the previous page.")
+        raise FollowUp("forum_cursor")
     return limit, before
 
 
@@ -477,12 +478,12 @@ def write(tx, action, data, profile=None):
     if action == "forum.seen":
         return _seen(tx, row, actor, data.get("through"))
     if row["closed"] is not None:
-        raise Error("This topic is closed. Start a new topic to continue.")
+        raise FollowUp("forum_closed", "This topic is closed.")
     if action == "forum.close":
         expected = row["seen"] if profile and row["seen"] else row["latest"]
         through = data.get("through", expected)
         if type(through) is not int or through != row["latest"]:
-            raise Error("A new reply arrived. Read it before closing this topic.")
+            raise FollowUp("forum_stale", "A new reply arrived.")
         note = _text(data["body"], "a closing note", 8000) if data.get("body", "") != "" else ""
         _post(tx, topic, actor, note, closing=True)
     elif action == "forum.reply":
@@ -491,7 +492,7 @@ def write(tx, action, data, profile=None):
         mentions = _handles(actor, row["project"] or invite, data, body)
         if invite:
             if row["project"] or not any(name in PROJECT for name in mentions):
-                raise Error("Choose a project only when first inviting a manager to an installation topic.")
+                raise FollowUp("forum_invite")
             tx.project(invite)
             tx.execute("UPDATE forum_topics SET project=? WHERE id=?", invite, topic)
         _post(tx, topic, actor, body, mentions)

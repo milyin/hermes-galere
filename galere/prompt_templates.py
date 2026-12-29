@@ -16,7 +16,40 @@ def _help(*roles):
     return {help_key(action, role): () for role in roles for action in COMMANDS[role]}
 
 
+MANAGER_FOLLOW_UPS = (
+    "github_narrow",
+    "github_schedule",
+    "github_interrupted",
+    "github_source",
+    "project_label",
+    "github_settings",
+    "github_intake_changed",
+    "github_proposal",
+    "github_pipeline",
+    "github_review",
+    "github_plan",
+    "github_pipeline_first",
+    "github_close",
+    "github_outstanding",
+    "github_republish",
+    "github_every_pr",
+    "github_review_again",
+    "github_rework",
+    "github_restart",
+    "github_after_push",
+    "github_latest",
+    "github_independent",
+    "github_agreement",
+    "github_read",
+    "github_track",
+    "github_approval_comment",
+    "github_after_report",
+    "github_decide_again",
+    "github_reply",
+    "github_check_comment",
+)
 MANAGERS = {
+    **dict.fromkeys(MANAGER_FOLLOW_UPS, ()),
     **STAFF,
     "staff_assignment": ("name", "operator"),
     "staff_project": ("project",),
@@ -30,7 +63,20 @@ WORKFLOWS = {
     3: {"quiet_host": ("example",), **MANAGERS},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
+SHARED_FOLLOW_UPS = (
+    "forum_closed",
+    "forum_stale",
+    "forum_members",
+    "forum_project",
+    "forum_mentions",
+    "forum_invite",
+    "forum_cursor",
+    "tool_wait_turn",
+    "tool_check_external",
+    "tool_tracked",
+)
 SHARED = {
+    **dict.fromkeys(SHARED_FOLLOW_UPS, ()),
     "tool_description": (),
     "tool_action": (),
     "tool_data": (),
@@ -42,7 +88,46 @@ SHARED = {
     "tool_scope": ("role",),
     **{help_key(action): () for action in COMMON},
 }
+REPAIR_FOLLOW_UPS = (
+    "repair_state_object",
+    "repair_state_fields",
+    "repair_state_wait",
+    "repair_state_card",
+    "repair_state_prerequisites",
+    "repair_state_changed",
+    "repair_state_reason",
+    "repair_state_select",
+    "repair_state_authorization",
+    "repair_state_stale",
+    "repair_state_topic",
+    "repair_refresh",
+    "repair_private",
+    "repair_notebook",
+    "repair_incident",
+    "repair_original",
+    "repair_adapt",
+    "repair_candidate",
+    "repair_evidence",
+    "repair_decision",
+    "repair_assess",
+    "repair_fetch",
+    "repair_build",
+    "repair_branch",
+    "repair_review_open",
+    "repair_upstream_topic",
+    "repair_upstream_authorization",
+    "repair_target",
+    "repair_pulls",
+    "repair_base",
+    "repair_check_branch",
+    "repair_proposal",
+    "repair_latest",
+    "repair_verify",
+    "repair_propose_first",
+    "repair_proposed",
+)
 INSTALLATION = {
+    **dict.fromkeys(REPAIR_FOLLOW_UPS, ()),
     **SHARED,
     **STAFF,
     "forum": (),
@@ -141,17 +226,43 @@ def _packaged(root, version):
     )
 
 
+class InvalidOverride(Error):
+    """A local Staff resource failed before the reservation wrote anything."""
+
+
 def installation(root=None):
     """The owner may replace individual entries outside the verified plugin tree."""
     texts = _packaged(ROOT, STAFF_FILE).copy()
-    if root is not None:
+    if root is None:
+        return texts
+    try:
+        edits = _resource(root / STAFF_FILE)
+    except FileNotFoundError:
+        return texts
+    except (OSError, Error):
+        raise InvalidOverride(f"{STAFF_FILE} · Invalid or unreadable Staff configuration.") from None
+    for name in edits:
+        if name not in INSTALLATION:
+            raise InvalidOverride(f"{STAFF_FILE} · Unknown Staff template.")
+        slots = INSTALLATION[name]
         try:
-            edits = _resource(root / STAFF_FILE)
-        except FileNotFoundError:
-            return texts
-        texts.update(edits)
-        validate(texts, INSTALLATION)
+            render(edits, name, dict.fromkeys(slots, ""), schema=INSTALLATION)
+        except Error:
+            # Only known schema names may appear in notices or chat, never file contents.
+            expected = ", ".join(slots) or "none"
+            raise InvalidOverride(
+                f"{STAFF_FILE} · Invalid {name} template. Expected slots · {expected}."
+            ) from None
+    texts.update(edits)
     return texts
+
+
+def interactive(root):
+    """Keep the entire packaged policy when an interactive profile has a bad override."""
+    try:
+        return installation(root), ""
+    except InvalidOverride as exc:
+        return installation(), f"{exc} Using packaged Staff defaults."
 
 
 def installed(texts, name, **values):
@@ -194,3 +305,38 @@ def legacy(quiet_host):
     if quiet_host:
         return {"quiet_host": (ROOT / "quiet-host-0.9.md").read_text(encoding="utf-8").strip()}
     return {}
+
+
+class FollowUp(Error):
+    """Keep the original diagnostic and an instruction key until the caller knows the profile."""
+
+    def __init__(self, key, fact=""):
+        super().__init__(fact)
+        self.key = key
+        self.fact = fact
+        self.instruction = None
+
+    def __str__(self):
+        # Non-Staff clients, including the operator UI, retain the original wording.
+        instruction = self.instruction
+        if instruction is None:
+            if self.key in MANAGER_FOLLOW_UPS:
+                instruction = render(_old_managers(ROOT), self.key)
+            else:
+                instruction = installed(installation(), self.key)
+        return " ".join(filter(None, (self.fact, instruction)))
+
+
+def failure(exc):
+    """Carry typed refusals across Manager and owner RPC. Keep error for older clients."""
+    response = {"error": str(exc)[:500]}
+    if isinstance(exc, FollowUp):
+        response.update(follow_up=exc.key, fact=exc.fact[:500])
+    return response
+
+
+def refusal(response):
+    key = response.get("follow_up")
+    if key in MANAGER_FOLLOW_UPS + SHARED_FOLLOW_UPS + REPAIR_FOLLOW_UPS:
+        return FollowUp(key, response["fact"])
+    return Error(response["error"])

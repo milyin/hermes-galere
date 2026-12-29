@@ -759,6 +759,7 @@ class Scheduler:
         if staff:
             agent["staff_resource"] = prompt_templates.STAFF_FILE
             texts = prompt_templates.installation(self.store.root)
+            tx.clear(prompt_templates.STAFF_FILE)
             if project:
                 context["installation_templates"] = {key: texts[key] for key in prompt_templates.SHARED}
             else:
@@ -1122,6 +1123,16 @@ class Scheduler:
                 return self._reserve(tx, project, name, card=card, message=message)
         return None
 
+    def _automatic(self, tx, project, name, **kwargs):
+        """Refuse a broken Staff policy locally without aborting the scheduler pulse."""
+        try:
+            return self._reserve(tx, project, name, **kwargs)
+        except prompt_templates.InvalidOverride as exc:
+            if kwargs.get("trigger") == "manual":
+                raise
+            tx.notice(prompt_templates.STAFF_FILE, "configuration", str(exc))
+            return None
+
     def _occurrence(self, tx, project, name, job, due, metrics, *, missed=False, trigger="schedule"):
         reason = "missed" if missed else ""
         agent = job["agent"]
@@ -1144,7 +1155,11 @@ class Scheduler:
             reason = self._admit(tx, proj, metrics, job=name, staff=agent in STAFF)
         run = None
         if not reason:
-            run = self._reserve(tx, project, agent, job=name, due=due, prompt=job["prompt"], trigger=trigger)
+            run = self._automatic(
+                tx, project, agent, job=name, due=due, prompt=job["prompt"], trigger=trigger
+            )
+            if run is None:
+                reason = prompt_templates.STAFF_FILE
         tx.execute(
             "INSERT INTO occurrences VALUES(?,?,?,?,?,?)",
             project,
@@ -1758,7 +1773,12 @@ class Scheduler:
                 job = "Forum · " + role
                 if self._admit(tx, proj, metrics, job=job, staff=True) or not forum.can_start(tx, case):
                     continue
-                run = self._reserve(tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case)
+                run = self._automatic(
+                    tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case
+                )
+                if run is None:
+                    # All Staff use this same installation resource. Leave posts unclaimed.
+                    break
                 forum.claim(tx, case, run)
                 selected.add((project, role))
                 launches.append(run)

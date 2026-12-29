@@ -231,6 +231,12 @@ def test_reassessment_is_bounded_and_respects_emergency_stop(installed):
     app.lab.engine.review_repairs()
     assert not app.lab.pending
     stop.unlink()
+    path = app.store.root / prompt_templates.STAFF_FILE
+    path.write_text("staff_mention: missing")
+    app.lab.engine.review_repairs()
+    assert not app.lab.pending and app.record(key)["details"]["review_attempts"] == 0
+    assert "staff-v1.yaml" in str(app.lab.service.read("overview", {})["notices"])
+    path.unlink()
     for attempt in range(1, 4):
         app.lab.engine.review_repairs()
         app.lab.act(ROLE)

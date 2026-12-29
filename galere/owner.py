@@ -10,6 +10,7 @@ from . import host
 from .config import InvalidFields, selected_app
 from .github import Apps, GitHub, canonical, reference
 from .projects import public
+from .prompt_templates import FollowUp, failure, refusal
 from .store import Error, encode
 
 OPERATOR = {
@@ -35,7 +36,7 @@ def label(store, data, github=None):
     url = canonical(cfg, data.get("issue"), "issues")
     name = data.get("label")
     if name != cfg["label"]:
-        raise Error("Choose this project's intake label")
+        raise FollowUp("project_label")
     if github is None:
         repo = reference(cfg, url)[0]
         app = selected_app(cfg, repo, "ProjectManager")
@@ -62,7 +63,9 @@ def request(store, action, data):
             if reply.get("fields"):
                 raise InvalidFields(reply["fields"], checks=reply.get("checks"))
             if "result" not in reply:
-                raise Error(reply.get("error", "Check the external state before repeating this request."))
+                if "error" in reply:
+                    raise refusal(reply)
+                raise FollowUp("tool_check_external")
             return reply["result"]
     finally:
         with store.transaction("operator") as tx:
@@ -94,7 +97,7 @@ def apply(store, key):
     except InvalidFields as exc:
         response = {"error": str(exc)[:500], "fields": exc.fields, "checks": exc.checks}
     except Error as exc:
-        response = {"error": str(exc)[:500]}
+        response = failure(exc)
     with store.transaction("operator") as tx:
         if tx.option(option):
             tx.set_option(option, {**response, "at": tx.at})

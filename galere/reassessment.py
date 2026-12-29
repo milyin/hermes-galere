@@ -177,7 +177,7 @@ def schedule(scheduler):
         if not row or scheduler._admit(tx, None, metrics, job=JOB, staff=True):
             return
         key = row["id"]
-        run = scheduler._reserve(
+        run = scheduler._automatic(
             tx,
             "",
             ROLE,
@@ -186,6 +186,8 @@ def schedule(scheduler):
             trigger="repair",
             review=key,
         )
+        if run is None:
+            return
         details = row["details"]
         details.update(review_run=run["id"], review_attempts=details["review_attempts"] + 1)
         tx.execute("UPDATE repairs SET details=? WHERE id=?", encode(details), key)

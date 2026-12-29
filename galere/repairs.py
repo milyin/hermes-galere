@@ -9,6 +9,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from . import VERSION, activation, forum, host
+from .prompt_templates import FollowUp
 from .safe_text import public
 from .store import Error, encode
 
@@ -88,10 +89,7 @@ def _require_current(package):
     # A running Staff turn can still have the previous module in memory while
     # the installed files already belong to a newer build of the same version.
     if not activation.LOADED_BUILD or not activation._verify_files(activation.LOADED_BUILD, package):
-        raise Error(
-            "The repair source differs from the running Galère build. Wait for the next scheduler "
-            "check and run hermes galere-check --refresh-staff before retrying."
-        )
+        raise FollowUp("repair_refresh", "The repair source differs from the running Galère build.")
 
 
 @contextmanager
@@ -152,7 +150,7 @@ def saved_patch(store, record):
         path, "--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv", base, revision, raw=True
     )
     if not diff or not patch.is_file() or diff != patch.read_bytes():
-        raise Error("Review the patch for changed or private content")
+        raise FollowUp("repair_private")
     public(diff.decode())
     return path, diff
 
@@ -196,7 +194,7 @@ def transition(tx, record, status, assessment=None, *, build=None, **fields):
 def predecessor(tx, key, topic=None):
     row = tx.one("SELECT * FROM repairs WHERE id=?", key)
     if not row or row["details"].get("repository"):
-        raise Error("Choose a Galère repair from the notebook.")
+        raise FollowUp("repair_notebook")
     if row["status"] == "reassessing":
         return row
     if (
@@ -214,7 +212,7 @@ def predecessor(tx, key, topic=None):
         )
     ):
         return row
-    raise Error("Choose a pending reassessment or a newer open incident that mentions Repair Service.")
+    raise FollowUp("repair_incident")
 
 
 def prepare(store, data):
@@ -244,7 +242,7 @@ def prepare(store, data):
                     raise Error("Only Galère repairs can replace an earlier local patch.")
                 old = predecessor(tx, data["replaces"], data.get("topic"))
                 if project and old["project"] and project != old["project"]:
-                    raise Error("Use the original repair's project.")
+                    raise FollowUp("repair_original")
                 project = project or old["project"]
                 details["replaces"] = old["id"]
                 if old["status"] == "postponed":
@@ -288,13 +286,13 @@ def repair(store, action, data):
             from . import patches
 
             if record["status"] != "investigating":
-                raise Error("Prepare a new candidate for an adaptation")
+                raise FollowUp("repair_adapt")
             if (
                 details.get("build") != activation.LOADED_BUILD
                 or record["version"] != VERSION
                 or (not details.get("repository") and details["base_revision"] != patches.head())
             ):
-                raise Error("Galère changed since this investigation. Prepare a new candidate on this build.")
+                raise FollowUp("repair_candidate", "Galère changed since this investigation.")
             if type(data.get("install", False)) is not bool:
                 raise Error("Use true or false for install.")
             automatic = bool(details.get("replaces") or data.get("install"))
@@ -312,7 +310,7 @@ def repair(store, action, data):
                 raise Error("Repair directory changed")
             details.update({k: _field(data, k) for k in ("diagnosis", "test", "before", "after", "rollback")})
             if details["before"] == details["after"]:
-                raise Error("Record distinct failing and passing observations")
+                raise FollowUp("repair_evidence")
             _git(path, "add", "-A")
             patch = _git(path, "diff", "--cached", "--no-ext-diff", "--no-textconv", details["baseline"])
             if not patch or len(patch) > 2000000 or "Binary files " in patch or "mode 120000" in patch:
@@ -335,7 +333,7 @@ def repair(store, action, data):
                 or details.get("review_revision") != patches.head()
                 or decision not in ("closed", "postponed")
             ):
-                raise Error("Choose a pending Galère repair and a decision of closed or postponed.")
+                raise FollowUp("repair_decision")
             with _record(store) as tx:
                 transition(tx, record, decision, _field(data, "assessment"))
             return details
@@ -343,7 +341,7 @@ def repair(store, action, data):
             if record["status"] not in ("investigating", "proposed", "retained") or details.get(
                 "applied_build"
             ):
-                raise Error("Use assess for a pending reassessment.")
+                raise FollowUp("repair_assess")
             details["assessment"] = _field(data, "assessment")
             status = "retained"
         else:
