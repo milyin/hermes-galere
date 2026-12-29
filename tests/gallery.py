@@ -891,6 +891,17 @@ def gallery(w, folder):
     w.click("Awaiting approval 2 · Portside")
     expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(2)
     capture("project-approvals", 500, width=1180)
+
+    w.field("Search all cards").fill("HAND-73")
+    w.click("Open card Publish the migration checklist")
+    w.click("New topic")
+    w.click("Cancel")
+    w.button("Copy card name HAND-73").wait_for()
+    w.click("New topic")
+    expect(w.root.locator(".gl-project-selector option:checked")).to_have_text("Portside")
+    expect(w.root.locator("main").get_by_label("Project", exact=True)).to_have_value(handbook)
+    expect(w.field("Link a card (optional)").locator("option:checked")).to_contain_text("HAND-73")
+    capture("forum-card-owner", 580)
     assert not w.failures
 
 

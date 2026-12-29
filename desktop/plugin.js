@@ -1,4 +1,4 @@
-const GALERE_BUILD = "c58739b7aae5aeaf";
+const GALERE_BUILD = "d154faaeed94afda";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2304,7 +2304,7 @@ function Topics({ rows, compact: compact2 = false, choose }) {
   )) : /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("span", { className: "gl-topic-count" }, r.posts, " ", /* @__PURE__ */ React7.createElement("span", null, r.posts === 1 ? "post" : "posts")), /* @__PURE__ */ React7.createElement("div", { className: "gl-topic-when" }, /* @__PURE__ */ React7.createElement("span", null, byName(r.author)), /* @__PURE__ */ React7.createElement("time", { dateTime: new Date(r.at * 1e3).toISOString() }, format(r.at, true))))));
 }
 function Inbox({ params, change, choose, create, pages: pages3, page }) {
-  const { state, project } = useApp();
+  const { state, project, destination } = useApp();
   const before = pages3.at(-1);
   const data = useQuery(
     "forum.list",
@@ -2313,6 +2313,7 @@ function Inbox({ params, change, choose, create, pages: pages3, page }) {
     params.query ? 200 : 0
   );
   const link = params.card || params.repair;
+  const cardName = params.card && (state.cards.find((c) => c.id === params.card)?.name || data?.rows[0]?.card_name || destination.cardName);
   const audience = params.unread ? "unread" : params.mine ? "mine" : "all";
   const filtered = link || params.project !== void 0 || params.query || params.status !== "open" || audience !== "all";
   return /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Heading, { name: "Forum" }, /* @__PURE__ */ React7.createElement(Doc, { topic: "forum" }, "How mentions work"), /* @__PURE__ */ React7.createElement(
@@ -2368,7 +2369,7 @@ function Inbox({ params, change, choose, create, pages: pages3, page }) {
       onClick: () => create({ project: params.project ?? project?.id ?? "", card: params.card, repair: params.repair })
     },
     "New topic"
-  )), link && /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, params.card && /* @__PURE__ */ React7.createElement(Tag, null, "Card ", /* @__PURE__ */ React7.createElement(CardRef, { name: state.cards.find((c) => c.id === params.card)?.name })), params.repair && /* @__PURE__ */ React7.createElement(Tag, null, "Repair ", id(params.repair))), /* @__PURE__ */ React7.createElement(Panel, null, !data ? /* @__PURE__ */ React7.createElement(Empty, null, "Loading topics\u2026") : data.rows.length ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("div", { className: "gl-topic-row gl-topic-head", "aria-hidden": "true" }, /* @__PURE__ */ React7.createElement("span", null, "Topic"), /* @__PURE__ */ React7.createElement("span", null, "Posts"), /* @__PURE__ */ React7.createElement("span", null, "Last post")), /* @__PURE__ */ React7.createElement(Topics, { rows: data.rows, choose })) : /* @__PURE__ */ React7.createElement(Empty, null, filtered || before ? "No topics match these filters." : /* @__PURE__ */ React7.createElement(React7.Fragment, null, "No open topics. Choose New topic to ask Staff about a card, a run or your installation."))), /* @__PURE__ */ React7.createElement(ListPages, { noun: "topics", pages: pages3, move: page, next: data?.before }));
+  )), link && /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, params.card && /* @__PURE__ */ React7.createElement(Tag, null, "Card ", /* @__PURE__ */ React7.createElement(CardRef, { name: cardName })), params.repair && /* @__PURE__ */ React7.createElement(Tag, null, "Repair ", id(params.repair))), /* @__PURE__ */ React7.createElement(Panel, null, !data ? /* @__PURE__ */ React7.createElement(Empty, null, "Loading topics\u2026") : data.rows.length ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("div", { className: "gl-topic-row gl-topic-head", "aria-hidden": "true" }, /* @__PURE__ */ React7.createElement("span", null, "Topic"), /* @__PURE__ */ React7.createElement("span", null, "Posts"), /* @__PURE__ */ React7.createElement("span", null, "Last post")), /* @__PURE__ */ React7.createElement(Topics, { rows: data.rows, choose })) : /* @__PURE__ */ React7.createElement(Empty, null, filtered || before ? "No topics match these filters." : /* @__PURE__ */ React7.createElement(React7.Fragment, null, "No open topics. Choose New topic to ask Staff about a card, a run or your installation."))), /* @__PURE__ */ React7.createElement(ListPages, { noun: "topics", pages: pages3, move: page, next: data?.before }));
 }
 function delayReason(state, project, member) {
   const local = member.endsWith("Manager");
@@ -2384,6 +2385,8 @@ function delayReason(state, project, member) {
   return "";
 }
 function CardPicker({ cards, card, locked, choose }) {
+  const { destination } = useApp();
+  const linkedName = card === destination.card && destination.cardName;
   return /* @__PURE__ */ React7.createElement(
     Input,
     {
@@ -2394,7 +2397,7 @@ function CardPicker({ cards, card, locked, choose }) {
       options: [
         ["", cards ? "No linked card" : "Loading cards\u2026"],
         ...(cards || []).map((c) => [c.id, cardLabel(c)]),
-        ...card && !cards?.some((c) => c.id === card) ? [[card, "Linked card"]] : []
+        ...card && !cards?.some((c) => c.id === card) ? [[card, linkedName || "Linked card"]] : []
       ]
     }
   );
@@ -2742,12 +2745,11 @@ function Forum() {
   const [params, filter] = useState6(() => {
     if (destination?.filters) return destination.filters;
     const { card, repair } = destination || {};
-    const which = card ? state.cards.find((c) => c.id === card) : state.repairs.find((r) => r.id === repair);
     return {
       status: card || repair || state.forum.closed_unread ? "all" : "open",
       card,
       repair,
-      project: which?.project
+      project: card ? destination.project : state.repairs.find((r) => r.id === repair)?.project
     };
   });
   const [pages3, page] = useState6([]);
@@ -4189,6 +4191,7 @@ function CardSheet({ card, target }) {
   const disk = useQuery("workspace_usage", { card }, 15e3);
   if (!data) return /* @__PURE__ */ React9.createElement(Sheet, { name: "Loading card", close });
   const row = data.card;
+  const forumLink = { card, project: row.project, cardName: row.name };
   const saved = data.saved_workspaces || [];
   const evidence = data.saved_evidence || [];
   const send = (action, extra = {}, done) => act("card." + action, { project: row.project, card, ...extra }, done);
@@ -4328,13 +4331,13 @@ function CardSheet({ card, target }) {
           {
             tone: "small",
             icon: "plus",
-            onClick: () => go("Forum", { create: true, card, project: row.project })
+            onClick: () => go("Forum", { ...forumLink, create: true })
           },
           "New topic"
         )
       },
       /* @__PURE__ */ React9.createElement(Topics, { rows: data.topics.rows, compact: true }),
-      data.topics.before && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Forum", { card }) }, "All topics for this card"))
+      data.topics.before && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Forum", forumLink) }, "All topics for this card"))
     ),
     /* @__PURE__ */ React9.createElement("div", { ref: sessions, tabIndex: -1, "aria-label": "Sessions and runs", role: "region" }, /* @__PURE__ */ React9.createElement(
       Panel,
@@ -4466,6 +4469,7 @@ function Session({ run, card, info }) {
         to: "Technician",
         run: meta.id,
         card: row?.id,
+        cardName: row?.name,
         project: meta.project
       })
     },

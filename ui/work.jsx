@@ -1882,6 +1882,7 @@ export function CardSheet({ card, target }) {
   const disk = useQuery('workspace_usage', { card }, 15000)
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
+  const forumLink = { card, project: row.project, cardName: row.name }
   const saved = data.saved_workspaces || []
   const evidence = data.saved_evidence || []
   const send = (action, extra = {}, done) =>
@@ -2178,7 +2179,7 @@ export function CardSheet({ card, target }) {
           <Button
             tone="small"
             icon="plus"
-            onClick={() => go('Forum', { create: true, card, project: row.project })}
+            onClick={() => go('Forum', { ...forumLink, create: true })}
           >
             New topic
           </Button>
@@ -2187,7 +2188,7 @@ export function CardSheet({ card, target }) {
         <Topics rows={data.topics.rows} compact />
         {data.topics.before && (
           <div className="gl-line">
-            <Button tone="small" onClick={() => go('Forum', { card })}>
+            <Button tone="small" onClick={() => go('Forum', forumLink)}>
               All topics for this card
             </Button>
           </div>
@@ -2439,6 +2440,7 @@ export function Session({ run, card, info }) {
                   to: 'Technician',
                   run: meta.id,
                   card: row?.id,
+                  cardName: row?.name,
                   project: meta.project,
                 })
               }
