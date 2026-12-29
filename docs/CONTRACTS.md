@@ -69,6 +69,12 @@ Keep the existing `base_prompts` keys stable. The project resource for condition
 
 The [Staff hook](../galere/staff.py) supplies current instructions to interactive chat. Galère marks a composed Staff message with its run ID and sets `GALERE_STAFF_RUN` in the one-shot Hermes process for calls without the original message. The hook skips additional instructions only for an outstanding Staff run matching the managed profile’s project and role. These identifiers do not grant permissions or select a profile.
 
+### Reviewing a local turn
+
+[Ollama components](../galere/ollama_prompts.py) take explicit inputs. Use a synthetic run with the selected template map, sample task and request ID. For projects, pass the output of `prompts.worker(run, "", directories, git_history=sample_commits)` as the user text. For standalone work use a sample task and the installation map in `context.installation_templates`. Pass sample earlier turns to `components(run, user, earlier=samples, backend=backend)` only when illustrating history. This renderer performs no transcript, checkout or model calls.
+
+Read `messages` in order. HTTP offers `tools` separately. CPU includes their definitions in the first system message while calls are allowed. Show a placeholder for each assistant call and tool result. For a routine, `followup` immediately follows the single tool result. For native tools, remove the tools after the last command, substitute `final_system` if supplied and append `followup`. Read-only turns have neither tools nor a follow-up. The [fixture comparisons](../tests/test_ollama.py) check these components against both backends. Keep real transcripts, grants and command output out of review.
+
 ## Built-in operations
 
 The supplied pipelines use two checks and three operator decisions. Each has fixed outcomes. Assign destinations in **Workflow → Pipelines**.

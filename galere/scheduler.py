@@ -756,6 +756,8 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
+        if local:
+            context["installation_templates"] = prompt_templates.local_instructions(self.store.root)
         if not project and staff:
             context["base_prompts"] = prompts.installation_instructions(name)
         if project:

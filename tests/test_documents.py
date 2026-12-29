@@ -682,7 +682,7 @@ def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
 @pytest.mark.parametrize("with_advice", [False, True])
 def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkeypatch, with_advice):
     current = documents.installed("workflow")
-    old = current.split("\nprompt_templates:")[0].replace("version: 2", "version: 1", 1)
+    old = current.split("\nprompt_templates:")[0].replace("version: 3", "version: 1", 1)
     with monkeypatch.context() as earlier:
         new_templates(earlier, {"workflow": old})
         lab = Lab(tmp_path)
@@ -704,7 +704,9 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
     new_templates(monkeypatch, {"workflow": current.replace("Only if CPU", "New advice for CPU")})
     lab.boot()
     assert history.revision() == revision and history.document() == config(lab)["config"]
-    assert edit(lab, "updates")["changed"] == ["prompt_templates.quiet_host"]
+    assert edit(lab, "updates")["changed"] == sorted(
+        f"prompt_templates.{name}" for name in prompt_templates.PROJECT
+    )
     assert "prompt_templates" not in history.document()
     assert "New advice" not in protocol.preview(history.document(), DEVELOP_POSITION)["prompt"]
     lab.engine.launch(run)

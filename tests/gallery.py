@@ -848,6 +848,13 @@ def pipeline_guide(w, folder):
     w.nav("Team")
     w.page.mouse.move(1, 1)
     w.audit("team")
+    w.field("Template").select_option("ollama_after_tool")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
+        path=folder / "ollama-prompts.png"
+    )
+    w.field("Template").select_option("quiet_host")
+    w.page.evaluate("document.activeElement?.blur()")
     w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
         path=folder / "conditional-prompts.png"
     )

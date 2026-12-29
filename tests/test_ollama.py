@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -17,13 +18,17 @@ import pytest
 from galere import (
     codex,
     copilot,
+    documents,
     github,
     harness,
     host,
     local,
     logs,
     ollama,
+    ollama_prompts,
     ollama_shell,
+    prompt_templates,
+    prompts,
     runs,
     runtime,
     scheduler,
@@ -37,6 +42,7 @@ from .fake import ISSUE, PR, Lab, project
 from .ollama_fixture import live_commands
 from .test_cards import change, waiting_workspace
 from .test_codex import repo
+from .test_documents import edit, new_templates, save
 from .test_projects import git
 from .test_recovery import until
 
@@ -127,6 +133,37 @@ def test_local_task_full_lifecycle(store, api, monkeypatch):
             assert not tx.one(f"SELECT 1 FROM {table}")
         assert "Sort the failures" not in str(tx.all("SELECT * FROM events"))
     assert "private-example" not in str(logs.transcript(store, run))
+
+
+def test_local_override_is_reserved_outside_both_projects(tmp_path, api, monkeypatch):
+    lab = Lab(tmp_path / "store")
+    other = lab.service.projects.create(project(name="Another"))
+    change(lab, lambda c: c["prompt_templates"].update(ollama_system="One project only"))
+    with lab.store.transaction(read=True) as tx:
+        assert tx.project(other)["config"]["prompt_templates"]["ollama_system"] != "One project only"
+    override = lab.store.root / prompt_templates.OLLAMA_FILE
+    override.write_text("Installation A · password=private-example")
+    run = lab.engine.reserve_local("Check {{task}}")
+    override.write_text("Installation B")
+    lab.boot()
+    runtime.supervise(lab.store, run["id"])
+    assert lab.engine.collect(run["request"])
+    assert api[0]["messages"] == [
+        dict(role="system", content="Installation A · [redacted]"),
+        dict(role="user", content="Check {{task}}"),
+    ]
+    assert "tools" not in api[0]
+    with lab.store.transaction(read=True) as tx:
+        assert tx.run(run["id"])["context"] == {}
+    monkeypatch.setattr(scheduler, "measure", lambda _: lab.metrics)
+    local.run_task(lab.store, "Next")
+    assert api[1]["messages"][0]["content"] == "Installation B"
+    monkeypatch.setattr(prompt_templates, "installation", lambda: {"ollama": "Future package"})
+    assert prompt_templates.local_system({}).startswith("You are a helpful assistant.")
+    override.write_text("Invalid {{task}}")
+    with pytest.raises(Error, match="ollama .*slot"):
+        lab.engine.reserve_local("Rejected before inference")
+    assert len(api) == 2
 
 
 @pytest.mark.parametrize(
@@ -254,6 +291,10 @@ def test_opt_in_offline_runner_is_only_selected_during_discovery(store, monkeypa
         calls.append(args[0])
         if args[0] == "curl":
             return 7, b"", b"000"
+        if data:
+            payload = json.loads(data)
+            assert payload["messages"][0]["content"] == "CPU installation"
+            assert "tools" not in payload
         out = installed(TAG) if not data else respond(json.loads(data))
         return 0, json.dumps(out).encode(), b""
 
@@ -265,6 +306,7 @@ def test_opt_in_offline_runner_is_only_selected_during_discovery(store, monkeypa
     runner.touch(mode=0o700)
     with pytest.raises(Error, match="Cannot reach"):
         ollama.check_access(store, http_only=True)
+    (store.root / prompt_templates.OLLAMA_FILE).write_text("CPU installation")
     assert local.run_task(store, "Test")["metrics"]["backend"] == "cpu"
     assert calls == ["curl", "curl", "curl", runner, runner]
 
@@ -315,6 +357,14 @@ def test_project_routine_real_checkout_no_credentials_in_request(tmp_path, api, 
     workers["Digest"] = dict(harness="ollama", model=TAG, role="Custom")
     job = dict(agent="Digest", cron="0 9 * * *", enabled=False, prompt="Summarize recent commits.")
     lab = Lab(tmp_path / "store", workers=workers, schedules=dict(digest=job))
+    change(
+        lab,
+        lambda c: c["prompt_templates"].update(
+            git_history="Read data · {{history}} · tip of the configured target branch fetched from origin",
+            ollama_read_only="Read-only fixture",
+            ollama_reply="Answer {{request}}",
+        ),
+    )
     original = repo(tmp_path / "repo")
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
 
@@ -334,7 +384,8 @@ def test_project_routine_real_checkout_no_credentials_in_request(tmp_path, api, 
     assert "Summarize recent commits." in str(api)
     assert "Start fixture" in str(api) and "tools" not in api[0]
     system, task = api[0]["messages"]
-    assert "Start fixture" not in system["content"]
+    assert "Start fixture" not in system["content"] and "Read-only fixture" in system["content"]
+    assert "Read data · " in task["content"] and task["content"].endswith("Answer " + run["request"])
     assert "tip of the configured target branch fetched from origin" in task["content"]
     assert task["content"].index("newest_commit") < task["content"].index("Summarize recent commits.")
     assert "fixture-grant" not in str(logs.transcript(lab.store, run))
@@ -358,7 +409,7 @@ def test_read_only_history_follows_fetched_target_in_reused_checkout(tmp_path):
     def refresh():
         with github.cli_environment({"demo/project": "fixture"}, run["config"]["identity"]) as access:
             checkout = workspace.prepare(lab.store, run, access, remote=lambda _: original)
-        _, message = ollama._messages(lab.store, run, checkout, log, shell=False)
+        _, message = ollama._turn(lab.store, run, checkout, log, "http").messages
         history = next(line for line in message["content"].splitlines() if '"newest_commit"' in line)
         folder, _, (directory,) = checkout
         return folder / directory["directory"], json.loads(history)[0]
@@ -1361,6 +1412,16 @@ def run_project_tool(tmp_path, monkeypatch, plan, *, follow_up=None):
     lab = Lab(tmp_path / "store", workers=workers, schedules=dict(audit=job))
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
     (tmp_path / "checklist").write_text("Q57 complete\n")
+    if follow_up:
+        change(
+            lab,
+            lambda c: c["prompt_templates"].update(
+                ollama_task="Checklist · {{task}}",
+                ollama_plan="Plan a check · {{request}}",
+                ollama_reply="Return the result · {{request}}",
+                ollama_after_tool="Use the checklist · {{reply}} · {{task}}",
+            ),
+        )
 
     def reply(payload):
         if len(rounds) == 1:
@@ -1438,6 +1499,13 @@ def test_project_chat_error_usage(tmp_path, monkeypatch, status, counts, expecte
     )
     lab, run, rounds, items = run_project_tool(tmp_path, monkeypatch, checklist, follow_up=(status, response))
     assert run["state"] == "failed" and run["handled"] and len(rounds) == 2
+    assert rounds[0]["messages"][-1]["content"].endswith(
+        "Checklist · Read the checklist.\n\nPlan a check · " + run["request"]
+    )
+    assert rounds[1]["messages"][-1] == dict(
+        role="user", content=f"Use the checklist · Return the result · {run['request']} · Read the checklist."
+    )
+
     assert sum(item["kind"] == "command" for item in items) == 1 and not (tmp_path / "wrong").exists()
     assert "private diagnostic" not in str(run) + str(items)
     assert run["metrics"] == dict(backend="http", commands=1, **expected)
@@ -1630,6 +1698,17 @@ def test_card_and_dialogue_keep_captured_shell_access(tmp_path, monkeypatch, she
     if shell is not None:
         workers["Developer"]["ollama_shell"] = shell
     lab = Lab(tmp_path / "store", workers=workers)
+    change(
+        lab,
+        lambda c: c["prompt_templates"].update(
+            ollama_system="Captured system",
+            ollama_dialogue="Captured dialogue",
+            ollama_tool="Captured tool",
+            ollama_history="Past {{history}} now {{current}}",
+            dialogue="Captured operator",
+            ollama_read_only="Captured read-only",
+        ),
+    )
     card = lab.create()
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
     marker = tmp_path / "executions"
@@ -1641,6 +1720,14 @@ def test_card_and_dialogue_keep_captured_shell_access(tmp_path, monkeypatch, she
         def request(store, check, timeout, *, backend="http", payload=None):
             if payload is None:
                 return installed(TAG)
+            system, user = payload["messages"][:2]
+            assert system["content"].startswith("Captured system") and "Future" not in str(payload)
+            assert ("Captured read-only" in system["content"]) == (not shell)
+            assert ("Captured dialogue" in system["content"]) == (label == "dialogue")
+            if label == "dialogue":
+                assert user["content"].startswith("Past ") and "Captured operator" in user["content"]
+            if shell:
+                assert payload["tools"][0]["function"]["description"] == "Captured tool"
             last = payload["messages"][-1]
             if last["role"] == "tool":
                 assert last["content"] == f"Exit code 0\n{label}\n"
@@ -1673,7 +1760,12 @@ def test_card_and_dialogue_keep_captured_shell_access(tmp_path, monkeypatch, she
         assert "read-only" in lab.board()[card]["reason"]
         assert not offered and not marker.exists()
 
-    change(lab, lambda cfg: cfg["workers"]["Developer"].update(ollama_shell=not shell))
+    def revise(cfg):
+        cfg["workers"]["Developer"].update(ollama_shell=not shell)
+        cfg["prompt_templates"].update(ollama_system="Future", ollama_tool="Future", ollama_dialogue="Future")
+
+    change(lab, revise)
+    lab.boot()
     lab.operator("card.take", card=card)
     lab.operator("say", card=card, session=first["session"], text="Run the check again.")
     second = invoke("dialogue")
@@ -1776,7 +1868,7 @@ def test_next_turn_replays_later_transcript_pages_in_order(tmp_path):
     lab.operator("say", card=card, session=session, text="Recap")
     lab.engine.tick()
     run = lab.active("Developer")
-    _, user = ollama._messages(lab.store, run, (tmp_path, {}, []), logs.Log(lab.store, run), shell=False)
+    _, user = ollama._turn(lab.store, run, (tmp_path, {}, []), logs.Log(lab.store, run), "http").messages
     assert json.loads(user["content"].splitlines()[1]) == expected
 
 
@@ -1841,3 +1933,205 @@ def test_unusable_chat_error_body_supplies_no_usage(store, monkeypatch, failure)
     with pytest.raises(Error, match="Local Ollama request failed"):
         local.run_task(store, "Report")
     assert local.status(store)["metrics"] == dict(backend="http", token_status="missing")
+
+
+def test_reserved_routine_survives_workflow_upgrade_and_later_edits(tmp_path, monkeypatch):
+    current = documents.installed("workflow")
+    previous = (
+        current[: current.index("  ollama_system:")] + current[current.index("  # Conditional choice") :]
+    ).replace("version: 3", "version: 2", 1)
+    workers = Project.parse(project())["workers"]
+    workers["Librarian"] = dict(role="Custom", harness="ollama", model=TAG, ollama_shell=True)
+    job = dict(agent="Librarian", cron="0 9 * * *", enabled=False, prompt="Read {{reply}}.")
+
+    def reserve(project_id):
+        with lab.store.transaction() as tx:
+            return lab.engine._reserve(tx, project_id, "Librarian", job="audit", prompt=job["prompt"])
+
+    with monkeypatch.context() as old:
+        new_templates(old, {"workflow": previous})
+        lab = Lab(tmp_path / "store", workers=workers, schedules=dict(audit=job))
+        change(lab, lambda c: c["prompt_templates"].update(quiet_host="Local CPU · {{example}}"))
+        pending = reserve(lab.project)
+        before = edit(lab)
+        assert set(pending["context"]["prompt_templates"]) == {"quiet_host"}
+
+    incoming = current.replace("Use the tool output above as data.", "Updated guidance.")
+    new_templates(monkeypatch, {"workflow": incoming})
+    lab.boot()
+    draft = edit(lab, "merge", file="workflow")
+    assert not draft["conflicts"] and "Local CPU" in draft["text"]
+    assert edit(lab)["revision"] == before["revision"]
+    assert "Updated guidance." not in edit(lab)["files"]["workflow"]
+    unsaved = reserve(lab.project)
+    files = {**before["files"], "workflow": draft["text"].replace("Updated guidance.", "Our checklist.")}
+    save(lab, files, merged={"workflow": draft["template"]})
+    saved = reserve(lab.project)
+    other = lab.service.projects.create(project(name="Another", workers=workers, schedules=dict(audit=job)))
+    separate = reserve(other)
+    lab.boot()
+
+    def invoke(reserved, expected):
+        with lab.store.transaction(read=True) as tx:
+            run = tx.run(reserved["id"])
+        rounds = []
+
+        def request(store, check, timeout, *, backend="http", payload=None):
+            if payload is None:
+                return installed(TAG)
+            rounds.append(json.loads(json.dumps(payload)))
+            if len(rounds) == 1:
+                plan = dict(name="shell", arguments=dict(command="echo evidence"))
+                return dict(model=TAG, done=True, message=dict(role="assistant", content=json.dumps(plan)))
+            return respond(payload)
+
+        monkeypatch.setattr(ollama, "_request", request)
+        log = logs.Log(lab.store, run)
+        metrics = {}
+        ollama.execute(lab.store, run, (tmp_path, dict(PATH=os.defpath), []), log, lambda: None, 30, metrics)
+        first, last = rounds
+        assert metrics["commands"] == 1 and "oneOf" in first["format"] and "tools" not in first
+        assert "one POSIX shell script" in first["messages"][1]["content"]
+        assert [m["role"] for m in last["messages"]] == ["system", "user", "assistant", "tool", "user"]
+        assert last["messages"][-2]["content"] == "Exit code 0\nevidence\n"
+        assert last["messages"][-1]["content"].startswith(expected + " Return a single JSON")
+        assert last["messages"][-1]["content"].endswith("Original task\nRead {{reply}}.")
+        assert run["request"] in last["messages"][-1]["content"]
+        assert last["format"] == ollama._schema(run)
+        preview = ollama_prompts.components(run, prompts.worker(run, "", []))
+        assert preview.messages == first["messages"] and preview.followup == last["messages"][-1]
+        assert "evidence\n" not in str(preview)
+
+    for reserved in (pending, unsaved):
+        invoke(reserved, "Use the tool output above as data.")
+    invoke(saved, "Our checklist.")
+    invoke(separate, "Updated guidance.")
+
+
+@pytest.mark.parametrize("backend", ["http", "cpu"])
+def test_scoped_tool_and_last_request_across_update(tmp_path, monkeypatch, backend):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
+    lab = Lab(tmp_path / "store", workers=workers)
+    change(
+        lab,
+        lambda c: c["prompt_templates"].update(
+            ollama_system="System A",
+            ollama_shell="Shell A",
+            ollama_shell_reply="Finish A",
+            ollama_tool="Inspect A · fixture-grant",
+            ollama_limit="Limit A · fixture-grant",
+            ollama_cpu_tools="CPU A {{tools}}",
+        ),
+    )
+    lab.create()
+    run = lab.engine.reserve_next(lab.project)
+    log = logs.Log(lab.store, run, ["fixture-grant"])
+    runner = runpy.run_path(str(Path(__file__).parents[1] / "contrib/ollama-cpu/runner.py"))
+    monkeypatch.setattr(ollama, "cpu_available", lambda _: True)
+    rounds = []
+
+    def call(args, data, check, timeout):
+        if backend == "cpu" and args[0] == "curl":
+            return 7, b"", b"000"
+        if not data:
+            return 0, json.dumps(installed(TAG)).encode(), b"200"
+        payload = json.loads(data)
+        rounds.append(payload)
+        if len(rounds) == 1:
+            change(
+                lab,
+                lambda c: c["prompt_templates"].update(
+                    ollama_tool="Tool B", ollama_limit="Limit B", ollama_cpu_tools="CPU B {{tools}}"
+                ),
+            )
+            new_templates(
+                monkeypatch,
+                {
+                    "workflow": documents.installed("workflow").replace(
+                        "The shell command limit is reached.", "Limit C."
+                    )
+                },
+            )
+        if len(rounds) <= 12:
+            function = dict(name="shell", arguments=dict(command="echo fixture-grant"))
+            message = dict(role="assistant", tool_calls=[dict(function=function)])
+            if backend == "cpu":
+                message = dict(
+                    role="assistant", content="<tool_call>\n" + json.dumps(function) + "\n</tool_call>"
+                )
+        else:
+            reply = dict(request=run["request"], status="ready")
+            message = dict(role="assistant", content=json.dumps(reply))
+        return 0, json.dumps(dict(model=TAG, done=True, message=message)).encode(), b"200"
+
+    monkeypatch.setattr(ollama, "_call", call)
+    metrics = {}
+    raw = ollama.execute(
+        lab.store, run, (tmp_path, dict(PATH=os.defpath), []), log, lambda: None, 30, metrics
+    )
+    assert json.loads(raw)["status"] == "ready" and metrics["commands"] == 12
+    assert len(rounds) == 13 and metrics["backend"] == backend
+    assert "fixture-grant" not in str(rounds) + log.path.read_text()
+    preview = ollama_prompts.components(
+        run, prompts.worker(run, "", []), backend=backend, secrets=log.secrets
+    )
+    assert preview.messages == rounds[0]["messages"]
+    assert preview.tools == [ollama_shell.tool("Inspect A · [redacted]")]
+    for index, payload in enumerate(rounds[:-1]):
+        messages = payload["messages"]
+        assert [m["role"] for m in messages] == ["system", "user"] + ["assistant", "tool"] * index
+        if backend == "http":
+            assert payload["tools"] == preview.tools and "CPU A" not in str(messages)
+        else:
+            assert "tools" not in payload
+            chat = runner["chatml"](payload)
+            assert chat.startswith("<|im_start|>system\nSystem A Shell A Finish A\n\nCPU A ")
+            assert chat.count("Inspect A") == 1 and chat.count("<tool_response>") == index
+    final = rounds[-1]
+    assert "tools" not in final and "CPU A" not in str(final)
+    assert final["messages"][0]["content"] == "System A Shell A Finish A"
+    assert final["messages"][-1] == preview.followup == dict(role="user", content="Limit A · [redacted]")
+
+
+def test_interrupted_read_only_card_keeps_instructions_on_retry(tmp_path, monkeypatch):
+    lab = Lab(tmp_path / "store")
+
+    def configure(cfg):
+        cfg["workers"]["Developer"].update(harness="ollama", model=TAG)
+        cfg["steps"]["develop"]["choices"]["ready"] = {"prompt": "Describe progress."}
+        cfg["prompt_templates"].update(ollama_read_only_reply="Reserved answer only")
+
+    change(lab, configure)
+    card = lab.create()
+    rounds = []
+
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return installed(TAG)
+        rounds.append(payload)
+        if len(rounds) == 1:
+            raise harness.Interrupted("Turn interrupted or timed out")
+        return respond(payload)
+
+    monkeypatch.setattr(ollama, "_request", request)
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+
+    def invoke():
+        turn = lab.engine.reserve_next(lab.project)
+        runtime.supervise(lab.store, turn["id"], apps=apps, prepare=lambda *_: (tmp_path, {}, []))
+        lab.engine.reconcile()
+        with lab.store.transaction(read=True) as tx:
+            return tx.run(turn["id"])
+
+    first = invoke()
+    assert first["state"] == "failed"
+    change(lab, lambda cfg: cfg["prompt_templates"].update(ollama_read_only_reply="New answer"))
+    lab.boot()
+    retry = invoke()
+    assert retry["card"] == card and retry["purpose"] == "resend" and retry["result"] == "ready"
+    assert first["request"] != retry["request"]
+    for payload in rounds:
+        assert "tools" not in payload and "fixture-grant" not in str(payload)
+        assert payload["messages"][0]["content"].endswith("Reserved answer only")
+        assert payload["format"]["properties"]["status"]["enum"] == ["ready", "blocked"]
