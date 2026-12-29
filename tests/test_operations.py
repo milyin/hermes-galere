@@ -187,6 +187,165 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
     check(None, None, {"worker": "Developer"})
 
 
+def status_marks(stats):
+    return [r for r in stats["timeline"] if r["kind"] == "status"]
+
+
+def test_timeline_status_changes_follow_journal_evidence(tmp_path):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+    lab.engine.tick()
+    lab.t = 1045
+    developer = lab.act("Developer")
+    lab.t = 1055
+    reviewer = lab.act("Reviewer", "accept")
+    for at, action in [(1060, "accept"), (1070, "close"), (1080, "restart")]:
+        lab.t = at
+        lab.operator("card." + action, card=card)
+    lab.t = 1085
+
+    for scope in ({}, {"project": lab.project}):
+        stats = lab.service.read("stats", dict(span=900, **scope))
+        changes = status_marks(stats)
+        assert [(r["at"] - lab.epoch, r["initiator"]) for r in changes] == [
+            (1045, "Developer"),
+            (1055, "Reviewer"),
+            (1060, "operator"),
+            (1070, "operator"),
+            (1080, "operator"),
+        ]
+        assert [r["details"].get("result") for r in changes] == [
+            "ready",
+            "accept",
+            "approve_local",
+            "closed",
+            None,
+        ]
+        assert [r["run"] for r in changes[:2]] == [developer["id"], reviewer["id"]]
+        assert changes[0]["actor"] == "scheduler"
+        assert changes[0]["details"]["state"] == "review"
+        assert changes[3]["details"]["target"] == "Complete"
+        assert changes[4]["event"] == "card.restart"
+        assert changes[4]["details"] == {"step": "develop", "generation": 2}
+        assert len(stats["timeline"]) == 7
+        assert sum(r["runs"] for r in stats["usage"]) == 2
+        assert stats["lanes"][0]["working"] == 55
+
+    # Both boundaries count. The current summary still describes generation two.
+    past = lab.service.read("stats", dict(start=lab.epoch + 1055, end=lab.epoch + 1060))
+    assert status_marks(past) == changes[1:3]
+    assert past["lanes"][0]["node"] == "develop" and past["lanes"][0]["last_outcome"] is None
+
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE events SET run='missing' WHERE seq=?", changes[0]["seq"])
+    assert status_marks(lab.service.read("stats", {}))[0]["initiator"] is None
+
+
+def test_timeline_keeps_simultaneous_changes_and_ignores_duplicate_actions(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    lab.operator("card.route", card=card)
+
+    # All three transitions share a timestamp. The route receipt repeats the last one.
+    changes = status_marks(lab.service.read("stats", {}))
+    assert [r["details"]["result"] for r in changes] == ["ready", "accept", "revise"]
+
+    other = lab.service.projects.create(project(name="Other"), paused=False)
+    another = lab.service.operator("card.create", dict(project=other, title="Task", links={"task": "work:X"}))
+    lab.service.operator("card.park", dict(project=other, card=another))
+    lab.t += 2
+    lab.service.operator("card.park", dict(project=other, card=another))
+    lab.service.operator("card.unpark", dict(project=other, card=another))
+    (released,) = status_marks(lab.service.read("stats", dict(span=1)))
+    assert released["event"] == "card.unpark"
+    lab.service.operator("card.edit", dict(project=other, card=another, title="New title"))
+    assert status_marks(lab.service.read("stats", dict(project=lab.project))) == changes
+    assert [r["event"] for r in status_marks(lab.service.read("stats", dict(project=other)))] == [
+        "card.park",
+        "card.unpark",
+    ]
+    assert len(status_marks(lab.service.read("stats", {}))) == 5
+
+
+@pytest.mark.parametrize("initiator", ["operator", "Technician", "RepairService", None])
+def test_timeline_stall_uses_actual_stop_time_and_request_actor(tmp_path, initiator):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")["id"]
+    lab.t = 1010
+    if initiator == "operator":
+        lab.operator("card.terminate", card=card)
+    elif initiator in {"RepairService", "Technician"}:
+        tool = state_tool(lab)
+        target = dict(kind="runs", key={"id": run})
+        topic = tool(
+            "state.propose",
+            **target,
+            revision=tool("state.inspect", **target)["revision"],
+            changes={"cancel": "terminate"},
+            reason="Stop this run and retry after checking the host.",
+        )
+        if initiator == "RepairService":
+            lab.operator("forum.reply", topic=topic, body="@RepairService apply")
+            tool("state.apply", topic=topic)
+        else:
+            lab.service.staff(profile(lab, "Technician"), "terminate", {"run": run})
+        lab.boot()
+    else:
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run)
+    lab.t = 1020
+    lab.engine.reconcile()
+    assert lab.board()[card]["phase"] == "stalled"
+    lab.t = 1040
+    lab.operator("card.retry", card=card)
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        stall, retry = status_marks(stats)
+        assert stall["event"] == "pipeline.stalled" and stall["at"] == lab.epoch + 1020
+        assert stall["initiator"] == initiator and stall["actor"] == "scheduler"
+        assert stall["run"] == run and stall["details"]["cause"] == "Run terminated"
+        if initiator in {"RepairService", "Technician"}:
+            assert topic not in str(stall) and "checking the host" not in str(stall)
+        assert retry["event"] == "card.retry"
+        past = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1021)
+        )
+        assert status_marks(past) == [stall] and past["lanes"][0]["stop"] is None
+
+
+def test_timeline_marks_retry_exhaustion_but_not_resends_or_restart_cancellation(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    for _ in range(3):
+        lab.t += 10
+        failed = lab.act("Developer", raw="bad")
+    assert lab.board()[card]["phase"] == "stalled"
+    lab.operator("card.retry", card=card)
+    lab.engine.tick()
+    lab.operator("card.restart", card=card)
+    lab.engine.reconcile()
+    for project_id in ("", lab.project):
+        stall, retry, restart = status_marks(lab.service.read("stats", dict(project=project_id)))
+        assert [stall["event"], retry["event"], restart["event"]] == [
+            "pipeline.stalled",
+            "card.retry",
+            "card.restart",
+        ]
+        assert stall["at"] == lab.epoch + 30 and stall["run"] == failed["id"]
+        assert stall["initiator"] == "scheduler"
+        assert stall["details"] == dict(
+            pipeline="develop", step="develop", generation=1, target="Stalled", cause="Retry limit reached"
+        )
+
+
 def test_chat_hold_and_new_prerequisite_preserve_the_pipeline_position(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
@@ -443,7 +602,7 @@ def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):
     assert len(same["lanes"]) == 1 and len(both["lanes"]) == 2 and len(both["samples"]) == 3
     assert same["lanes"][0]["id"] == card
     assert same["lanes"][0]["working"] == 85 and same["lanes"][0]["waiting"] == 25
-    assert [r["kind"] for r in same["timeline"]] == ["refusal", "run", "skip", "run"]
+    assert [r["kind"] for r in same["timeline"]] == ["refusal", "run", "skip", "status", "run"]
     assert same["timeline"][0]["disk_mib"] == 100 and same["timeline"][2]["reason"] == "slots"
     assert same["usage"][0]["cost"] == 0.2 and same["usage"][1]["cost"] is None
     assert same["usage"][0]["tokens"] == 30
@@ -852,6 +1011,50 @@ def state_tool(lab):
     return call
 
 
+def test_timeline_repair_clears_quiet_host_wait_once(tmp_path):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+    lab.engine.dispatch()
+    lab.t = 1010
+    lab.act("Developer", "blocked", quiet_host={"max_busy_cpus": 1})
+    waiting = lab.board()[card]
+    assert waiting["stop"] == "quiet_host" and not waiting["eligible"]
+
+    tool = state_tool(lab)
+    target = dict(kind="cards", key={"id": card})
+    lab.t = 1015
+    topic = tool(
+        "state.propose",
+        **target,
+        revision=tool("state.inspect", **target)["revision"],
+        changes={"phase": "work"},
+        reason="Release the benchmark from the quiet host wait",
+    )
+    lab.t = 1020
+    lab.operator("forum.reply", topic=topic, body="@RepairService apply")
+    assert tool("state.apply", topic=topic) == {"changed": True}
+    resumed = lab.board()[card]
+    assert resumed["stop"] is None and resumed["eligible"]
+    lab.t = 1025
+    assert tool("state.apply", topic=topic) == {"changed": False}
+    lab.boot()
+    lab.t = 1030
+    lab.engine.dispatch()
+    lab.t = 1040
+    lab.act("Developer")
+
+    for project_id in ("", lab.project):
+        window = dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1021)
+        (repair,) = status_marks(lab.service.read("stats", window))
+        assert repair["card"] == card and repair["at"] == lab.epoch + 1020
+        assert repair["event"] == "repair.applied" and repair["initiator"] == "RepairService"
+        assert repair["details"] == {"target": "Open"}
+        wait, applied, handoff = status_marks(lab.service.read("stats", dict(project=project_id)))
+        assert wait["details"]["target"] == "Wait for quiet host"
+        assert applied == repair and handoff["details"]["result"] == "ready"
+
+
 def test_repair_closes_existing_card_once_with_local_authorization(tmp_path):
     lab = Lab(tmp_path)
     tool = state_tool(lab)
@@ -888,6 +1091,11 @@ def test_repair_closes_existing_card_once_with_local_authorization(tmp_path):
     lab.boot()
     assert tool("state.apply", topic=topic) == {"changed": False}
     assert lab.trace == trace
+    for project_id in ("", lab.project):
+        marks = status_marks(lab.service.read("stats", dict(project=project_id)))
+        (closure,) = [mark for mark in marks if mark["event"] == "repair.applied"]
+        assert closure["card"] == key and closure["initiator"] == "RepairService"
+        assert closure["details"] == {"target": "Complete"}
     with lab.store.transaction(read=True) as tx:
         row = tx.card(key)
         assert row["phase"] == "closed"
@@ -1027,6 +1235,7 @@ def test_repair_updates_dependencies_and_checks_outstanding_prerequisites(tmp_pa
     lab.create(name="parent")
     lab.operator("forum.reply", topic=topic, body="@RepairService apply")
     tool("state.apply", topic=topic)
+    assert not status_marks(lab.service.read("stats", {}))
     view = tool("state.inspect", **target)
     assert view["state"]["dependencies"] == view["state"]["require_closed"] == [parent]
     with pytest.raises(Error, match="prerequisites"):

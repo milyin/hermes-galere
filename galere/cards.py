@@ -114,6 +114,35 @@ def bind(tx, row, project):
     )
 
 
+def status_position(row):
+    """Capture a cursor before change() replaces it, including changes under the same key."""
+    position = row["snapshot"] or row["selection"] or {}
+    return position.get("active"), position.get("state"), row["phase"]
+
+
+def _move_details(row, previous):
+    current = status_position(row)
+    if current == previous:
+        return {}
+    pipeline, step, before = previous
+    destination, state, after = current
+    move = dict(pipeline=pipeline, step=step, destination=destination, state=state)
+    if before != after:
+        move.update(
+            from_status=before.replace("_", " ").capitalize(),
+            to_status=after.replace("_", " ").capitalize(),
+        )
+    return move
+
+
+def record_move(tx, row, previous, kind, **details):
+    """Record a direct change of position without inventing a pipeline outcome."""
+    move = _move_details(row, previous)
+    # Reconsideration must also wake the planner when the position stays put.
+    if move or kind == "plan.reconsider":
+        tx.event(kind, row["project"], card=row["id"], generation=row["generation"], **move, **details)
+
+
 def reselect(tx, project, cfg):
     """Activate a workflow and update every unstarted card in the same transaction."""
     for row in tx.all(
@@ -134,7 +163,9 @@ def reselect(tx, project, cfg):
         if row["phase"] in {"invalid", "stalled", "blocked"}:
             fields.pop("phase")
         if any(row[key] != value for key, value in fields.items()):
+            previous = status_position(row)
             change(tx, row, **fields)
+            record_move(tx, row, previous, "pipeline.reselected")
             if "wait" in current(row) and row["phase"] == "approval":
                 ask_approval(tx, row)
 
@@ -153,6 +184,7 @@ def record_plan(tx, row, update, prior, *, batch=None):
         view = (board(tx, project) if batch is None else batch)[card]
     except Error as exc:
         tx.set_option(key, prior)
+        entering = row["phase"] != "blocked"
         change(tx, row, phase="blocked", reason=str(exc), acceptance=None)
         tx.notice(
             "cycle-" + card,
@@ -162,7 +194,16 @@ def record_plan(tx, row, update, prior, *, batch=None):
             card=card,
             url=row["source"],
         )
-        tx.event("plan.cycle", project, card=card)
+        position = row["snapshot"] or row["selection"] or {}
+        tx.event(
+            "plan.cycle",
+            project,
+            card=card,
+            generation=row["generation"],
+            pipeline=position.get("active"),
+            step=position.get("state"),
+            target="Blocked" if entering else None,
+        )
         return False
     tx.clear("cycle-" + card)
     tx.event(
@@ -823,12 +864,14 @@ def fresh_publications(tx, row):
 
 def return_delivery(tx, row, reason):
     """Follow the decision's revision route without simulating operator feedback."""
-    advance(tx, row, "revise", reason=reason, automatic=True)
+    advance(tx, row, "revise", reason=reason, automatic=True, initiator=tx.actor)
     fresh_publications(tx, row)
     tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
 
 
-def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False, quiet_host=None):
+def advance(
+    tx, row, result, *, links=None, reason="", run=None, automatic=False, quiet_host=None, initiator=None
+):
     """The single routing rule for Workers, operations and verified events."""
     snap = live_position(row, tx.project(row["project"])["config"])
     new = flow.destination(snap, result)
@@ -871,6 +914,7 @@ def advance(tx, row, result, *, links=None, reason="", run=None, automatic=False
         state=new["state"],
         target=target,
         generation=row["generation"],
+        **({"initiator": initiator} if initiator else {}),
     )
     if route.get("complete"):
         finish(tx, row)
@@ -991,6 +1035,13 @@ def discuss(tx, row, *, feedback=None, reason=""):
         advance(tx, row, "revise" if feedback else "stale", links=refs, reason=reason)
 
 
+def _return_to_plan_step(tx, row, snap, target, reason):
+    """Keep the original positions when reconsideration bypasses advance()."""
+    previous = status_position(row)
+    enter(tx, row, {**snap, "state": target}, reason=reason)
+    record_move(tx, row, previous, "plan.reconsider", reason=reason)
+
+
 def wait_again(tx, row, reason):
     snap = live_position(row, tx.project(row["project"])["config"])
     pipeline = flow.definition(snap)
@@ -998,8 +1049,7 @@ def wait_again(tx, row, reason):
     view = plan(tx, row)
     view["candidate"] = None
     tx.set_option("plan-" + row["id"], view)
-    enter(tx, row, {**snap, "state": target}, reason=reason)
-    tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
+    _return_to_plan_step(tx, row, snap, target, reason)
 
 
 def reconsider(tx, row, reason):
@@ -1011,11 +1061,12 @@ def reconsider(tx, row, reason):
     step = current(row)
     if step.get("wait") == "objective" or step.get("operation") == "close":
         advance(tx, row, "stale", reason=reason)
+        # Wake the planner. The transition already records the change of step.
+        tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
     elif steps.has(step, "findings"):
         reject_evidence(tx, row, reason)
     else:
-        enter(tx, row, {**snap, "state": flow.definition(snap)["entry"]}, reason=reason)
-    tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
+        _return_to_plan_step(tx, row, snap, flow.definition(snap)["entry"], reason)
 
 
 def _repair(tx, row, cfg, name):
@@ -1091,6 +1142,8 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         loops.reset(tx, row["id"])
     if action in {"route", "repair"} or (action == "edit" and "links" in data):
         forget_conflict(tx, row)
+    previous = status_position(row)
+    route_move = {}
     if action == "edit":
         title = data.get("title", row["title"])
         priority = data.get("priority", row["priority"])
@@ -1136,8 +1189,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         if "name" in data and data["name"] != row["name"]:
             fields["name"] = card_names.allocate(tx.conn, cfg, data["name"], current=card)
         change(tx, row, title=title, priority=priority, links=refs, **fields)
-        if "pipeline" in fields and row["phase"] == "approval" and not row["snapshot"]:
-            ask_approval(tx, row)
+        if "selection" in fields and not row["snapshot"] and row["phase"] != "closed":
+            record_move(tx, row, previous, "pipeline.reselected")
+            if row["phase"] == "approval":
+                ask_approval(tx, row)
         if DEPENDENCY_FIELDS.intersection(data):
             targets = data.get("dependencies")
             if "dependencies" not in data:
@@ -1276,6 +1331,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                 )
                 if "wait" in current(row):
                     ask_approval(tx, row)
+            if action == "route":
+                # Only a direct route needs a mark. Decision and planning
+                # routes above already journal their own transitions.
+                route_move = _move_details(row, previous)
     elif action == "accept":
         state = current(row)
         proof = data.get("evidence")
@@ -1292,7 +1351,14 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             bind(tx, row, tx.project(project))
         loops.decision(tx, row, proof)
         change(tx, row, acceptance=proof)
-        advance(tx, row, "approve_local" if local else "approve", links=refs)
+        # Keep the verified role, never the proof or the operator's login.
+        advance(
+            tx,
+            row,
+            "approve_local" if local else "approve",
+            links=refs,
+            initiator="operator" if proof.get("operator") else None,
+        )
         if current(row).get("operation") == "prerequisites" and not board(tx, project)[card]["waiting"]:
             advance(tx, row, "satisfied")
     elif action == "close":
@@ -1311,6 +1377,8 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         step=(row["snapshot"] or row["selection"] or {}).get("state"),
         hold=row["hold"],
         generation=row["generation"],
+        **({"target_run": active["id"]} if action == "terminate" else {}),
+        **({"move": route_move} if route_move else {}),
     )
     return card
 

@@ -249,6 +249,9 @@ class Manager:
                 or current["phase"] != row["phase"]
             ):
                 raise Error("Card changed while reading feedback")
+            # Only this transaction routes the verified reply. An automatic
+            # conflict scan can follow the same revision path without consent.
+            tx.initiator = "operator"
             if cards.reporting(row):
                 if current["hold"] or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"]):
                     raise Error("The card is held or busy.")
