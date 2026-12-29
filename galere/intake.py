@@ -7,6 +7,7 @@ from .config import UMBRELLA
 from .github import (
     GitHub,
     GitHubResponseError,
+    MissingGrant,
     Unavailable,
     actor,
     canonical,
@@ -18,10 +19,6 @@ from .github import (
 )
 from .manager import Manager, needs_authorization
 from .store import Error
-
-
-class _MissingGrant(Error):
-    """The Manager cannot observe this repository."""
 
 
 def _tags(issue):
@@ -46,7 +43,7 @@ class _Reads(GitHub):
             raise Error("Intake collection only reads GitHub.")
         key = repo, path
         if not self.grants.get(repo):
-            raise _MissingGrant("No GitHub Manager grant for " + repo)
+            raise MissingGrant(repo)
         if key not in self.cache:
             try:
                 self.cache[key] = self.origin.api(repo, path)
@@ -94,7 +91,7 @@ class _Reads(GitHub):
 
 
 def _problem(exc):
-    if isinstance(exc, _MissingGrant):
+    if isinstance(exc, MissingGrant):
         return dict(status="unavailable", reason=str(exc))
     if isinstance(exc, GitHubResponseError):
         retry = exc.status in {408, 429} or exc.status >= 500

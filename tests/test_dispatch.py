@@ -1103,6 +1103,30 @@ def test_interrupted_quiet_run_rechecks_after_operator_release(tmp_path, monkeyp
     assert not samples
 
 
+def test_repository_scope_guidance_for_planning_and_manager_turns(tmp_path, monkeypatch):
+    lab = Lab(
+        tmp_path,
+        schedules={
+            "plan": {"agent": "Architect", "assignment": "plan", "cron": "0 8 * * *"},
+            "intake": {"agent": "GitHubManager", "cron": "*/10 * * * *"},
+        },
+    )
+    with lab.store.transaction() as tx:
+        plan = lab.engine._reserve(tx, lab.project, "Architect", job="plan")
+        manager = lab.engine._reserve(tx, lab.project, "GitHubManager", job="intake")
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
+    for message in (
+        prompts.worker(plan, "", plan["context"]["project"]["resources"]),
+        prompts.staff(manager, github_commands={"demo/project": "gh"}),
+        staff.context()["context"],
+    ):
+        assert "project resources" in message and "destination branch" in message
+        assert "gh api installation/repositories" in message and "unverified" in message
+        assert "Find installation" in message and "Verify access" in message
+        assert "intake label" in message and "umbrella label" in message
+        assert "grant change only for a verified permission or repository access gap" in message
+
+
 def test_schedule_and_staff_take_reservation_text(tmp_path, monkeypatch):
     lab = Lab(
         tmp_path,

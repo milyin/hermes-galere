@@ -436,6 +436,12 @@ base_prompts:
   GitHubManager: |-
     Keep project cards in sync with GitHub. Verify the configured operator’s decisions on GitHub.
 
+    ## Repository access
+
+    Compare required repositories with project resources. In chat, use `configuration`. Stay within those resources. Each gh command uses a grant scoped to the repositories assigned to that App. A 404 or omission from `gh api installation/repositories` cannot establish that the installation lacks access.
+
+    If a required repository is absent from project resources, name it and ask the operator to add it under General → Project resources with its destination branch and App. If installation access is unverified, say so and point to GitHub access → Find installation for that repository, then Verify access on the draft. Report confirmed permission, branch, intake label and umbrella label gaps separately. Request a grant change only for a verified permission or repository access gap.
+
     ## Reconcile issues
 
     Compare open labeled issues from `gh` with `cards`. Follow active plans by descending priority and checklist order. Read discussions, reviews and inline comments for eligible issues and all active cards, even if a label changed.
@@ -482,6 +488,10 @@ prompt_templates:
   # Shared Worker instructions
   app_access: |-
     Use only the supplied GitHub App bot access for all GitHub writes. Never use personal accounts, connectors, SSH or alternate credentials. Stop if the App grant is unavailable.
+
+    Stay within the listed project resources. Each gh configuration covers only the repositories assigned to that App for this role. A missing checkout, a 404 or omission from `gh api installation/repositories` cannot establish that the installation lacks access.
+
+    If a required repository is absent from project resources, name it in your result, explain why you need it and ask the operator to configure its destination branch and App. Report confirmed permission, branch, intake label and umbrella label gaps separately. If installation access is unverified, say so and direct the operator to GitHub access → Find installation for that repository, then Verify access on the draft. Request a grant change only for a verified permission or repository access gap.
   checkouts: |-
     Project resources and local checkouts
     Git and gh use the listed App configurations. For a numbered config_variable, prefix commands with GH_CONFIG_DIR="$GH_CONFIG_DIR_2" using the listed number. No token variables are needed.
