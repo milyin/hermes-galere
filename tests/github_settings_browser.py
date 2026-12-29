@@ -49,7 +49,10 @@ def scenarios(w):
     w.home.now += 1
     other = w.home.create(name="Second", apps={"default": dict(id=1, installation=2, slug="example")})
     w.click("Refresh")
-    w.field("Project").select_option(other)
+    header = w.root.locator(".gl-project-selector")
+    expect(header).to_be_disabled()
+    w.root.locator("main").get_by_label("Project", exact=True).select_option(other)
+    expect(header).to_have_value("")
     w.has("demo/project")
     w.field("GitHub Manager").select_option("1")
     expect(w.field("GitHub Manager")).to_have_value("1")

@@ -123,7 +123,8 @@ python -m tests.layout --firefox
 - Run `npm test --prefix ui` for the bundle check and [draft tests](../ui/pipeline-draft.test.mjs).
   These cover references during a rename, entry and branch insertion, the required fields in a preview, concurrent changes and round trips through the project format.
 - The [Projects walk](../tests/projects_browser.py) follows two simulated projects through pause, startup checks, keyboard navigation, draft protection, card editing, saved filters and project-specific run history.
-  At 320 and 1280 pixels it searches for issue 42 across projects from a List shortcut and a filtered Tree.
+  At 320 and 1280 pixels it checks that the project selector stays in place across Cards, Merge Queues, all six Stats tabs and Projects, and stays visible but disabled in Forum and installation Settings.
+  It opens Overview, restores the project list, cancels a switch with a draft and searches for issue 42 across projects from a List shortcut and a filtered Tree.
   It checks name and ID searches, focus after search actions disappear, dismissal with one Escape and restoration of the previous view.
   It follows **Processing** to the filtered cards and **Stats · Worker slots** to the timeline from both Projects and Overview, checks that **Running tasks only** and **Shared statistics** toggle independently by keyboard and refreshes as work finishes.
   It covers reservations, completed cards and Staff activity.
@@ -139,7 +140,7 @@ python -m tests.layout --firefox
   It checks focus on **Filter**, reopens it with Enter and starts Handbook from **Paused** using simulated repository checks.
   It also checks the startup dialog, the surviving button under **All projects** and focus moved to **Add project** during a delayed refresh.
   Use `--screenshots test-results/walk` to capture `project-filter-focus.png` for the [WebApp guide](WEBAPP.md#is-this-the-right-project).
-- At 320 × 610 the Projects walk checks focus immediately after Escape on Cards with a saved project filter and with a project shortcut.
+- At 320 × 610 the Projects walk checks focus immediately after Escape on Cards with a project selected in the header and with a project shortcut.
   A matching edit and a discarded rename return to the opener.
   A rename that removes the row returns to Filter.
   With toolbar search active, a delayed refresh removes the opener after Escape and moves focus to Search all cards.
@@ -191,6 +192,8 @@ python -m tests.layout --firefox
   [Terminal tests](../tests/test_terminal.py) cover partial IDs, turn handoff, reconnection, card scratch directory preservation, credential scope and conflicting actions.
 - The [Forum walk](../tests/forum_browser.py) follows an operator question, a new participant, the linked run and an answer in a closed topic.
   At 1280 and 320 pixels it switches between two projects by keyboard, checks that five newer topics elsewhere cannot hide a project’s only topic and opens the linked card through **My topics**.
+  It submits topics for a Harbor card found from Portside, both after canceling the first form and through **All topics for this card**.
+  It verifies the saved card and project IDs and the selection on return to Cards.
   It checks draft safety, the installation-wide inbox and the unread badge after reading a closed topic.
   The [Forum tests](../tests/test_forum.py) use distinct managed identities, two projects and a deterministic clock to check visibility, concurrent mentions, failure handling and automatic turn limits.
 - [Planning tests](../tests/test_planning.py) replay an approved breakdown with open work, changing priorities, Reviewer findings and invalidated closure evidence.
@@ -232,7 +235,7 @@ python -m tests.layout --firefox
   Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board.
   The Staff walkthrough compares main and managed settings, refreshes after a terminal change and saves a project draft and a shared service using manual IDs.
   The Ollama walkthrough checks that switching harnesses clears shell access.
-  Review the captures, including `card-search.png`, `staff-models.png`, `staff-persistent.png`, `ollama-worker.png`, `card-filter.png`, `card-columns.png`, `event-filter.png`, `forum.png`, `runs.png` and `workflow-yaml.png`, before replacing `docs/images`.
+  Review the captures, including `card-search.png`, `staff-models.png`, `staff-persistent.png`, `ollama-worker.png`, `card-filter.png`, `card-columns.png`, `event-filter.png`, `forum.png`, `forum-card-owner.png`, `runs.png` and `workflow-yaml.png`, before replacing `docs/images`.
 - To update the two setup examples, run the browser tasks with `--screenshots test-results/walk`.
   Review `missing-label.png` and `starting.png` before copying them to `docs/images/project-prerequisites.png` and `docs/images/starting.png`.
   Use the simulated repository and credentials throughout.

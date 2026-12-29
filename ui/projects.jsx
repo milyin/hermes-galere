@@ -18,7 +18,7 @@ export function Metric({ metric, project, cards, compact }) {
   return (
     <div className="gl-metric">
       <button className="gl-metric-count" aria-label={compact ? label + ' · ' + owner + ' · ' + rows.length : undefined}
-        onClick={() => shortcut ? showCards(shortcut) : go('Merge Queues', { project: project.id }, project.id)}>
+        onClick={() => shortcut ? showCards(shortcut) : go('Merge Queues', { project: project.id })}>
         {!compact && <span>{label}</span>}
         <strong>{rows.length}</strong>
       </button>
