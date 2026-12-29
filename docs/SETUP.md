@@ -176,7 +176,8 @@ In [Prerequisites](#prerequisites), choose **Set up GitHub App** or **Add or che
 | Contents | Read and write | Clone, fetch, publish branches, merge approved work, optional configuration backup |
 | Issues | Read and write | Read tasks and comments, apply labels, create issues and confirm closure |
 | Pull requests | Read and write | Open and update PRs, publish reviews and integrate changes |
-| Checks and Actions | Read if your project needs it | Inspect CI status and logs |
+| Checks and Commit statuses | Optional read | Show outstanding CI checks and commit statuses at approval |
+| Actions | Optional read, or read and write for retries | Verify job details and [retry jobs that could not get a hosted runner](CARDS.md#approval-and-delivery) with the GitHub Manager App |
 | Discussions | As required by your project | Read or publish in project discussion boards |
 | Workflows | Write only if required | Changes to workflow files |
 

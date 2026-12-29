@@ -210,6 +210,14 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
             if snap:
                 row["snapshot"] = tx.position(snap)
                 shared[snap["revision"]] = tx.workflows[selected, snap["revision"]]
+    notices = tx.all("""SELECT n.*, c.name AS card_name, o.settings AS payload
+                         FROM notices n LEFT JOIN cards c ON c.id=n.card
+                         LEFT JOIN options o ON n.kind='approval' AND o.name='ci-' || n.card
+                         WHERE n.resolved IS NULL AND (n.kind!='proposal' OR c.hold='')
+                         ORDER BY n.created DESC""")
+    for notice in notices:
+        if evidence := notice.pop("payload"):
+            notice["ci"] = evidence
     return {
         "version": VERSION,
         "catalog": pipelines.catalog(),
@@ -229,10 +237,7 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
         **({"workflows": shared} if compact else {}),
         "forum": forum.summary(tx),
         "project_forum": forum.summary(tx, selected) if current else None,
-        "notices": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=notices.card) AS card_name
-                            FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
-                            EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))
-                            ORDER BY created DESC"""),
+        "notices": notices,
         "active": [
             run_view(r) for r in tx.all(f"SELECT {RUN_FIELDS} FROM runs WHERE handled=0 ORDER BY start")
         ],

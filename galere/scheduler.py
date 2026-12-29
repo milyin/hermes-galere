@@ -18,6 +18,7 @@ from croniter import croniter
 
 from . import (
     cards,
+    ci,
     conflicts,
     forum,
     issue_dependencies,
@@ -490,6 +491,7 @@ class _CheckTransition:
     code: str = "workspace"
     conflict: dict | None = None
     retained: dict | None = None
+    problems: list | None = None
 
     @classmethod
     def request(cls, tx, row, review, destination, checked, links=None):
@@ -513,6 +515,11 @@ class _CheckTransition:
             and checked.root == root
             and checked.delivery == delivery
         ):
+            if delivery and not checked.error:
+                tx.set_option(
+                    "ci-" + row["id"],
+                    checked.problems if checked.problems is not None else {"unavailable": True},
+                )
             return checked
         return cls(review, project, root, delivery)
 
@@ -629,12 +636,14 @@ def checked_transition(store, apps, apply, *, github=None):
             try:
                 gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
                 manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
-                checked.conflict = conflicts.find(manager, card, source, links)
+                checked.conflict, pulls = conflicts.find(manager, card, source, links)
                 if proposed and not checked.conflict:
                     row = manager.card(card)
                     if row["generation"] == generation and row["source"] == source:
                         manager.preflight(dict(row, links=links, acceptance=proposed), review=checked.review)
                         checked.retained = proposed
+                if not checked.conflict and not checked.retained:
+                    checked.problems = ci.inspect(manager, pulls)
             except Error:
                 # An inaccessible PR cannot establish a conflict. The Manager
                 # still has to verify the complete delivery before confirmation.

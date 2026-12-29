@@ -399,8 +399,9 @@ def _publication(manager, run, result, raw, output, original, check):
     elif output == "review":
         if ctx.get("source"):
             reviews = manager.check_review(run, result.get("links", ctx["links"]))
-            if reviews and ctx.get("fresh_review"):
-                return _review_receipt(run, result, reviews)
+            if reviews:
+                receipt = _review_receipt(run, result, reviews) if ctx.get("fresh_review") else {}
+                return dict(receipt, reviewed_heads={url: note["head"] for url, note in reviews.items()})
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
     elif steps.duty(output) == "assessment":

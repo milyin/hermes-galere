@@ -140,6 +140,9 @@ class Forge:
             raise GitHubResponseError(404, "GET", "/pulls/unknown")
         return copy.deepcopy(self.pulls[url])
 
+    def pages(self, repo, path, *, key=None):
+        return []
+
     def pull_record(self, url):
         return self.pull(url)
 

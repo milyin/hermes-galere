@@ -864,3 +864,26 @@ export function Tabs({ label, items, selected, choose, context, focusOnMount = f
     </>
   )
 }
+
+export function DeliveryChecks({ results }) {
+  if (results?.unavailable) return <p>CI unavailable. Check every delivery on GitHub.</p>
+  if (!results?.length) return null
+  return (
+    <div className="gl-stack gl-delivery-checks">
+      <strong>Outstanding CI checks</strong>
+      {results.map(({ pull, url, head, problems }) => (
+        <div key={url}>
+          <Link url={url}>{pull}{head && ' · ' + head.slice(0, 8)}</Link>
+          <ul>
+            {problems.map(({ name, url, state, message }, i) => (
+              <li key={i}>
+                <Link inline url={url}>{name}</Link> · <b>{state.replaceAll('_', ' ')}</b>
+                {message && ' · ' + message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}

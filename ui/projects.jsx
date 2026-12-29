@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useListFocus,
+  Button, DeliveryChecks, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useListFocus,
 } from './common'
 import { FilterFields, ListTable, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
@@ -185,6 +185,7 @@ export function Decisions({ scoped = false }) {
                 {projectName(state, n.project)} · {n.kind}{n.card_name && ' · ' + n.card_name}
               </span>
               <h4>{n.title}</h4>
+              <DeliveryChecks results={n.ci} />
               {n.kind === 'proposal' && (
                 <p>Reply on the issue to approve the plan, ask a question or suggest changes.</p>
               )}

@@ -672,6 +672,8 @@ def change(tx, row, *, feedback=None, **fields):
         tx.release(row["snapshot"], fields["snapshot"])
     if row["phase"] == "quiet_host" and "phase" in fields and fields["phase"] != "quiet_host":
         tx.execute("DELETE FROM options WHERE name=?", "quiet-host-" + row["id"])
+    if row["phase"] == "approval" and ("phase" in fields or "links" in fields):
+        tx.execute("DELETE FROM options WHERE name=?", "ci-" + row["id"])
     row.update(fields)
     if fields.get("source"):
         _bind_dependencies(tx, row)

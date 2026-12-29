@@ -610,15 +610,22 @@ class GitHub:
             raise Error("No GitHub Manager grant for " + repo)
         return request(self.client, method, f"/repos/{repo}/{path}", token, body)
 
-    def pages(self, repo, path):
+    def pages(self, repo, path, *, key=None):
         sep = "&" if "?" in path else "?"
         result = []
         for n in range(1, 101):
             page = self.api(repo, f"{path}{sep}per_page=100&page={n}")
+            if key:
+                if not isinstance(page, dict) or type(page.get("total_count")) is not int:
+                    raise Unavailable("GitHub did not report the result count.")
+                count = page["total_count"]
+                page = page.get(key)
             if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
                 raise Unavailable("GitHub returned an incomplete page. Retry the lookup.")
             result.extend(page)
-            if len(page) < 100:
+            if len(page) < 100 or (key and len(result) == count):
+                if key and len(result) != count:
+                    raise Unavailable("GitHub returned an incomplete result.")
                 return result
         raise Error("GitHub result exceeds 10,000 entries. Narrow the intake label.")
 

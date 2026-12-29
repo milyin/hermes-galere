@@ -167,6 +167,10 @@ class API:
                     if pr
                     else []
                 )
+            if route == f"commits/{self.head}/check-runs":
+                return dict(total_count=0, check_runs=[])
+            if route == f"commits/{self.head}/status":
+                return dict(total_count=0, statuses=[])
             if route == "pulls/2":
                 return pr
             if route == "pulls/2/reviews":

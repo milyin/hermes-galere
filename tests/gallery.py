@@ -30,8 +30,9 @@ from galere.prompts import signature
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
-from .fake import ISSUE, Forge, item, resolve_reasoning
+from .fake import ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
+from .test_ci import OTHER, SECOND, Actions, action, resource
 from .token_stats_browser import forum_turns, standalone
 from .usability import browser
 
@@ -278,6 +279,44 @@ def verification_retry(w, folder):
     assert not w.failures
 
 
+def delivery_ci(w, folder):
+    home = w.home
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
+    api = Actions(forge)
+    api.checks[SECOND] = [action(200, "Integration tests", "failure", SECOND)]
+    project = home.create(name="Portside", resources=[resource(), resource(SECOND)])
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    manager = Manager(home.store, project, forge)
+    forge.open()
+    forge.issues[ISSUE]["title"] = "Build the command line client for macOS"
+    manager.intake(dict(issue=ISSUE))
+    home.engine.dispatch()
+    for url in (PR, OTHER):
+        forge.publish(home.pending[0], url)
+    home.finish(links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
+    home.engine.dispatch()
+    for url in (PR, OTHER):
+        forge.report(home.pending[0], url)
+    home.finish("accept")
+    manager.reconcile()
+    w.click("Refresh")
+    w.nav("Overview")
+    panel = w.root.locator(".gl-panel").filter(has_text="Outstanding CI checks")
+    expect(panel).to_contain_text("One retry requested")
+    expect(panel).to_contain_text("Integration tests")
+    expect(panel.get_by_role("link", name="Build on macos-latest")).to_have_attribute(
+        "href", action()["details_url"]
+    )
+    w.audit("delivery-ci")
+    panel.screenshot(path=folder / "delivery-ci.png")
+    w.click("View card")
+    expect(w.root.locator(".gl-advice")).to_contain_text("No hosted runner")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("delivery-ci-phone")
+    assert not w.failures
+
+
 def issue_wait(w, folder):
     home = w.home
     home.service.github = forge = Forge(lambda *args, **kw: None)
@@ -379,7 +418,7 @@ def example(home, *, extra_resources=(), label="ready"):
     # Keep the synthetic IDs stable when regenerating screenshots.
     ids = random.Random(42)
     home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
-    home.service.github = forge = Forge(lambda *args, **kw: None)
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
     repo = "portside/example"
     url = f"https://github.com/{repo}"
     home.now += 11 * 3600
@@ -1039,6 +1078,8 @@ if __name__ == "__main__":
         merge_queues(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        delivery_ci(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:

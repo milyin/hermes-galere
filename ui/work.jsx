@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   Button,
   CardRef,
+  DeliveryChecks,
   cardLabel,
   Check,
   Doc,
@@ -1762,6 +1763,7 @@ function NextAction({ row, queued, terminal }) {
   return (
     <div className="gl-stack gl-advice">
       <h4>What happens next</h4>
+      {wait === 'delivery' && <DeliveryChecks results={state.notices.find((n) => n.card === row.id && n.kind === 'approval')?.ci} />}
       <div>
         {advice()}{' '}
         {(wait === 'delivery' || wait === 'objective' || integrating || operation === 'close') && (

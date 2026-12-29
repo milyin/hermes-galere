@@ -5,7 +5,18 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import cards, conflicts, issue_dependencies, mergeability, reports, roadmap, scheduler, steps
+from . import (
+    cards,
+    ci,
+    conflicts,
+    harness,
+    issue_dependencies,
+    mergeability,
+    reports,
+    roadmap,
+    scheduler,
+    steps,
+)
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -16,6 +27,7 @@ from .github import (
     deliveries,
     digest,
     edited,
+    grant_groups,
     labels,
     linked,
     pull_links,
@@ -132,6 +144,27 @@ class Manager:
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
+    def pending_decision(self, tx, row, *, ci=False):
+        """Revalidate a live delivery decision under the write lock before acting on GitHub evidence."""
+        project = tx.project(self.project)
+        current = tx.card(row["id"], self.project)
+        self.check_settings(tx, current)
+        if (
+            project["paused"]
+            or (
+                ci
+                and grant_groups(project["config"], "GitHubManager")
+                != grant_groups(self.cfg, "GitHubManager")
+            )
+            or current["hold"]
+            or current["phase"] != "approval"
+            or cards.current(current).get("wait") != "delivery"
+            or any(current[k] != row[k] for k in ("generation", "snapshot", "selection", "links", "source"))
+            or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"])
+        ):
+            raise Error("Delivery decision changed during verification.")
+        return current
+
     def reconcile(self, check=lambda: None):
         """Refresh tracked evidence before the scheduled Manager turn."""
         with self.store.transaction(read=True) as tx:
@@ -140,7 +173,27 @@ class Manager:
         issue_dependencies.refresh(self)
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
-        conflicts.reconcile(self, table)
+        for row in table.values():
+            if (
+                row["phase"] != "approval"
+                or not row["source"]
+                or row["hold"]
+                or row["run"]
+                or cards.current(row).get("wait") != "delivery"
+            ):
+                continue
+            check()
+            try:
+                conflict, pulls = conflicts.find(self, row["id"], row["source"], row["links"])
+                if conflict:
+                    conflicts.revise(self, row, conflict)
+                elif pulls:
+                    ci.refresh(self, row, pulls, check)
+            except harness.Interrupted:
+                raise
+            except Error:
+                # An incomplete scan cannot invalidate the decision. Retry next time.
+                continue
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
         if self.cfg.get("mergeability_analysis"):

@@ -310,6 +310,14 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 - **Approve a whole goal.** After the [latest independent review](#when-can-i-close-a-goal), close the umbrella as **completed** or approve the whole goal in an issue comment.
 - **Review a report without a PR.** [Discuss the next steps with the Architect](#decide-what-to-do-with-a-report) and approve the final plan on the original issue.
 
+**What if CI is still running or failed?** Check **Outstanding CI checks** in **Needs your decision** or on the card. Galère lists pending and unsuccessful checks and commit statuses for each delivery head. Follow the job links to inspect failures. Missing access appears as a warning. The list is a snapshot, refreshed on GitHub Manager scans. It does not change the approval or merge rules.
+
+![A macOS job awaiting a runner retry and a separate integration test failure in the same approval request](images/delivery-ci.png)
+
+For example, GitHub can cancel a macOS job before assigning a hosted runner. On a scheduled scan, the Manager checks GitHub’s allocation failure annotation, verifies that no runner or steps ran, and matches the completed pull request workflow to the reviewed revision in the same repository. It requests [one job retry](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run). GitHub also runs dependent jobs. Other affected jobs in that workflow wait for later scans. A failed test or a cancellation alone never triggers a retry.
+
+The limit is one request per job name in a workflow run, including across restarts. If the request was denied, could not be confirmed or the retry failed to get a runner, check the latest attempt before retrying manually. The [Manager App permissions](SETUP.md#use-an-existing-app) control access. Retrying an unchanged commit preserves its review.
+
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 
 **What if the destination changes while I’m deciding?** Galère checks the PRs when the workflow reaches the approval decision, on scheduled GitHub Manager scans and when the Manager confirms approval. If another PR lands and causes a conflict in both source and generated files, the standard pipeline withdraws the approval request and sends the Developer the affected source paths and revisions. Review and approve the updated delivery. If only regular generated outputs conflict, leave them to the [merge queue](#merge-queues).
