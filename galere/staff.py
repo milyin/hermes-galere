@@ -1,5 +1,6 @@
 """The registered tool resolves identity from Hermes, never from model input."""
 
+import os
 import sqlite3
 
 from . import channel, host
@@ -59,7 +60,7 @@ def restrict_tools(tool_name="", **kwargs):
 def context(**kwargs):
     """Keep interactive profile chats aligned with the managed team."""
     from .config import settings
-    from .prompts import installation_instructions, instructions
+    from .prompts import installation_instructions, instructions, staff_header
 
     try:
         store, profile = host.installation()
@@ -67,13 +68,22 @@ def context(**kwargs):
             return None
         role, project = profile["role"], profile["project"]
         with store.transaction(read=True) as tx:
+            # One-shot Hermes processes can also call the hook without the original
+            # message. Match either signal only to a live turn of this profile.
+            message = kwargs.get("user_message")
+            for row in tx.all(
+                "SELECT id FROM runs WHERE handled=0 AND project=? AND worker=? AND kind='staff'",
+                project,
+                role,
+            ):
+                if os.environ.get("GALERE_STAFF_RUN") == row["id"] or (
+                    isinstance(message, str) and message.startswith(staff_header(row["id"]))
+                ):
+                    return None
             config = tx.project(project)["config"] if project else settings(tx)
         texts = instructions(config, (role, "forum")) if project else installation_instructions(role)
-        role_text = texts[role]
-        if role_text in str(kwargs.get("user_message", "")):
-            return None
         parts = [
-            role_text,
+            texts[role],
             config["staff"][role]["prompt"],
             texts["forum"],
             "Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.",

@@ -320,7 +320,7 @@ def _example(cfg, state, choices, data):
     result = {"schema": schema(run), "contract": run["context"]["contract"], "links": existing}
     if "choices" in state:
         result["role_prompt"] = steps.role_prompt(cfg["workers"][state["worker"]])
-        result["prompt"] = steps.render(state["prompt"], result["contract"])
+        result["prompt"] = steps.render(state["prompt"], result["contract"], cfg.get("prompt_templates", {}))
     if "reply" in data:
         try:
             reply = decode(data["reply"], run)

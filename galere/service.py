@@ -15,6 +15,7 @@ from . import (
     keys,
     merge_help,
     prerequisites,
+    prompt_templates,
     staff,
     staff_models,
     terminal,
@@ -258,6 +259,10 @@ class Service:
 
                 if "definition" in data:
                     cfg = tx.project(data["project"])["config"]
+                    if "prompt_templates" in data and data["prompt_templates"] is None:
+                        cfg.pop("prompt_templates", None)
+                    elif "prompt_templates" in data:
+                        cfg["prompt_templates"] = prompt_templates.validate(data["prompt_templates"])
                     if "worker_config" in data and isinstance(data["definition"], dict):
                         name = data["definition"].get("worker")
                         if isinstance(name, str):

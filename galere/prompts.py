@@ -3,7 +3,7 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from . import VERSION, documents, protocol, steps, workspace
+from . import VERSION, prompt_templates, protocol, steps, workspace
 from .roadmap import marker
 from .store import encode
 
@@ -17,7 +17,9 @@ def installation_instructions(role):
     path = Path(__file__).with_name("prompts") / (role + ".md")
     return {
         role: path.read_text(encoding="utf-8").strip(),
-        "forum": documents.defaults("workflow")["base_prompts"]["forum"],
+        "forum": prompt_templates.render(
+            prompt_templates.installation(), "forum", schema=prompt_templates.INSTALLATION
+        ),
     }
 
 
@@ -76,7 +78,10 @@ def worker(run, memory, directories, *, git_history=None):
             "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
         ]
     if template:
-        blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"]))
+        fragments = ctx.get("prompt_templates")
+        if fragments is None:  # Reserved before the workflow contained these instructions.
+            fragments = prompt_templates.legacy(prompt_templates.has_legacy_advice(ctx))
+        blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"], fragments))
     positive = [key for key, output in steps.publications(cfg).items() if output in {"review", "findings"}]
     if positive and run["card"]:
         blocks.append(
@@ -239,15 +244,24 @@ def routine_reply(run):
     )
 
 
+def staff_header(run_id):
+    """Identify the composed message independently of editable instructions."""
+    return f"[galere:staff:{run_id}]\n\n"
+
+
 def staff(run, *, github_commands=None):
     cfg, ctx = run["config"], run["context"]
     if "merge" in ctx:
         from .merge_help import prompt
 
-        return prompt(ctx["merge"]["case"])
+        return staff_header(run["id"]) + prompt(ctx["merge"]["case"])
     project = ctx.get("project")
     role = cfg["role"]
-    texts = ctx["base_prompts"] if project else installation_instructions(role)
+    texts = (
+        ctx["base_prompts"]
+        if project or "base_prompts" in ctx
+        else prompt_templates.legacy_installation(role)
+    )
     blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"]]
     if not cfg.get("review"):
         blocks.append(texts["forum"])
@@ -282,4 +296,4 @@ def staff(run, *, github_commands=None):
         "Use galere_staff with action help first. Discover galere_staff with tool_search if deferred. "
         "End this pass with a short summary of actions and unresolved items."
     )
-    return "\n\n".join(b for b in blocks if b)
+    return staff_header(run["id"]) + "\n\n".join(b for b in blocks if b)

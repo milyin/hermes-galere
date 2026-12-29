@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import documents
+from . import documents, prompt_templates
 
 SLOT = "{{choices}}"
 
@@ -25,21 +25,16 @@ def role_prompt(worker):
     return prompt if prompt.strip() else ROLE_PROMPTS.get(worker.get("role"), ROLE_PROMPTS["Custom"])
 
 
-def render(template, contract):
+def render(template, contract, texts):
     """Literal expansion only. Choice text, including braces, is never interpreted."""
     parts = []
     for key, choice in contract.items():
         required = choice.get("require", [])
         fields = "\n  Required fields · " + ", ".join(required) if required else ""
         parts.append(f"- {key} — {choice['description']}{fields}")
-        if choice.get("quiet_host"):
-            parts.append(
-                "  Only if CPU contention is the sole obstacle, save partial work, include its links and "
-                "explain how to continue. Add optional top-level quiet_host for automatic resumption "
-                'after a quiet two-second sample, e.g. "quiet_host":{"max_busy_cpus":1,'
-                '"per_cpu":{"ids":[1,5],"max_percent":10}}. Use the actual host limit in busy CPU '
-                "equivalents and logical CPU IDs. Omit per_cpu if unpinned. Never weaken the test criteria."
-            )
+        if choice.get("quiet_host") and "quiet_host" in texts:
+            limits = {"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}}
+            parts.append("  " + prompt_templates.render(texts, "quiet_host", {"example": limits}))
     before, after = PLACEHOLDER.split(template, maxsplit=1)
     choices = "Choose one result\n" + "\n".join(parts)
     return before.replace("\\" + SLOT, SLOT) + choices + after.replace("\\" + SLOT, SLOT)
