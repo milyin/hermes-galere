@@ -690,10 +690,21 @@ def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
     assert edit(lab) == before
 
 
+def earlier_workflow(current, version):
+    header, templates = current.split("\nprompt_templates:")
+    header = header.replace("version: 4", f"version: {version}", 1)
+    if version == 1:
+        return header
+    templates = templates[templates.index("  # Conditional choice guidance.") :]
+    if version == 2:
+        templates = templates.split("\n  # Corrections and recovery.")[0].rstrip() + "\n"
+    return header + "\nprompt_templates:\n" + templates
+
+
 @pytest.mark.parametrize("with_advice", [False, True])
 def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkeypatch, with_advice):
     current = documents.installed("workflow")
-    old = current.split("\nprompt_templates:")[0].replace("version: 3", "version: 1", 1)
+    old = earlier_workflow(current, 1)
     with monkeypatch.context() as earlier:
         new_templates(earlier, {"workflow": old})
         lab = Lab(tmp_path)
@@ -740,14 +751,17 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
         assert lab.board()[card]["snapshot"] == before
 
 
-def test_version_two_keeps_local_advice_and_archived_worker_text_until_save(tmp_path, monkeypatch):
+@pytest.mark.parametrize("version", [2, 3])
+def test_upgrade_keeps_local_guidance_and_archived_worker_text_until_save(tmp_path, monkeypatch, version):
     current = documents.installed("workflow")
-    header, cpu = current.split("\nprompt_templates:")[0], current[current.index("  # Conditional choice") :]
-    old = header.replace("version: 3", "version: 2", 1) + "\nprompt_templates:\n" + cpu
+    old = earlier_workflow(current, version)
+    local = dict(quiet_host=LOCAL_CPU)
+    if version == 3:
+        local["reply_status"] = "Local correction. Choose {{choices}}."
     with monkeypatch.context() as earlier:
         new_templates(earlier, {"workflow": old})
         lab = Lab(tmp_path)
-        change(lab, lambda cfg: cfg["prompt_templates"].update(quiet_host=LOCAL_CPU))
+        change(lab, lambda cfg: cfg["prompt_templates"].update(local))
         card = lab.create()
         pending = lab.engine.reserve_next(lab.project)
         original = prompts.worker(pending, "", [])
@@ -758,11 +772,24 @@ def test_version_two_keeps_local_advice_and_archived_worker_text_until_save(tmp_
     new_templates(monkeypatch, {"workflow": incoming})
     lab.boot()
     assert edit(lab)["files"] == saved
+    assert prompt_templates.workflow_version(config(lab)["config"]["prompt_templates"]) == version
     draft = edit(lab, "merge", file="workflow")
-    assert not draft["conflicts"] and LOCAL_CPU in draft["text"]
+    merged = draft["text"]
+    if version == 2:
+        # The local edit was the last line of format 2, where format 3 appended corrections.
+        [(ours, theirs)] = documents.CONFLICT.findall(merged)
+        assert LOCAL_CPU in ours and "reply_status:" in theirs
+        with pytest.raises(Error, match="conflict"):
+            save(lab, dict(saved, workflow=merged))
+        merged = documents.CONFLICT.sub(lambda _: ours + theirs.partition("\n")[2], merged)
+    else:
+        assert not draft["conflicts"]
     assert "Choose one result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
-    save(lab, dict(saved, workflow=draft["text"]), merged={"workflow": draft["template"]})
+    save(lab, dict(saved, workflow=merged), merged={"workflow": draft["template"]})
     assert edit(lab, "updates") is None
+    templates = config(lab)["config"]["prompt_templates"]
+    assert prompt_templates.workflow_version(templates) == 4
+    assert local.items() <= templates.items()
     assert "Pick a result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
     with lab.store.transaction(read=True) as tx:
         run = tx.run(pending["id"])
@@ -773,6 +800,8 @@ def test_version_two_keeps_local_advice_and_archived_worker_text_until_save(tmp_
     assert lab.active("Developer")["card"] == card
     text = lab.trace[-1]["prompt"]
     assert "Choose one result" in text and "Local CPU" in text and "Write with the project App" not in text
+    correction = "Local correction." if version == 3 else "Unexpected verdict."
+    assert text.count(correction + " Choose ready, report, blocked.") == 1
 
 
 @pytest.mark.parametrize("role", ["Developer", "Custom"])
@@ -845,3 +874,62 @@ def test_invalid_worker_defaults_are_rejected(key, value):
     cfg["prompt_templates"][key] = value
     with pytest.raises(Error, match=key):
         Project.parse(cfg)
+
+
+@pytest.mark.parametrize("stage", ["reserved", "completed", "collected", "resend_reserved"])
+def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path, monkeypatch, stage):
+    current = documents.installed("workflow")
+    previous = earlier_workflow(current, 2)
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": previous})
+        lab = Lab(tmp_path)
+        card = lab.create()
+        run = lab.engine.reserve_next(lab.project)
+        assert run["context"]["prompt_templates"].keys() == {"quiet_host"}
+        if stage != "reserved":
+            lab.engine.launch(run)
+            lab.reply(run["request"], raw="{}")
+            # Format 2 had no correction code or separate feedback record.
+            with lab.store.transaction() as tx:
+                tx.execute("UPDATE completions SET metrics=json_remove(metrics,'$.validation.code')")
+            if stage in {"collected", "resend_reserved"}:
+                lab.engine.reconcile()
+                with lab.store.transaction() as tx:
+                    tx.execute("DELETE FROM options WHERE name=?", "worker-feedback-" + card)
+                if stage == "resend_reserved":
+                    resend = lab.engine.reserve_next(lab.project)
+                    with lab.store.transaction() as tx:
+                        tx.execute(
+                            """UPDATE runs SET context=json_set(json_remove(context,'$.feedback'),
+                                  '$.previous_error','private diagnostic') WHERE id=?""",
+                            resend["id"],
+                        )
+        history = History(lab.store, lab.project)
+        original = history.revision()
+    new_templates(monkeypatch, {"workflow": current.replace("Unexpected verdict.", "Changed verdict.")})
+    lab.boot()
+    assert history.revision() == original
+    assert "prompt_templates.reply_status" in edit(lab, "updates")["changed"]
+    draft = edit(lab, "merge", file="workflow")
+    assert not draft["conflicts"]
+    save(lab, {**history.files(), "workflow": draft["text"]}, merged={"workflow": draft["template"]})
+    if stage == "reserved":
+        lab.engine.launch(run)
+        lab.act("Developer", raw="{}")
+    elif stage == "resend_reserved":
+        lab.engine.launch(resend)
+        active = lab.active("Developer")
+        assert active["request"] == resend["request"] != run["request"]
+        assert active["session"] == resend["session"] == run["session"]
+        assert "private diagnostic" not in lab.trace[-1]["prompt"]
+    else:
+        lab.engine.tick()
+    assert lab.active("Developer")["card"] == card
+    assert "Unexpected verdict. Choose ready, report, blocked." in lab.trace[-1]["prompt"]
+    assert "Changed verdict" not in lab.trace[-1]["prompt"]
+    assert lab.board()[card]["snapshot"]["version"] == original
+    lab.act("Developer", "blocked")
+    lab.create(links=dict(task="work:second"))
+    lab.engine.tick()
+    lab.act("Developer", raw="{}")
+    assert "Changed verdict. Choose ready, report, blocked." in lab.trace[-1]["prompt"]

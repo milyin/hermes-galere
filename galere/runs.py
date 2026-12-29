@@ -1,7 +1,31 @@
 """Atomic handshake between scheduler and an independently supervised invocation."""
 
+from . import protocol
 from .prompts import signature
 from .store import Error, encode
+
+
+def previous_attempt(tx, card, generation, worker, config, context):
+    """Recover only classified facts for the same step, never a previous diagnostic."""
+    previous = tx.one(
+        """SELECT config,metrics,state FROM runs WHERE card=? AND generation=? AND worker=?
+             AND handled=1 AND purpose!='dialogue' ORDER BY rowid DESC LIMIT 1""",
+        card,
+        generation,
+        worker,
+    )
+    if (
+        previous
+        and previous["state"] == "failed"
+        and "fault" not in context["feedback"]
+        and all(
+            k in config and previous["config"].get(k) == config[k]
+            for k in ("pipeline", "step", "graph_revision")
+        )
+        and (fault := previous["metrics"].get("validation"))
+    ):
+        context["feedback"]["fault"] = {"field": fault["field"], "category": fault["category"]}
+    return previous
 
 
 def claim(store, run_id, pid, born, *, owner_key=None):
@@ -11,6 +35,12 @@ def claim(store, run_id, pid, born, *, owner_key=None):
             return None
         if tx.one("SELECT 1 FROM completions WHERE request=?", run["request"]):
             return None
+        # An older scheduler may already have reserved the resend before upgrade.
+        context = run["context"]
+        if run["purpose"] == "resend" and "feedback" not in context and run["config"].get("attempt", 1) > 1:
+            context["feedback"] = protocol.turn_feedback(context)
+            previous_attempt(tx, run["card"], run["generation"], run["worker"], run["config"], context)
+            tx.execute("UPDATE runs SET context=? WHERE id=?", encode(context), run_id)
         tx.execute(
             """UPDATE runs SET state='running',start=?,heartbeat=?,owner=?,started_pid=?,owner_key=?
                  WHERE id=?""",

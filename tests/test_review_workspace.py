@@ -285,18 +285,17 @@ def test_unverified_completion_cannot_advance(tmp_path):
         assert move["details"]["result"] == "ready"
 
 
-@pytest.mark.parametrize("automatic", [False, True])
-def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, automatic):
+def intervening_worker(tmp_path, automatic=False):
     cfg = defaults()
     cfg["workers"]["Tester"] = {"role": "Custom", "prompt": "Run the benchmark."}
     cfg["steps"]["test"] = {
         "worker": "Tester",
         "prompt": "Test. {{choices}}",
-        "choices": {"ready": {"prompt": "Tests passed."}},
+        "choices": {"ready": {"prompt": "Tests passed."}, "revise": {"prompt": "Fix the delivery."}},
     }
     states = cfg["pipelines"]["develop"]["states"]
     states["review"]["on"]["accept"] = {"to": "test"}
-    states["test"] = {"step": "test", "on": {"ready": {"to": "decision"}}}
+    states["test"] = {"step": "test", "on": {"ready": {"to": "decision"}, "revise": {"to": "develop"}}}
     if automatic:
         states["test"]["on"]["ready"] = {"to": "check"}
         states["check"] = {
@@ -306,9 +305,46 @@ def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, auto
     lab = Lab(tmp_path, **cfg)
     card = lab.create()
     lab.engine.tick()
-    lab.act("Developer")
+    findings = "Inspect the separate measurement {{choices}}."
+    lab.act("Developer", reason=findings)
+    assert lab.trace[-1]["prompt"].count(findings) == 1
     reviewer = lab.active("Reviewer")
     lab.act("Reviewer", "accept")
+    return lab, card, reviewer, findings
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_replacement_drops_pending_review_findings(tmp_path, restart):
+    lab, card, reviewer, findings = intervening_worker(tmp_path)
+    with lab.store.transaction(read=True) as tx:
+        assert tx.run(reviewer["id"])["context"] == {}
+        assert tx.option("review-findings-" + card) == dict(run=reviewer["id"], findings=findings)
+    if restart:
+        lab.operator("card.restart", card=card)
+        lab.engine.reconcile()
+        workspace.clean(lab.store)
+    else:
+        lab.reply(lab.active("Tester")["request"], "revise")
+        lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.option("review-findings-" + card)
+    lab.boot()
+    lab.engine.tick()
+    lab.act("Developer", reason="Replacement delivery")
+    assert findings not in lab.trace[-1]["prompt"] and "Replacement delivery" in lab.trace[-1]["prompt"]
+    lab.act("Reviewer", "accept")
+    directory = workspace.directory(lab.store, lab.active("Tester"))
+    directory.mkdir(exist_ok=True)
+    (directory / "output").touch()
+    lab.act("Tester")
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    prompt = lab.trace[-1]["prompt"]
+    assert prompt.count("Replacement delivery") == 1 and findings not in prompt
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, automatic):
+    lab, card, reviewer, findings = intervening_worker(tmp_path, automatic)
     tester = lab.active("Tester")
     folder = workspace.directory(lab.store, tester)
     folder.mkdir()
@@ -333,13 +369,18 @@ def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, auto
     retry = lab.active("Reviewer")
     assert retry["purpose"] == "resend" and retry["session"] == reviewer["session"]
     assert "outside the card checkouts" in retry["context"]["previous_error"]
+    prompt = lab.trace[-1]["prompt"]
+    assert prompt.count(findings) == 1 and prompt.count("Files remain outside") == 1
     assert artifact.read_text() == "keep"
     assert not lab.service.read("detail", {"card": card})["saved_evidence"]
     lab.t = 1050
     artifact.unlink()
     lab.act("Reviewer", "accept")
+    assert findings not in lab.trace[-1]["prompt"]
     lab.act("Tester")
     assert lab.board()[card]["phase"] == "approval"
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.option("review-findings-" + card)
     for project_id in ("", lab.project):
         stats = lab.service.read(
             "stats", dict(project=project_id, start=lab.epoch + 1039, end=lab.epoch + 1041)

@@ -37,7 +37,7 @@ A **slot** lets one Worker run at a time. Card turns, replies to queued messages
 - **Projects → project name → Settings → General → Worker slots** limits one project. The default is one.
 - **Settings → System → Global Worker slots** limits the total across all projects and [one-off Ollama tasks](SETUP.md#how-ollama-runs) on this installation. Zero disables the shared limit. Enter a positive whole number and choose **Save installation settings** to set a shared limit.
 
-Both limits apply. Suppose each project has two slots and the global limit is three. If one project is using two slots, a second project can use one. **Overview → Worker slots** shows project usage and, when enabled, the installation total. Lowering a limit lets active turns finish. New project Workers need room under both limits.
+Both limits apply. Suppose each project has two slots and the global limit is three. If one project is using two slots, a second project can use one. **Overview → Processing → Stats · Worker slots** shows project usage and, when enabled, the installation total. Lowering a limit lets active turns finish. New project Workers need room under both limits.
 
 Card priorities apply within each project. The scheduler checks projects in creation order, so a busy project can keep using all the shared slots. Set that project’s limit below the global limit to leave room for other projects.
 
@@ -85,7 +85,7 @@ Open **Stats**. The project selector applies to every tab and starts at **All pr
 
 The interval controls apply to **Timeline**, **Events**, **Usage** and **Replies**. **Runs and skips** and **Event journal** have their own history controls. Choose an interval and an earlier time window. Use **Now** to return to the current interval.
 
-To follow live work, choose **Worker slots** in **Projects** or on the project’s **Overview**. This opens [**Timeline** with the project and **Tasks** expanded](images/running-cards.png). **Running tasks only** beside the interval keeps each card with a running turn visible once, including its earlier activity in that interval. The slot figure shows occupied slots against the project limit. A reservation or a scheduled Worker can occupy a slot without a running card. Verification retries have already released their slot and stay out of the filtered tasks. The checkbox leaves scheduled runs, slot tracks and charts unchanged.
+To follow live work, choose **Stats · Worker slots** under **Processing** in **Projects** or on the project’s **Overview**. This opens [**Timeline** with the project and **Tasks** expanded](images/running-cards.png). **Running tasks only** beside the interval keeps each card with a running turn visible once, including its earlier activity in that interval. The slot figure shows occupied slots against the project limit. A reservation or a scheduled Worker can occupy a slot without a running card. Verification retries have already released their slot and stay out of the filtered tasks. The checkbox leaves scheduled runs, slot tracks and charts unchanged.
 
 With the filter on, a finished task disappears on the next refresh. If its row had keyboard focus, focus moves to **Running tasks only**. If you’re inspecting a run, the dialog stays open. Press **Escape** to return to the same lane or, if it disappeared, to the checkbox. Press **Space** on the checkbox to see the finished task again in the same project and interval.
 

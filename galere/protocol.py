@@ -21,10 +21,53 @@ NO_DELIVERY = r"^(?!delivery(?:-\d+)?$)" + LINK_NAME[1:]
 
 
 class InvalidReply(Error):
-    def __init__(self, path, message, category="schema"):
+    def __init__(self, path, message, category="schema", *, code="evidence"):
+        self.code = code
         self.path = path
         self.category = category
         super().__init__(f"{path} · {message}")
+
+
+def check_report_source(publication, source):
+    if publication == "report" and not source:
+        raise InvalidReply("/links/task", "A report discussion needs an external task.", code="external")
+
+
+def failure_facts(exc):
+    """The exception text is for operators. Only classified facts select model instructions."""
+    if isinstance(exc, InvalidReply):
+        return dict(category=exc.category, field=exc.path, code=exc.code)
+    return dict(category="evidence", field="/", code="evidence")
+
+
+def turn_feedback(context):
+    """Old quiet waits explicitly retained the continuation separately from the launch error."""
+    if "feedback" in context:
+        return context["feedback"]
+    if context.get("quiet_host") and context.get("reason"):
+        return {"findings": context["reason"]}
+    return {}
+
+
+def _legacy_code(fault):
+    # Older supervisors stored only a category and safe path. A link failure
+    # could mean either a missing field or a changed original. Never guess which.
+    if fault["category"] == "json":
+        return "json"
+    if fault["category"] == "schema":
+        if fault["field"] in {"/status", "/request", "/reason"}:
+            return fault["field"][1:]
+        return "format"
+    return "evidence"
+
+
+def correction(texts, choices, fault):
+    """Render the safe path and guidance using this reservation's result names."""
+    texts = prompt_templates.corrections(texts)
+    name = "reply_" + (fault.get("code") or _legacy_code(fault))
+    values = {"choices": ", ".join(choices)} if name == "reply_status" else {}
+    guidance = prompt_templates.render(texts, name, values)
+    return prompt_templates.render(texts, "correction", dict(field=fault["field"], guidance=guidance))
 
 
 def contract(snap, *, external=False):
@@ -187,14 +230,14 @@ def _unique(items):
 def parse_json(raw):
     """Parse bounded Worker JSON, rejecting duplicates and non-finite numbers."""
     if not isinstance(raw, (str, bytes)) or len(raw) > 64000:
-        raise InvalidReply("/", "Missing or oversized response.", "json")
+        raise InvalidReply("/", "Missing or oversized response.", "json", code="missing")
     try:
         answer = json.loads(raw, object_pairs_hook=_unique)
         json.dumps(answer, allow_nan=False, ensure_ascii=False).encode()
         return answer
     except (ValueError, RecursionError, UnicodeError):
         raise InvalidReply(
-            "/", "Invalid JSON response. Return one object with unique fields.", "json"
+            "/", "Invalid JSON response or duplicate properties.", "json", code="json"
         ) from None
 
 
@@ -212,38 +255,12 @@ def _violation(err, run, result):
         path = "/" + field.replace(".", "/")
     if kind == "extra_forbidden":
         if parts and parts[0] == "updates":
-            return InvalidReply("/updates", "Remove unknown fields. Each update needs source and plan.")
-        return InvalidReply(
-            "/", "Remove unknown fields. Return only the fields listed in the reply contract."
-        )
+            return InvalidReply("/updates", "Update contains unknown fields.", code="updates")
+        return InvalidReply("/", "Reply contains unknown fields.", code="unknown")
     if parts and parts[-1] == "[key]":
         if len(parts) == 3 and re.fullmatch(r"delivery(?:-\d+)?", str(parts[1])):
-            return InvalidReply("/links", "Keep deliveries separate from a report-only result.")
-        return InvalidReply(
-            "/links", "Give each link a short name using letters, numbers, spaces or .:/_- characters."
-        )
-    special = {
-        "/request": "Result does not identify this request. Copy the current request ID exactly.",
-        "/status": "Unexpected verdict. Choose " + ", ".join(run["context"]["contract"]) + ".",
-        "/links/task": "Keep the original task link.",
-        "/links/report": "Include the report permalink. Reuse an existing signed publication. Do not post it again.",
-        "/links/proposal": "Provide a new proposal comment for the operator.",
-        "/links/plan": "Include the updated plan comment link.",
-        "/links/delivery": "Return the published delivery link.",
-    }
-    if path.startswith("/links/") and kind == "literal_error":
-        msg = "Keep the original link. Omit links if the whole map is unchanged."
-    elif path == "/reason":
-        msg = "Explain the reason for this choice."
-    else:
-        msg = special.get(
-            path,
-            "Include this required field."
-            if kind == "missing"
-            else "Keep the original link."
-            if kind == "literal_error"
-            else "Check the type, length and format of this field.",
-        )
+            return InvalidReply("/links", "Report includes delivery links.", code="report_only")
+        return InvalidReply("/links", "Invalid link name.", code="link_name")
     if (
         len(path) > 100
         or not re.fullmatch(r"/(?:[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){0,3})?", path)
@@ -255,7 +272,28 @@ def _violation(err, run, result):
         )
     ):
         path = "/links"
-    return InvalidReply(path, msg)
+    if path.startswith("/links/") and kind == "literal_error":
+        return InvalidReply(path, "Original link changed.", code="original")
+    special = {
+        "/request": ("request", "Result does not identify this request."),
+        "/status": (
+            "status",
+            "Unexpected verdict. Allowed results · " + ", ".join(run["context"]["contract"]),
+        ),
+        "/reason": ("reason", "Missing or invalid explanation."),
+        "/links/task": ("task", "Original task link missing or invalid."),
+        "/links/report": ("report", "Report permalink missing or invalid."),
+        "/links/proposal": ("proposal", "Proposal permalink missing or invalid."),
+        "/links/plan": ("plan", "Plan permalink missing or invalid."),
+        "/links/delivery": ("delivery", "Delivery link missing or invalid."),
+    }
+    default = (
+        ("required", "Missing required field.")
+        if kind == "missing"
+        else ("format", "Invalid type, length or format.")
+    )
+    code, message = special.get(path, default)
+    return InvalidReply(path, message, code=code)
 
 
 def decode(raw, run):
@@ -269,14 +307,14 @@ def decode(raw, run):
         previous = run["context"]["links"]
         refs = result.get("links", previous)
         if "quiet_host" in result and refs.get("question"):
-            raise InvalidReply("/quiet_host", "Omit quiet_host when waiting for an operator answer.")
+            raise InvalidReply("/quiet_host", "A question is incompatible with quiet_host.", code="quiet")
         output = steps.publication(run["config"], result["status"])
         if output == "proposal" and (
             not refs.get("proposal") or refs["proposal"] == previous.get("proposal")
         ):
-            raise InvalidReply("/links/proposal", "Provide a new proposal comment for the operator.")
+            raise InvalidReply("/links/proposal", "A new proposal comment is missing.", code="proposal")
         if steps.duty(output) == "findings" and refs.get("report") == refs.get("plan"):
-            raise InvalidReply("/links/report", "Include an independent review of the goal.")
+            raise InvalidReply("/links/report", "Independent review of the goal missing.", code="findings")
     return result
 
 
@@ -348,7 +386,11 @@ def _example(cfg, state, choices, data):
             if "on" in state:
                 result["destination"] = state["on"][reply["status"]]
         except InvalidReply as exc:
-            result.update(error=str(exc), field=exc.path)
+            result.update(
+                error=str(exc),
+                field=exc.path,
+                correction=correction(cfg.get("prompt_templates"), choices, failure_facts(exc)),
+            )
     return result
 
 

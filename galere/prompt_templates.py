@@ -10,58 +10,103 @@ from .store import Error, encode
 
 ROOT = Path(__file__).with_name("prompts")
 # This is a schema, independent of the installed wording. Each slot occurs once.
+CORRECTIONS = {
+    "resend": ("request",),
+    "feedback": ("reason",),
+    "report_reason": ("reason",),
+    "reassess": (),
+    "approval_changed": (),
+    "delivery_rework": ("data",),
+    "correction": ("field", "guidance"),
+    "reply_missing": (),
+    "reply_json": (),
+    "reply_request": (),
+    "reply_status": ("choices",),
+    "reply_reason": (),
+    "reply_unknown": (),
+    "reply_updates": (),
+    "reply_objective": (),
+    "reply_update": (),
+    "reply_link_name": (),
+    "reply_report_only": (),
+    "reply_task": (),
+    "reply_external": (),
+    "reply_report": (),
+    "reply_delivery": (),
+    "reply_proposal": (),
+    "reply_plan": (),
+    "reply_findings": (),
+    "reply_original": (),
+    "reply_required": (),
+    "reply_format": (),
+    "reply_quiet": (),
+    "reply_evidence": (),
+    "reply_receipt": (),
+    "reply_signed_delivery": (),
+    "reply_signed_report": (),
+    "reply_signed_review": (),
+    "reply_signed_proposal": (),
+    "reply_signed_plan": (),
+    "reply_signed_assessment": (),
+    "reply_signed_findings": (),
+    "reply_workspace": (),
+    "reply_checkout": (),
+    "reply_scratch": (),
+    "reply_selection": (),
+    "reply_interrupted": (),
+    "reply_lost": (),
+}
+WORKER = {
+    "app_access": (),
+    "checkouts": ("resources",),
+    "operator": ("operator", "label"),
+    "attribution": ("signature",),
+    "git_history": ("history",),
+    "dialogue": (),
+    "role_prompt": ("goal",),
+    "operation_prompt": ("operation",),
+    "private_evidence": ("choices", "folder"),
+    "restart_review": ("links",),
+    "conflict_review": ("choices", "comparison"),
+    "fresh_review": (),
+    "quiet_resume": ("limits",),
+    "planning_context": ("planning",),
+    "held_issues": ("issues",),
+    "assessment": ("outcomes",),
+    "assessment_exceptions": (),
+    "plan_header": ("marker",),
+    "verification": ("targets",),
+    "verify_exceptions": (),
+    "memory": ("memory",),
+    "named_links": ("links",),
+    "dependencies": ("sources",),
+    "agreement": ("evidence",),
+    "current_step": ("pipeline", "step", "definition"),
+    "choices": ("choices",),
+    "choice": ("name", "description"),
+    "required_fields": ("fields",),
+    "scheduled_ready": (),
+    "scheduled_blocked": (),
+    "reply": ("statuses", "contract", "links", "memory", "example"),
+    "card_links": (),
+    "scheduled_links": (),
+    "discussion_memory": (),
+    "optional_memory": (),
+    "example_link": (),
+    "example_reason": (),
+    "role_developer": (),
+    "role_reviewer": (),
+    "role_architect": (),
+    "role_custom": (),
+    "new_operation": ("choices",),
+    "new_ready": (),
+    "new_blocked": (),
+}
 WORKFLOWS = {
     1: {},
     2: {"quiet_host": ("example",)},
-    3: {
-        "quiet_host": ("example",),
-        "app_access": (),
-        "checkouts": ("resources",),
-        "operator": ("operator", "label"),
-        "attribution": ("signature",),
-        "git_history": ("history",),
-        "dialogue": (),
-        "role_prompt": ("goal",),
-        "operation_prompt": ("operation",),
-        "private_evidence": ("choices", "folder"),
-        "restart_review": ("links",),
-        "conflict_review": ("choices", "comparison"),
-        "fresh_review": (),
-        "quiet_resume": ("limits",),
-        "feedback": ("reason",),
-        "planning_context": ("planning",),
-        "held_issues": ("issues",),
-        "report_reason": ("reason",),
-        "assessment": ("outcomes",),
-        "assessment_exceptions": (),
-        "plan_header": ("marker",),
-        "verification": ("targets",),
-        "verify_exceptions": (),
-        "memory": ("memory",),
-        "named_links": ("links",),
-        "dependencies": ("sources",),
-        "agreement": ("evidence",),
-        "current_step": ("pipeline", "step", "definition"),
-        "choices": ("choices",),
-        "choice": ("name", "description"),
-        "required_fields": ("fields",),
-        "scheduled_ready": (),
-        "scheduled_blocked": (),
-        "reply": ("statuses", "contract", "links", "memory", "example"),
-        "card_links": (),
-        "scheduled_links": (),
-        "discussion_memory": (),
-        "optional_memory": (),
-        "example_link": (),
-        "example_reason": (),
-        "role_developer": (),
-        "role_reviewer": (),
-        "role_architect": (),
-        "role_custom": (),
-        "new_operation": ("choices",),
-        "new_ready": (),
-        "new_blocked": (),
-    },
+    3: {"quiet_host": ("example",), **CORRECTIONS},
+    4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
@@ -150,13 +195,26 @@ def legacy(quiet_host):
 
 @lru_cache(maxsize=1)
 def _archived_worker():
-    """Fixed wording supplied by code in workflow formats 1 and 2."""
-    schema = {k: v for k, v in WORKFLOWS[3].items() if k not in WORKFLOWS[2]}
-    return validate(YAML(typ="safe").load(ROOT / "0.9" / "worker.yaml"), schema)
+    """Fixed wording supplied by code in workflow formats 1–3."""
+    archive = ROOT / "0.9" / "worker.yaml"
+    return validate(YAML(typ="safe", pure=True).load(archive), WORKER)
 
 
 def worker(texts):
     """Keep earlier project edits and never fill historical gaps from the live workflow."""
-    if not texts or texts.keys() == WORKFLOWS[2].keys():
+    if not texts or texts.keys() <= WORKFLOWS[3].keys():
         return {**_archived_worker(), **(texts or {})}
+    return texts
+
+
+@lru_cache(maxsize=1)
+def _legacy_corrections():
+    archive = ROOT / "0.9" / "corrections.yaml"
+    return validate(YAML(typ="safe", pure=True).load(archive), CORRECTIONS)
+
+
+def corrections(texts):
+    """Formats 1 and 2 predate editable corrections, including on already reserved turns."""
+    if not texts or texts.keys() == WORKFLOWS[2].keys():
+        return _legacy_corrections()
     return texts

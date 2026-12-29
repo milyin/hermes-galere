@@ -52,6 +52,8 @@ def workflow(w, history):
     expect(w.button("Save changes")).to_have_count(0)
     w.field("Instructions for").select_option("ProjectManager")
     w.field("Base prompt").fill("Help maintain our local workflow.")
+    w.field("Template").select_option("reply_status")
+    w.field("Conditional prompt").fill("Select one result from {{choices}}.")
     w.field("Template").select_option("quiet_host")
     w.field("Conditional prompt").fill("Our lab limits · {{example}}")
     w.click("Edit Developer")
@@ -66,6 +68,7 @@ def workflow(w, history):
     w.tab("workflow.yaml")
     text = area.input_value()
     assert "Our lab limits · {{example}}" in text
+    assert "Select one result from {{choices}}." in text
     assert "Help maintain our local workflow." in text
     assert "Preserve compatibility" in text and "Check the migration." in text
     workflow_fields = YAML(typ="safe").load(text)

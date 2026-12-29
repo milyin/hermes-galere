@@ -1,4 +1,4 @@
-# Archived Worker wording from workflow formats 1 and 2. Keep unchanged.
+# Archived Worker wording from workflow formats 1–3. Keep unchanged.
 
 # Shared Worker instructions
 app_access: |-
@@ -39,9 +39,6 @@ fresh_review: |-
 quiet_resume: |-
   Resuming after a quiet host sample. Reuse the saved work and check current load again. Keep all original measurement and acceptance criteria. The host is shared and the sample does not qualify any results. Requested limits
   {{limits}}
-feedback: |-
-  Prior findings or operator feedback
-  {{reason}}
 
 # Planning, report discussions and umbrella verification
 planning_context: |-
@@ -50,9 +47,6 @@ planning_context: |-
 held_issues: |-
   Leave these held issues unchanged
   {{issues}}
-report_reason: |-
-  Reason to revisit
-  {{reason}}
 assessment: |-
   Task outcomes
   {{outcomes}}

@@ -1,0 +1,3 @@
+Does this comment by the verified operator unconditionally approve merging the entire current PR #42, commit abc1234, right now? This is the operator's own PR. The input is a JSON object with the text of one comment.
+Return true only for explicit full approval or an unambiguous direction to merge now. Return false for conditions, delays, objections, withdrawals, quoted or reported approvals, another PR or revision, partial approvals, plan or issue decisions, questions, unclear wording and bare acknowledgements such as LGTM, OK, yes or an emoji.
+Return only JSON matching this schema: {"type":"object","properties":{"approve":{"type":"boolean"}},"required":["approve"]}.

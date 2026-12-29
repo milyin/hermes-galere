@@ -489,7 +489,7 @@ def scenarios(w):
     w.audit("all-projects-phone")
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.nav("Projects")
-    w.click("Awaiting approval · Portside · 1")
+    w.click("Awaiting approval 1 · Portside")
     w.click("Filter")
     expect(w.field("Project")).to_have_value(project)
     expect(w.button("Awaiting approval")).to_have_attribute("aria-pressed", "true")

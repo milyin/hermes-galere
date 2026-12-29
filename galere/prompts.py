@@ -65,10 +65,10 @@ def worker(run, memory, directories, *, git_history=None):
         blocks.append(cfg["cron_prompt"])
     if "planning" in ctx:
         blocks.extend([texts["planning"], render("planning_context", planning=ctx["planning"])])
+    feedback = protocol.turn_feedback(ctx)
+    corrections = prompt_templates.corrections(ctx.get("prompt_templates"))
     if stage:
         blocks.append(render("held_issues", issues=ctx["leave_unchanged"]))
-        if ctx.get("report_reason"):
-            blocks.append(render("report_reason", reason=ctx["report_reason"]))
     if template:
         blocks.append(
             render("operation_prompt", operation=steps.render(template, ctx["contract"], fragments))
@@ -95,8 +95,14 @@ def worker(run, memory, directories, *, git_history=None):
         blocks.append(render("fresh_review"))
     if ctx.get("quiet_host"):
         blocks.append(render("quiet_resume", limits=ctx["quiet_host"]))
-    if ctx.get("reason") and not stage:
-        blocks.append(render("feedback", reason=ctx["reason"]))
+    if findings := feedback.get("findings"):
+        name = "report_reason" if stage else "feedback"
+        blocks.append(prompt_templates.render(corrections, name, {"reason": encode(findings)}))
+    if feedback.get("rework"):
+        blocks.append(prompt_templates.render(corrections, "delivery_rework", {"data": feedback["rework"]}))
+    for name in ("approval_changed", "reassess"):
+        if feedback.get(name):
+            blocks.append(prompt_templates.render(corrections, name))
     if "assessment" in ctx:
         blocks.append(render("assessment", outcomes=ctx["assessment"]))
         blocks.append(render("assessment_exceptions"))
@@ -113,17 +119,11 @@ def worker(run, memory, directories, *, git_history=None):
         blocks.append(render("dependencies", sources=ctx["dependencies"]))
     if ctx.get("evidence"):
         blocks.append(render("agreement", evidence=ctx["evidence"]))
+    allowed = ctx.get("contract") or protocol.schedule(fragments)
     if run["purpose"] == "resend":
-        if ctx.get("previous_error"):
-            blocks.append("Reason the previous reply could not be accepted\n" + ctx["previous_error"])
-        blocks.append(
-            "The previous turn may have failed before any work began, stopped partway through, or "
-            "lost its reply. Check this session, the local checkouts and existing publications first. "
-            "If this step is complete, resend its latest result with the new request ID. Otherwise "
-            "perform the missing work now, starting the assigned step if it never ran. Preserve prior "
-            "work and never duplicate comments, reviews, commits, pull requests or merges. If you "
-            "cannot tell whether a write succeeded, verify it before retrying or explain the obstacle in your reply."
-        )
+        if fault := feedback.get("fault"):
+            blocks.append(protocol.correction(corrections, allowed, fault))
+        blocks.append(prompt_templates.render(corrections, "resend", {"request": run["request"]}))
     if history:
         blocks.append(history)
     if routine:
@@ -141,7 +141,6 @@ def worker(run, memory, directories, *, git_history=None):
         else:
             blocks.append(routine_reply(run))
         return "\n\n".join(b for b in blocks if b)
-    allowed = ctx.get("contract") or protocol.schedule(fragments)
     preferred = next(
         (k for k in ("ready", "accept") if k in allowed),
         next((k for k in allowed if k != "blocked"), next(iter(allowed))),

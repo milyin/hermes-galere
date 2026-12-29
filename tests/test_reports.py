@@ -151,8 +151,9 @@ def test_report_example_after_delivery_feedback_uses_publication_type(tmp_path):
     assert example["status"] == "ready"
     assert example["links"] == dict(task=ISSUE, feedback=feedback, report="work:sample-report")
     assert developer["context"]["links"] == {"task": ISSUE, "feedback": feedback, **deliveries}
-    with pytest.raises(protocol.InvalidReply, match="separate"):
+    with pytest.raises(protocol.InvalidReply) as error:
         protocol.decode(encode(dict(example, links={**example["links"], **deliveries})), developer)
+    assert (error.value.path, error.value.code) == ("/links", "report_only")
 
 
 def test_proposal_sample_cannot_repeat_the_actual_comment(tmp_path):
@@ -305,12 +306,17 @@ def test_recover_a_newly_published_proposal_after_a_lost_reply_and_reboot(tmp_pa
 
 
 def test_edited_report_during_review_requires_a_new_proposal(tmp_path):
+    from .test_cards import change
+
     lab = Lab(tmp_path)
+    change(lab, lambda c: c["prompt_templates"].update(approval_changed="Revisit consent"))
     key = start(lab)
     note = lab.forge.issues[ISSUE]["comments_log"][0]
     note["body"] = "New evidence\n" + note["body"]
     propose(lab)
     assert lab.board()[key]["phase"] == "report_review"
+    assert "Revisit consent" in lab.trace[-1]["prompt"]
+    assert lab.board()[key]["reason"] not in lab.trace[-1]["prompt"]
     assert not lab.service.read("overview", {})["notices"]
     obsolete = reply(lab)
     propose(lab, n=4)
