@@ -34,7 +34,7 @@ def _inspect(manager, repo, base, head):
         ) from exc
 
 
-def check(manager, card, url, pull):
+def check(manager, card, url, pull, *, remember=True, fresh=None):
     """A GitHub hint can avoid work, but only Git can establish a source conflict."""
     repo = reference(manager.cfg, url, "pull")[0]
     branch = repo["branch"]
@@ -64,7 +64,9 @@ def check(manager, card, url, pull):
         if tx.option(key, {}).get(url) == pair:
             return
     conflict = _inspect(manager, repo, base, head)
-    current = manager.gh.pull_record(url)
+    # A collector may share reads before inspection. Recheck against GitHub afterwards.
+    fresh = fresh or manager.gh
+    current = fresh.pull_record(url)
     if (
         current["state"] != "open"
         or current.get("merged")
@@ -73,7 +75,7 @@ def check(manager, card, url, pull):
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]
         or (stacked and current["base"].get("sha") != parent["sha"])
-        or manager.gh.target(repo) != base
+        or fresh.target(repo) != base
     ):
         raise Unavailable("Delivery or destination changed during the conflict check. Retry verification.")
     if conflict:
@@ -90,8 +92,9 @@ def check(manager, card, url, pull):
                 **conflict.details(manager.gh.grants.values()),
             ),
         )
-    with manager.store.transaction("supervisor") as tx:
-        tx.set_option(key, {**tx.option(key, {}), url: pair})
+    if remember:
+        with manager.store.transaction("supervisor") as tx:
+            tx.set_option(key, {**tx.option(key, {}), url: pair})
 
 
 def revise(manager, row, conflict):
