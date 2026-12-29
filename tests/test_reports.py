@@ -111,8 +111,17 @@ def test_architect_owns_the_meaning_and_coverage_of_the_update(tmp_path, old_syn
 
 
 def test_revise_then_apply_and_close_as_architect(tmp_path):
-    lab = Lab(tmp_path)
+    texts = documents.seed()["prompt_templates"]
+    texts.update(
+        held_issues="Leave alone {{issues}}",
+        discussion_memory="No project notes.",
+        plan_header="Use this heading {{marker}}",
+        agreement="Consent {{evidence}}",
+    )
+    lab = Lab(tmp_path, prompt_templates=texts)
     card = start(lab)
+    assert "Leave alone []" in lab.trace[-1]["prompt"] and "No project notes." in lab.trace[-1]["prompt"]
+    assert "Use this heading" not in lab.trace[-1]["prompt"]
     run = lab.active("Architect")
     assert run["config"]["report_stage"] == "review"
     assert lab.board()[card]["phase"] == "report_review"
@@ -153,6 +162,9 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     assert "umbrellas" not in active["context"]["evidence"]
     assert active["context"]["evidence"]["proposal"]["url"] == ISSUE + "#issuecomment-6"
     assert "Apply only the agreed changes" in lab.trace[-1]["prompt"]
+    assert "Use this heading Galère plan / build" in lab.trace[-1]["prompt"]
+    assert "Consent " + encode(active["context"]["evidence"]) in lab.trace[-1]["prompt"]
+    assert "No project notes." in lab.trace[-1]["prompt"]
     assert "Link the report and exact operator approval" in lab.trace[-1]["prompt"]
     assert lab.forge.issues[ISSUE]["state"] == "open"
     assert not lab.service.read("overview", {})["notices"]

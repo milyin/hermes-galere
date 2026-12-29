@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from galere import cards, prompts, protocol, roadmap, runtime, workspace
+from galere import cards, documents, prompts, protocol, roadmap, runtime, workspace
 from galere.config import Project
 from galere.github import Unavailable
 from galere.manager import Manager
@@ -61,8 +61,8 @@ def publish(lab, **kw):
     return note
 
 
-def candidate(tmp_path, *, extra=""):
-    lab = Lab(tmp_path, schedules=PLAN_JOB)
+def candidate(tmp_path, *, extra="", **config):
+    lab = Lab(tmp_path, schedules=PLAN_JOB, **config)
     parent = objective(lab)
     lab.forge.open(CHILD)
     lab.forge.issues[CHILD]["state"] = "closed"
@@ -815,10 +815,13 @@ def advance_client(lab, revision, *extra):
 
 
 def test_open_goal_waits_for_explicit_approval_across_unrelated_advances(tmp_path):
-    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
-    assert "Unrelated path:" in next(
-        e["prompt"] for e in lab.trace if e.get("worker") == "Architect" and "prompt" in e
-    )
+    texts = documents.seed()["prompt_templates"]
+    texts["assessment_exceptions"] = "Declare exclusions. " + texts["assessment_exceptions"]
+    texts["verify_exceptions"] = "Audit exclusions. " + texts["verify_exceptions"]
+    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED, prompt_templates=texts)
+    request = next(e["prompt"] for e in lab.trace if e.get("worker") == "Architect" and "prompt" in e)
+    assert "Declare exclusions." in request and "Unrelated path:" in request
+    assert "Audit exclusions." in lab.trace[-1]["prompt"]
     assert "Check every Unrelated path" in lab.trace[-1]["prompt"]
     assert "docs/clients.md#L40-L90" in lab.trace[-1]["prompt"]
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))

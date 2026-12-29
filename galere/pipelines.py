@@ -68,9 +68,15 @@ KINDS = {"merge": "task", "proposal": "report", "objective": "objective", "deliv
 
 
 def catalog():
+    legacy = prompt_templates.worker({})
     return {
-        "role_prompts": steps.ROLE_PROMPTS,
+        "role_prompts": {
+            role: steps.role_prompt({"role": role}, legacy)
+            for role in ("Developer", "Reviewer", "Architect", "Custom")
+        },
+        "operation_defaults": {key: legacy[key] for key in ("new_operation", "new_ready", "new_blocked")},
         "prompt_slots": prompt_templates.PROJECT,
+        "prompt_limits": prompt_templates.LIMITS,
         "inputs": INPUTS,
         "publications": steps.OUTPUTS,
         "builtins": ["subtasks", "merge", "close"],
@@ -379,10 +385,11 @@ def prepare(cfg, snap, project, version):
 
     names = {worker for key in snap["pipelines"] for worker in workers(definition(snap, key))}
     team = {}
+    texts = prompt_templates.worker(cfg.get("prompt_templates"))
     for name in sorted(names):
         worker = cfg["workers"][name]
         team[name] = Worker.workflow_settings(worker)
-        team[name]["prompt"] = steps.role_prompt(worker)
+        team[name]["prompt"] = steps.role_prompt(worker, texts)
     body = {
         **snap,
         "workers": team,

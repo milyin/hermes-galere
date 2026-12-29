@@ -10,7 +10,7 @@ from pydantic_core import SchemaValidator, ValidationError
 from pydantic_core import core_schema as c
 
 from . import pipelines as flow
-from . import steps
+from . import prompt_templates, steps
 from .store import Error
 
 URL = c.str_schema(
@@ -48,10 +48,14 @@ def step_contract(state, *, external=False):
     return choices
 
 
-def schedule():
+def schedule(templates=None):
+    texts = prompt_templates.worker(templates)
     return {
-        "ready": {"description": "The assignment is complete."},
-        "blocked": {"description": "Cannot proceed. Explain what is missing.", "require": ["reason"]},
+        "ready": {"description": prompt_templates.render(texts, "scheduled_ready")},
+        "blocked": {
+            "description": prompt_templates.render(texts, "scheduled_blocked"),
+            "require": ["reason"],
+        },
     }
 
 
@@ -319,8 +323,10 @@ def _example(cfg, state, choices, data):
     }
     result = {"schema": schema(run), "contract": run["context"]["contract"], "links": existing}
     if "choices" in state:
-        result["role_prompt"] = steps.role_prompt(cfg["workers"][state["worker"]])
-        result["prompt"] = steps.render(state["prompt"], result["contract"], cfg.get("prompt_templates", {}))
+        texts = prompt_templates.worker(cfg.get("prompt_templates"))
+        result["role_prompt"] = steps.role_prompt(cfg["workers"][state["worker"]], texts)
+        result["prompt"] = steps.render(state["prompt"], result["contract"], texts)
+        result["instructions"] = operation_instructions(texts, result["role_prompt"], result["prompt"])
     if "reply" in data:
         try:
             reply = decode(data["reply"], run)
@@ -330,3 +336,12 @@ def _example(cfg, state, choices, data):
         except InvalidReply as exc:
             result.update(error=str(exc), field=exc.path)
     return result
+
+
+def operation_instructions(texts, goal, operation):
+    return "\n\n".join(
+        (
+            prompt_templates.render(texts, "role_prompt", {"goal": goal}),
+            prompt_templates.render(texts, "operation_prompt", {"operation": operation}),
+        )
+    )

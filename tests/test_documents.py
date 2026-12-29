@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from galere import documents, pipelines, prompt_templates, prompts, protocol, steps, workspace
+from galere import documents, pipelines, prompt_templates, prompts, protocol, workspace
 from galere.config import Project, Worker
 from galere.projects import History
 from galere.store import Error, encode
@@ -44,7 +44,10 @@ def test_worker_workflow_settings_resolve_prompt_only_on_capture():
 
     graph = pipelines.capture(cfg, cfg["default_pipeline"])
     snapshot = pipelines.prepare(cfg, graph, "demo", "v1")
-    assert snapshot["workers"]["Developer"] == {**portable, "prompt": steps.ROLE_PROMPTS["Developer"]}
+    assert snapshot["workers"]["Developer"] == {
+        **portable,
+        "prompt": cfg["prompt_templates"]["role_developer"],
+    }
 
 
 def test_choose_portable_workflow_before_first_commit(tmp_path):
@@ -626,9 +629,15 @@ def test_update_waits_for_save_and_capture_survives_dialogue_retry_and_transfer(
     lab.operator("card.park", card=second)
     installed = documents.installed("workflow")
     old = snap["prompt_templates"]["quiet_host"]
-    new_templates(monkeypatch, {"workflow": installed.replace(old, UPDATED_CPU)})
+    replacement = installed.replace(old, UPDATED_CPU).replace(
+        snap["prompt_templates"]["dialogue"], "Future dialogue"
+    )
+    new_templates(monkeypatch, {"workflow": replacement})
     before = edit(lab)
-    assert edit(lab, "updates") == {"changed": ["prompt_templates.quiet_host"], "edited": []}
+    assert edit(lab, "updates") == {
+        "changed": ["prompt_templates.dialogue", "prompt_templates.quiet_host"],
+        "edited": [],
+    }
     draft = edit(lab, "merge", file="workflow")
     files = {**before["files"], "workflow": draft["text"]}
     assert not draft["conflicts"] and UPDATED_CPU in draft["text"]
@@ -640,6 +649,8 @@ def test_update_waits_for_save_and_capture_survives_dialogue_retry_and_transfer(
     lab.operator("say", card=first, session=original["session"], text="What remains?")
     lab.act("Developer")
     assert lab.active("Developer")["context"]["prompt_templates"] == snap["prompt_templates"]
+    assert snap["prompt_templates"]["dialogue"] in lab.trace[-1]["prompt"]
+    assert "Future dialogue" not in lab.trace[-1]["prompt"] and "What remains?" in lab.trace[-1]["prompt"]
     lab.act("Developer", raw="Checking.")
     lab.operator("card.release", card=first)
     lab.boot()
@@ -682,7 +693,7 @@ def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
 @pytest.mark.parametrize("with_advice", [False, True])
 def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkeypatch, with_advice):
     current = documents.installed("workflow")
-    old = current.split("\nprompt_templates:")[0].replace("version: 2", "version: 1", 1)
+    old = current.split("\nprompt_templates:")[0].replace("version: 3", "version: 1", 1)
     with monkeypatch.context() as earlier:
         new_templates(earlier, {"workflow": old})
         lab = Lab(tmp_path)
@@ -704,7 +715,9 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
     new_templates(monkeypatch, {"workflow": current.replace("Only if CPU", "New advice for CPU")})
     lab.boot()
     assert history.revision() == revision and history.document() == config(lab)["config"]
-    assert edit(lab, "updates")["changed"] == ["prompt_templates.quiet_host"]
+    assert edit(lab, "updates")["changed"] == sorted(
+        "prompt_templates." + k for k in prompt_templates.PROJECT
+    )
     assert "prompt_templates" not in history.document()
     assert "New advice" not in protocol.preview(history.document(), DEVELOP_POSITION)["prompt"]
     lab.engine.launch(run)
@@ -725,3 +738,110 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
         save(lab, {**history.files(), "workflow": draft["text"]}, merged={"workflow": draft["template"]})
         assert edit(lab, "updates") is None and new in history.document()["prompt_templates"]["quiet_host"]
         assert lab.board()[card]["snapshot"] == before
+
+
+def test_version_two_keeps_local_advice_and_archived_worker_text_until_save(tmp_path, monkeypatch):
+    current = documents.installed("workflow")
+    header, cpu = current.split("\nprompt_templates:")[0], current[current.index("  # Conditional choice") :]
+    old = header.replace("version: 3", "version: 2", 1) + "\nprompt_templates:\n" + cpu
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": old})
+        lab = Lab(tmp_path)
+        change(lab, lambda cfg: cfg["prompt_templates"].update(quiet_host=LOCAL_CPU))
+        card = lab.create()
+        pending = lab.engine.reserve_next(lab.project)
+        original = prompts.worker(pending, "", [])
+        saved = edit(lab)["files"]
+    incoming = current.replace("Choose one result", "Pick a result").replace(
+        "Use only the supplied GitHub App", "Write with the project App"
+    )
+    new_templates(monkeypatch, {"workflow": incoming})
+    lab.boot()
+    assert edit(lab)["files"] == saved
+    draft = edit(lab, "merge", file="workflow")
+    assert not draft["conflicts"] and LOCAL_CPU in draft["text"]
+    assert "Choose one result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
+    save(lab, dict(saved, workflow=draft["text"]), merged={"workflow": draft["template"]})
+    assert edit(lab, "updates") is None
+    assert "Pick a result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(pending["id"])
+    assert "Local CPU" in original and "Use only the supplied GitHub App" in original
+    assert prompts.worker(run, "", []) == original
+    lab.engine.launch(run)
+    lab.act("Developer", raw="{}")
+    assert lab.active("Developer")["card"] == card
+    text = lab.trace[-1]["prompt"]
+    assert "Choose one result" in text and "Local CPU" in text and "Write with the project App" not in text
+
+
+@pytest.mark.parametrize("role", ["Developer", "Custom"])
+def test_worker_defaults_and_examples_follow_the_reviewed_workflow(tmp_path, role):
+    cfg = Project.parse(project())
+    worker = cfg["workers"].pop("Developer")
+    worker.update(prompt=" ", role=role, harness="copilot")
+    cfg["workers"]["Builder"] = worker
+    spec = cfg["steps"]["develop"]
+    spec.update(worker="Builder", prompt=r"Keep \{{choices}} literal. {{choices}}")
+    choices = spec["choices"]
+    tested = choices.pop("ready")
+    tested.update(prompt="Show {{choices}} and {{fields}}.", require=["reason"])
+    spec["choices"] = {"tested": tested, **choices}
+    routes = cfg["pipelines"]["develop"]["states"]["develop"]["on"]
+    routes["tested"] = routes.pop("ready")
+    before = protocol.preview(cfg, DEVELOP_POSITION)
+    texts = cfg["prompt_templates"]
+    texts["role_" + role.lower()] = r"Project goal \{{name}}"
+    texts.update(
+        role_prompt="Goal · {{goal}}",
+        operation_prompt="Work · {{operation}}",
+        choices="Options\n{{choices}}",
+        choice="{{name}} / {{description}}",
+        required_fields="Supply {{fields}}",
+        example_reason=r"Proof \{{statuses}}",
+        example_link="work:publication",
+        git_history="Commits {{history}}",
+        checkouts="Repositories {{resources}}",
+        attribution="Sign with {{signature}}",
+        reply="Select {{statuses}}. {{contract}}{{links}} {{memory}}\nSample {{example}}",
+    )
+    preview = protocol.preview(cfg, DEVELOP_POSITION)
+    assert preview["schema"] == before["schema"]
+    lab = Lab(tmp_path, **cfg)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    run = lab.active("Builder")
+    assert lab.board()[card]["snapshot"]["workers"]["Builder"]["prompt"] == "Project goal {{name}}"
+    dirs = [{"config_variable": "GH_CONFIG_DIR_2"}]
+    history = [{"subject": "Keep {{choices}} and {{history}}."}]
+    text = prompts.worker(run, "", dirs, git_history=history)
+    assert preview["instructions"] in text
+    assert "Work · Keep {{choices}} literal. Options\ntested / Show {{choices}} and {{fields}}." in text
+    assert "Supply links.delivery, reason" in text and "Goal · Project goal {{name}}" in text
+    assert "Commits " + encode(history) in text and "Repositories " + encode(dirs) in text
+    assert "Sign with " + prompts.signature(run) in text
+    result = protocol.decode(text.split("\nSample ")[-1], run)
+    assert result == dict(
+        request=run["request"],
+        status="tested",
+        reason="Proof {{statuses}}",
+        links=dict(task=ISSUE, delivery="work:publication"),
+    )
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("conflict_review", "{{comparison}}"),
+        ("new_operation", "Choose {{choices}} or {{choices}}"),
+        ("example_link", "two\nlines"),
+        ("example_link", "x" * 2049),
+        ("new_ready", "x" * 4097),
+    ],
+)
+def test_invalid_worker_defaults_are_rejected(key, value):
+    cfg = Project.parse(project())
+    cfg["prompt_templates"][key] = value
+    with pytest.raises(Error, match=key):
+        Project.parse(cfg)
