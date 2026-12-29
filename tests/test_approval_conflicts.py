@@ -63,7 +63,8 @@ def test_destination_advance_turns_generated_conflict_into_mixed_rework(tmp_path
     assert lab.board()[card]["phase"] == "approval"
     repo.base = repo.commit({"src.txt": "left"})
     repo.git("-C", "src", "push", repo.url, "main")
-    pull["base"]["sha"] = lab.forge.targets[SECOND] = repo.tip()
+    # The PR still advertises the previously checked destination.
+    lab.forge.targets[SECOND] = repo.tip()
     lab.reconcile_sources()
     lab.reconcile_sources()
     row = lab.board()[card]
@@ -138,12 +139,44 @@ def test_dirty_hint_alone_preserves_normal_approval(tmp_path, monkeypatch, path)
     assert lab.active("Merge queue")["context"]["evidence"]["pulls"][PR]["head"] == repo.head
 
 
-@pytest.mark.parametrize("race", ["head", "target", "hold", "access"])
+@pytest.mark.parametrize("path", ["output.txt", "src.txt"])
+@pytest.mark.parametrize("refresh", [False, True])
+def test_confirm_with_lagging_pr_base(tmp_path, monkeypatch, path, refresh):
+    repo = Repo(tmp_path / "repo", conflict=path)
+    lab, card, pull = review(tmp_path, monkeypatch, repo)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve(head=repo.head)
+    pull.update(mergeable=False, mergeable_state="dirty")
+    pull["base"]["sha"] = repo.git("-C", "src", "rev-parse", "main^")
+    original = Candidate.inspect
+
+    def inspect(candidate, base, head):
+        if refresh:
+            pull["base"]["sha"] = repo.base
+        return original(candidate, base, head)
+
+    monkeypatch.setattr(Candidate, "inspect", inspect)
+    if path == "src.txt":
+        with pytest.raises(InvalidAgreement, match="Source conflicts in src.txt"):
+            lab.tool("confirm", card=card)
+        row = lab.board()[card]
+        assert row["node"] == "develop" and not row["acceptance"]
+        assert repo.base in row["reason"]
+    else:
+        lab.tool("confirm", card=card)
+        assert lab.board()[card]["node"] == "merge"
+        with lab.store.transaction(read=True) as tx:
+            assert tx.option("checked-merge-" + card, {})[PR] == ["main", repo.base, repo.head]
+
+
+@pytest.mark.parametrize("race", ["head", "target", "body", "retarget", "parent", "hold", "access"])
 def test_do_not_act_on_obsolete_or_incomplete_conflict_evidence(tmp_path, monkeypatch, race):
     repo = Repo(tmp_path / "repo", conflict="src.txt")
     lab, card, pull = review(tmp_path, monkeypatch, repo)
     lab.act("Reviewer", "accept")
     pull.update(mergeable=False)
+    if race == "parent":
+        pull["base"]["ref"] = "parent"
     original = Candidate.inspect
 
     def change(*args):
@@ -151,6 +184,12 @@ def test_do_not_act_on_obsolete_or_incomplete_conflict_evidence(tmp_path, monkey
             pull["head"]["sha"] = "c" * 40
         elif race == "target":
             lab.forge.targets[REPO] = "d" * 40
+        elif race == "body":
+            pull["body"] = "Different task"
+        elif race == "retarget":
+            pull["base"]["ref"] = "release"
+        elif race == "parent":
+            pull["base"]["sha"] = "e" * 40
         elif race == "hold":
             lab.operator("card.park", card=card)
         return original(*args)
