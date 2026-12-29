@@ -83,15 +83,15 @@ def _external(reader, scan, case, url, merge, previous, automatic):
 def _reviewed_parent(reader, scan, parent):
     """Do not start a new stack on a changed or partially observed delivery."""
     case = scan["cases"].get(parent["source"])
+    if case and case["action"] in {"conflict", "manual_conversion", "inconsistent"}:
+        raise Error("Check the prerequisite before stacking on it")
     if not case or case["problems"]:
         raise Unavailable("Refresh the prerequisite and all current deliveries")
-    if case["action"] in {"conflict", "manual_conversion", "inconsistent"}:
-        raise Error("Check the prerequisite before stacking on it")
     pulls = case["pulls"]
     with reader.store.transaction(read=True) as tx:
         receipt = cards.latest_publication(tx, parent["id"], parent["generation"])
         published = tx.one(
-            """SELECT json_extract(metrics, '$.delivery_heads') AS settings FROM runs
+            """SELECT metrics, config FROM runs
                WHERE card=? AND generation=? AND state='finished' AND purpose!='dialogue'
                  AND json_extract(metrics, '$.published')='delivery' ORDER BY rowid DESC LIMIT 1""",
             parent["id"],
@@ -101,7 +101,7 @@ def _reviewed_parent(reader, scan, parent):
     heads = {url: pull["head"]["sha"] for url, pull in pulls.items()}
     if (
         not heads
-        or (published and published["settings"] != heads)
+        or (published and published["metrics"].get("delivery_heads") != heads)
         or {url: record["head"] for url, record in evidence.items()} != heads
         or any(p["draft"] or (p["state"] == "closed" and not p["merged"]) for p in pulls.values())
     ):
@@ -110,23 +110,37 @@ def _reviewed_parent(reader, scan, parent):
     excluded = reader._excluded_publications(parent["id"], parent["generation"])
     for url, pull in pulls.items():
         repo = reference(reader.cfg, url, "pull")[0]["name"]
-        if not published and not reader._prior_delivery(parent, url, pull, parent["links"], excluded):
-            raise Error("Check the retained Developer publication")
+        if published:
+            reader._find_signed([published["config"]], "Developer", repo, [pull, *pull["comments_log"]])
+            delivery = published["metrics"]
+        else:
+            delivery = reader._prior_delivery(parent, url, pull, parent["links"], excluded)
+            if not delivery:
+                raise Error("Check the retained Developer publication")
+        accepted = (parent["acceptance"] or {}).get("pulls", {}).get(url, {})
+        stack = accepted.get("stack_base") if accepted else delivery.get("stack_bases", {}).get(url)
+        if pull["base"]["ref"] not in (pull["target"], stack):
+            raise Error("Check the prerequisite delivery base")
         notes = pull["comments_log"] + pull["reviews"]
         reader._verify_signed_review(reviewers, repo, notes, evidence[url])
 
 
 def _checks(reader, scan, case, desired, external, tracked, prior):
     checks, automatic = {}, []
-    unresolved = []
+    unresolved, reopening = [], []
     problem = None
     for url, merge in desired.items():
         if not url.startswith("https://"):
             continue
         if parent := tracked.get(url.casefold()):
-            if (
+            if parent["closed"]:
+                # An absent listing cannot prove closure after a label change or
+                # interrupted discovery. Share a single direct read per parent.
+                source = parent["source"]
+                if source in scan["cases"] or reader.gh.issue_record(source)["state"] == "open":
+                    reopening.append(parent["id"])
+            elif (
                 not merge
-                and not parent["closed"]
                 and not parent["hold"]
                 and cards.current(parent).get("stackable")
                 and parent["phase"] not in cards.STOPS
@@ -148,14 +162,15 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
         checks[url] = check
     if unresolved:
         problem["pending"] = unresolved + [url for url, edge in checks.items() if not edge.get("verified")]
-    return checks, automatic, problem
+    return checks, automatic, problem, reopening
 
 
 def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     issue, source = case["issue"], case["source"]
-    if issue["state"] != "open":
-        return dict(action="wait")
     incoming = not row or row["closed"]
+    closed = issue["state"] == "closed"
+    if closed and (incoming or row["phase"] != "verify"):
+        return dict(action="wait")
     if incoming:
         if reader.cfg["label"].casefold() not in labels(issue):
             return dict(action="stale")
@@ -168,18 +183,36 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     objective = case.get("objective", {})
     if objective.get("reason"):
         return dict(action="inconsistent", reason=objective["reason"])
-    declared, publication = intake_requirements.read(reader, case, authors, owners)
     sources = {r["id"]: r["source"] for r in tracked.values()}
     current = (
         {sources.get(ref, ref): ref in row["require_closed"] for ref in row["dependencies"]} if row else {}
     )
-    desired, state = _combine(current, prior, declared, publication)
+    if closed:
+        # A lost close acknowledgement leaves verification with the Manager. Recheck
+        # only installed prerequisites and clear the transient wait on a complete read.
+        desired, state = current, prior.copy()
+        state.pop("pending_check", None)
+    else:
+        declared, publication = intake_requirements.read(reader, case, authors, owners)
+        desired, state = _combine(current, prior, declared, publication)
     if source in desired:
         raise Error("A dependency would create a cycle")
     external = row["issue_dependencies"] if row else {}
-    checks, automatic, problem = _checks(reader, scan, case, desired, external, tracked, prior)
+    checks, automatic, problem, reopening = _checks(reader, scan, case, desired, external, tracked, prior)
     if problem and "pending" in problem:
         return problem
+    if closed:
+        if problem or case["problems"]:
+            return problem or dict(action="retry", reason="Recheck the outstanding prerequisites")
+        return dict(
+            action="refresh" if state != prior or checks != external else "wait",
+            fields=dict(dependencies=list(current)),
+            reopening=reopening,
+            checks=checks,
+            state=state,
+            plan=None,
+            retry=False,
+        )
     if not publication and not declared:
         state = {}
     if automatic:
@@ -208,9 +241,10 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     elif plan:
         action = "plan"
     else:
-        action = "wait" if row["waiting"] else "unchanged"
+        action = "wait" if row["waiting"] or reopening else "unchanged"
     retry = False
-    if not incoming and prior.get("retried") and not row["waiting"]:
+    # An interrupted observation changes waiting, not the identity of the block.
+    if not incoming and prior.get("retried"):
         state["retried"] = prior["retried"]
     if (
         row
@@ -234,7 +268,14 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         elif any(url in row["reason"] for url in declared):
             problem = problem or dict(action="inconsistent", reason="Check the complete Worker block")
     return dict(
-        action=action, fields=fields, checks=checks, state=state, plan=plan, retry=retry, problem=problem
+        action=action,
+        fields=fields,
+        checks=checks,
+        state=state,
+        plan=plan,
+        retry=retry,
+        problem=problem,
+        reopening=reopening,
     )
 
 
@@ -362,7 +403,7 @@ def reconcile(manager, scan, *, preview=False):
         tracked = _current(tx, manager, scan)
         if tracked is None:
             return stale
-        retries = {}
+        retries, reopening = {}, {}
         for url, plan in plans.items():
             if "fields" not in plan:
                 if plan["action"] in {"retry", "unavailable", "inconsistent"}:
@@ -371,6 +412,8 @@ def reconcile(manager, scan, *, preview=False):
             tx.execute("SAVEPOINT admission")
             try:
                 card = _commit(tx, manager, scan["cases"][url], plan)
+                if plan.get("reopening"):
+                    reopening[card] = url
                 if plan["retry"]:
                     retries[card] = url
             except Error as exc:
@@ -379,9 +422,15 @@ def reconcile(manager, scan, *, preview=False):
                 results[url] = dict(action="inconsistent", reason=str(exc))
             finally:
                 tx.execute("RELEASE admission")
-        # A newly admitted or reopened parent can invalidate an earlier observation of completion.
-        if retries:
+        # Resolve all reopens before any retry, independent of checklist order.
+        if retries or reopening:
             board = cards.board(tx, manager.project)
+            for card, url in reopening.items():
+                pending = [ref for ref in plans[url]["reopening"] if board[ref]["closed"]]
+                if pending:
+                    _defer(tx, board[card], dict(pending=pending))
+                    results[url] = dict(action="retry", reason="Resolve the reopened prerequisite")
+                    retries.pop(card, None)
             for card, url in retries.items():
                 if not board[card]["waiting"]:
                     cards.command(tx, manager.project, card, "retry")

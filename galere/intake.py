@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import cards, conflicts, issue_dependencies, reports, roadmap
+from . import cards, conflicts, issue_dependencies, publications, reports, roadmap
 from .config import UMBRELLA
 from .github import (
     GitHub,
@@ -12,7 +12,6 @@ from .github import (
     canonical,
     digest,
     labels,
-    linked,
     pull_links,
     reference,
 )
@@ -184,7 +183,7 @@ def _delivery(manager, row, url, heads):
         merge_commit_sha=pull.get("merge_commit_sha"),
         target=repo["branch"],
     )
-    if not linked(pull.get("body"), row["source"]):
+    if not publications.visible_reference(pull, row["source"]):
         raise Error("The delivery does not reference its task.")
     target = heads.get(repo["name"])
     if not target:

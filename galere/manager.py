@@ -320,13 +320,17 @@ class Manager:
 
     def check_delivery(self, run, links):
         """Record the signed heads and any consent that predates an unreviewed correction."""
-        heads = {}
+        heads, stack_bases = {}, {}
         notes = []
         for url in deliveries(self.cfg, links):
             pull = self.gh.pull(url)
             heads[url] = pull["head"]["sha"]
             notes.extend(pull["comments_log"] + pull["reviews"])
-            repo = reference(self.cfg, url, "pull")[0]["name"]
+            resource = reference(self.cfg, url, "pull")[0]
+            repo = resource["name"]
+            base = (pull.get("base") or {}).get("ref")
+            if base and base != resource["branch"]:
+                stack_bases[url] = base
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
             try:
@@ -337,6 +341,8 @@ class Manager:
         # A delivery without a review step has no before_review hook. Pin
         # the republished set and exclude consent already present at publication.
         receipt = {"delivery_heads": heads}
+        if stack_bases:
+            receipt["stack_bases"] = stack_bases
         card = run["card"]
         if self._excluded_publications(card, run["generation"]) is not None and not self._assigned(
             self.card(card), "review"
@@ -433,7 +439,7 @@ class Manager:
             )
 
     def _prior_delivery(self, row, url, pull, links, existing):
-        """Recheck only the previous Developer's signed PR for this exact task."""
+        """Return retained delivery metrics only after rechecking the signed PR for this task."""
         with self.store.transaction(read=True) as tx:
             prior = tx.option("restart-review-" + row["id"])
             if not prior or prior["generation"] != row["generation"]:
@@ -456,7 +462,7 @@ class Manager:
             raise InvalidAgreement("The delivery changed. Request a fresh Developer publication.")
         repo = reference(self.cfg, url, "pull")[0]["name"]
         self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
-        return True
+        return run["metrics"]
 
     def check_review(self, run, links):
         """Check the current reviewer's own publication before asking for approval."""

@@ -96,7 +96,11 @@ A shared prerequisite starts as a URL and binds to a card when it receives the i
 
 Check the returned source decisions as well as the board. A failed read can return `retry` while the card retains a wait. `retry_worker` means the matching Worker block cleared. Repeating the same block after that retry requires judgment. The replay checks model requests, graph membership, dispatch, retry events and recovery across a restart. Scheduled activation is separate.
 
-Repeat the scan after changing one reviewed head, withdrawing a review or losing a page of comments. The [scheduler regressions](../tests/test_admission.py) check that an admitted child still waits after reboot. Review receipts pin each head and the signed review. Restarting at review can reuse the retained Developer publication with a fresh review. Older receipts missing head evidence require judgment.
+Repeat the scan after changing one reviewed head, withdrawing a review or losing a page of comments. The [scheduler regressions](../tests/test_admission.py) check that an admitted child still waits after reboot. Review receipts pin each head and the signed review. Restarting at review can reuse the retained Developer publication with a fresh review. Older receipts missing head evidence require judgment. Try quoting the task link, removing the Developer attribution or retargeting the PR. A stack can still use the base recorded at publication or approval and can move to the configured target.
+
+Reopen a prerequisite, interrupt the comments lookup and remove its label. Each dependent stays pending across reboot. The handler shares one direct issue read per referenced closed card missing from the open inventory. After successful readmission the wait follows the new generation. An interrupted read also preserves the record of a Worker retry, so repeating the same block cannot trigger a second start.
+
+The lost acknowledgement replay interrupts the scan after GitHub has closed the issue. A clean scan removes the transient wait but leaves the card in verification. The Manager still checks outstanding prerequisites before finishing closure. The replay verifies that GitHub receives only one close request.
 
 The tests also change an operator’s delivery list after verification and run a Manager refresh. Neither an old automatic selection nor an old Manager selection can release work against a conflicting list. Plain task references remain valid. Quoted and code-only references provide no proof. A mixed Worker reply stays blocked when the delivery lands and another need remains.
 

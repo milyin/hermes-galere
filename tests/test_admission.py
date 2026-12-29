@@ -357,7 +357,8 @@ def test_lookup_failure_invalidates_saved_proof_before_dispatch(tmp_path):
     assert sources(lab)[ISSUE]["eligible"]
 
 
-def test_repeated_worker_block_needs_judgment_instead_of_a_retry_loop(tmp_path):
+@pytest.mark.parametrize("failure", ["1/comments", "926"])
+def test_repeated_worker_block_needs_judgment_instead_of_a_retry_loop(tmp_path, failure):
     lab = Lab(tmp_path)
     lab.forge.open()
     lab.tool("intake", issue=ISSUE)
@@ -373,6 +374,17 @@ def test_repeated_worker_block_needs_judgment_instead_of_a_retry_loop(tmp_path):
     lab.boot()
     assert apply(lab) == {ISSUE: "inconsistent"}
     assert sources(lab)[ISSUE]["phase"] == "blocked"
+
+    replay = Replay(lab)
+    replay.fail["demo/project/issues/" + failure, 1] = 503
+    assert apply(lab, replay)[ISSUE] == "retry"
+    lab.boot()
+    result = apply(lab)
+    lab.engine.tick()
+    assert not lab.pending
+    assert result == {ISSUE: "inconsistent"}
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 1
 
 
 def test_recheck_generation_after_external_lookup(tmp_path):
@@ -661,3 +673,145 @@ def test_only_the_complete_worker_block_can_be_released(tmp_path, extra):
     else:
         assert result[ISSUE] == "retry_worker"
         assert lab.active("Developer")["card"] == sources(lab)[ISSUE]["id"]
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+@pytest.mark.parametrize("failure", ["comments", "unclear", "inventory"])
+def test_failed_reopen_never_releases_the_old_closure(tmp_path, blocked, failure):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    reason = f"Blocked by {ISSUE}. Wait for merge."
+    if blocked:
+        lab.tool("intake", issue=CHILD)
+        lab.engine.tick()
+        lab.act("Developer", "blocked", reason=reason)
+    lab.forge.issues[CHILD]["body"] = reason
+    apply(lab)
+    assert sources(lab)[CHILD]["waiting"] == [parent]
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    issue = lab.forge.issues[ISSUE]
+    issue.update(state="open", state_reason="reopened")
+    lab.boot()
+    replay = Replay(lab)
+    if failure == "comments":
+        replay.fail["demo/project/issues/1/comments", 1] = 503
+    elif failure == "inventory":
+        replay.fail["demo/project/issues", 1] = 503
+    else:
+        issue["body"] = "This depends on someone else."
+    result = apply(lab, replay)
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    assert result[CHILD] in {"retry", "inconsistent", "wait"}
+    assert sources(lab)[CHILD]["waiting"] == [parent]
+    assert lab.board()[parent]["closed"]
+    issue["labels"] = []
+    apply(lab)
+    lab.engine.tick()
+    assert not lab.pending and sources(lab)[CHILD]["waiting"] == [parent]
+    lab.forge.label(ISSUE, "build")
+    issue["body"] = ""
+    assert apply(lab)[ISSUE] == "reopen"
+    assert lab.board()[parent]["generation"] == 2
+    row = sources(lab)[CHILD]
+    assert row["waiting"] == row["dependencies"] == row["require_closed"] == [parent]
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.all("SELECT * FROM events WHERE kind='card.retry'")
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == parent
+
+
+@pytest.mark.parametrize("real_wait", [False, True])
+def test_recover_close_after_interrupted_observation(tmp_path, real_wait):
+    from galere.store import Error
+
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    lab.forge.pulls[PR]["merge_commit_sha"] = HEAD
+    if real_wait:
+        lab.forge.open(PAST, label="legacy")
+        lab.forge.issues[PAST].update(state="closed", state_reason="completed")
+        lab.tool("dependencies", card=card, dependencies=[PAST])
+    lab.forge.lose_close = True
+    with pytest.raises(Error, match="acknowledgement"):
+        lab.tool("close", card=card)
+    if real_wait:
+        lab.forge.issues[PAST]["state"] = "open"
+    replay = Replay(lab)
+    replay.fail["demo/project/issues/1/comments", 1] = 503
+    assert apply(lab, replay)[ISSUE] == "retry"
+    lab.boot()
+    apply(lab, preview=True)
+    assert lab.board()[card]["waiting"]
+    apply(lab)
+    apply(lab)
+    lab.reconcile_sources()
+    assert lab.board()[card]["phase"] == "verify"
+    if real_wait:
+        assert lab.board()[card]["waiting"] == [PAST]
+        with pytest.raises(Error, match="prerequisites"):
+            lab.tool("close", card=card)
+        lab.forge.issues[PAST]["state"] = "closed"
+        apply(lab)
+    assert not lab.board()[card]["waiting"]
+    lab.tool("close", card=card)
+    assert lab.board()[card]["closed"]
+    assert len([r for r in lab.trace if r.get("action") == "close"]) == 1
+
+
+@pytest.mark.parametrize("edit", ["quote", "unsigned", "base"])
+def test_stack_rechecks_current_developer_publication_and_base(tmp_path, edit):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    apply(lab)
+    assert sources(lab)[CHILD]["eligible"]
+    pull = lab.forge.pulls[PR]
+    body = pull["body"]
+    if edit == "quote":
+        pull["body"] = "> " + body
+    elif edit == "unsigned":
+        pull["body"] = ISSUE
+    else:
+        pull["base"]["ref"] = "unrelated"
+    result = apply(lab)
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    assert result[CHILD] == "inconsistent"
+    assert sources(lab)[CHILD]["waiting"] == [parent]
+    pull["base"]["ref"] = "main"
+    pull["body"] = body.replace("Refs ", "Original task ")
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_stack_keeps_published_parent_base_and_accepts_retarget_to_main(tmp_path, restart):
+    from .test_manager import review_again
+
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    parent = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    lab.forge.publish(lab.active("Developer"), base="library")
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept")
+    if restart:
+        review_again(lab, parent)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    apply(lab)
+    assert sources(lab)[CHILD]["eligible"]
+    lab.forge.pulls[PR]["base"]["ref"] = "main"
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
