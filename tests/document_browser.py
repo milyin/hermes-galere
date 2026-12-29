@@ -5,6 +5,7 @@ import re
 from unittest.mock import patch
 
 from playwright.sync_api import expect
+from ruamel.yaml import YAML
 
 from galere import documents, updates
 from galere.projects import History
@@ -73,7 +74,9 @@ def workflow(w, history):
     assert "Select one result from {{choices}}." in text
     assert "Help maintain our local workflow." in text
     assert "Preserve compatibility" in text and "Check the migration." in text
-    assert "operator:" not in text and "apps:" not in text
+    workflow_fields = YAML(typ="safe").load(text)
+    assert {"operator", "apps"}.isdisjoint(workflow_fields)
+    assert "{{operator}}" in workflow_fields["prompt_templates"]["operator"]
     w.audit("workflow-yaml")
     area.fill(text + "loop_limit: 2\n")
     w.click("Validate")

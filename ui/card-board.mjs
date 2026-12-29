@@ -56,7 +56,6 @@ export const defaultFilters = { scope: ['open'], hold: 'unparked' }
 export const allFilters = { scope: ['open', 'closed'] }
 
 export const byFact = {
-  project: (r) => r.project,
   pipeline: (r) => r.active_pipeline,
   step: (r) => r.node,
   worker: (r) => r.destination?.worker,
@@ -119,10 +118,9 @@ function matchesFacts(row, filters, matchesWait) {
   })
 }
 
-// Shortcuts carry the project they were opened from and leave the saved view intact.
-export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
-  const filters = shortcut?.key === 'All' ? allFilters
-    : shortcut ? { ...defaultFilters, project: shortcut.project } : saved
+// The header project applies equally to saved filters and temporary shortcuts.
+export function cardBoard(cards, saved, { project, shortcut, query = '', boardQuery = '' } = {}) {
+  const filters = shortcut?.key === 'All' ? allFilters : shortcut ? defaultFilters : saved
   const special = shortcuts.find((metric) => metric.shortcut === shortcut?.key)?.match
   const matchesWait = waitingFor(cards, filters.prerequisite)
   const customFilters = filters.scope.join() !== 'open' || filters.hold !== 'unparked' ||
@@ -133,7 +131,11 @@ export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
   const rows = cards
     .filter(
       (r) =>
-        (searching || ((!special || special(r)) && matchesFacts(r, filters, matchesWait))) &&
+        (searching || (
+          (!project || r.project === project) &&
+          (!special || special(r)) &&
+          matchesFacts(r, filters, matchesWait)
+        )) &&
         matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links)),
     )
     .sort(priorityOrder)

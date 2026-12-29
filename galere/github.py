@@ -615,6 +615,8 @@ class GitHub:
         result = []
         for n in range(1, 101):
             page = self.api(repo, f"{path}{sep}per_page=100&page={n}")
+            if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
+                raise Unavailable("GitHub returned an incomplete page. Retry the lookup.")
             result.extend(page)
             if len(page) < 100:
                 return result
@@ -635,7 +637,12 @@ class GitHub:
             if exc.status == 404:
                 return {}
             raise
-        if comparison.get("status") not in {"ahead", "behind", "diverged", "identical"}:
+        if not isinstance(comparison, dict) or comparison.get("status") not in {
+            "ahead",
+            "behind",
+            "diverged",
+            "identical",
+        }:
             raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
         return comparison
 
@@ -643,9 +650,16 @@ class GitHub:
         """Check that the reviewed commit is still integrated after the branch moved."""
         return self.comparison(repo, base, head).get("status") == "ahead"
 
+    def open_issues(self, repo):
+        label = quote(self.cfg["label"], safe="")
+        rows = self.pages(repo["name"], f"issues?state=open&labels={label}&sort=created&direction=asc")
+        return [row for row in rows if "pull_request" not in row]
+
     def issue_record(self, url):
         repo, _, number = reference(self.cfg, url, "issues")
         record = self.api(repo["name"], f"issues/{number}")
+        if not isinstance(record, dict):
+            raise Unavailable("GitHub did not return an issue record.")
         if record.get("pull_request"):
             raise Error("A pull request cannot be the intake source")
         return record
@@ -658,14 +672,22 @@ class GitHub:
 
     def pull_record(self, url):
         repo, _, number = reference(self.cfg, url, "pull")
-        return self.api(repo["name"], f"pulls/{number}")
+        record = self.api(repo["name"], f"pulls/{number}")
+        if not isinstance(record, dict):
+            raise Unavailable("GitHub did not return a pull request record.")
+        return record
 
-    def pull(self, url):
+    def pull(self, url, *, verify_counts=False):
         repo, _, number = reference(self.cfg, url, "pull")
         record = self.pull_record(url)
         record["reviews"] = self.pages(repo["name"], f"pulls/{number}/reviews")
-        record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
-        record["comments_log"].extend(self.pages(repo["name"], f"pulls/{number}/comments"))
+        conversation = self.pages(repo["name"], f"issues/{number}/comments")
+        inline = self.pages(repo["name"], f"pulls/{number}/comments")
+        if verify_counts:
+            for field, notes in (("comments", conversation), ("review_comments", inline)):
+                if field in record and record[field] != len(notes):
+                    raise Unavailable(f"The pull request {field} count changed during collection.")
+        record["comments_log"] = conversation + inline
         return record
 
     def head_pushed_at(self, pull):
@@ -677,6 +699,8 @@ class GitHub:
             return None
         ref = "refs/heads/" + head["ref"]
         events = self.api(repo, f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1")
+        if not isinstance(events, list) or (events and not isinstance(events[0], dict)):
+            raise Unavailable("GitHub did not return branch activity.")
         if events and events[0].get("ref") == ref and events[0].get("after") == head["sha"]:
             return events[0].get("timestamp")
         return None

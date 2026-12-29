@@ -107,7 +107,7 @@ export function Topics({ rows, compact = false, choose }) {
 }
 
 function Inbox({ params, change, choose, create, pages, page }) {
-  const { state, project } = useApp()
+  const { state, project, destination } = useApp()
   const before = pages.at(-1)
   const data = useQuery(
     'forum.list',
@@ -116,6 +116,10 @@ function Inbox({ params, change, choose, create, pages, page }) {
     params.query ? 200 : 0,
   )
   const link = params.card || params.repair
+  // A cross-project card may have no topics yet and won't be on the selected board.
+  const cardName = params.card && (
+    state.cards.find((c) => c.id === params.card)?.name || data?.rows[0]?.card_name || destination.cardName
+  )
   const audience = params.unread ? 'unread' : params.mine ? 'mine' : 'all'
   const filtered =
     link || params.project !== undefined || params.query || params.status !== 'open' || audience !== 'all'
@@ -174,7 +178,7 @@ function Inbox({ params, change, choose, create, pages, page }) {
       </Heading>
       {link && (
         <div className="gl-row">
-          {params.card && <Tag>Card <CardRef name={state.cards.find((c) => c.id === params.card)?.name} /></Tag>}
+          {params.card && <Tag>Card <CardRef name={cardName} /></Tag>}
           {params.repair && <Tag>Repair {id(params.repair)}</Tag>}
         </div>
       )}
@@ -220,6 +224,8 @@ function delayReason(state, project, member) {
 }
 
 function CardPicker({ cards, card, locked, choose }) {
+  const { destination } = useApp()
+  const linkedName = card === destination.card && destination.cardName
   return (
     <Input
       label="Link a card (optional)"
@@ -229,7 +235,7 @@ function CardPicker({ cards, card, locked, choose }) {
       options={[
         ['', cards ? 'No linked card' : 'Loading cards…'],
         ...(cards || []).map((c) => [c.id, cardLabel(c)]),
-        ...(card && !cards?.some((c) => c.id === card) ? [[card, 'Linked card']] : []),
+        ...(card && !cards?.some((c) => c.id === card) ? [[card, linkedName || 'Linked card']] : []),
       ]}
     />
   )
@@ -776,12 +782,11 @@ export function Forum() {
   const [params, filter] = useState(() => {
     if (destination?.filters) return destination.filters
     const { card, repair } = destination || {}
-    const which = card ? state.cards.find((c) => c.id === card) : state.repairs.find((r) => r.id === repair)
     return {
       status: card || repair || state.forum.closed_unread ? 'all' : 'open',
       card,
       repair,
-      project: which?.project,
+      project: card ? destination.project : state.repairs.find((r) => r.id === repair)?.project,
     }
   })
   const [pages, page] = useState([])

@@ -42,7 +42,7 @@ import {
   useApp,
   useQuery,
 } from './common'
-import { FilterFields, ListTable, SearchFilter, projectOptions } from './lists'
+import { FilterFields, ListTable, SearchFilter } from './lists'
 import { matchesSearch } from './search.mjs'
 import { Automation, Decisions, Metric, Resources } from './projects'
 import {
@@ -931,7 +931,7 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
 }
 
 function FactFilters({ filters, change, cards }) {
-  const { state } = useApp()
+  const { state, projectScope } = useApp()
   const boards = Object.values(state.boards)
   const names = (key) => boards.flatMap((b) => b[key])
   // Include captured definitions and retain a saved choice when its last card moves on.
@@ -941,7 +941,7 @@ function FactFilters({ filters, change, cards }) {
   }
   const check = (v) => state.catalog.checks[v]?.title || v
   const pipelines = state.projects.flatMap((p) => p.pipelines)
-  const prerequisites = prerequisiteOptions(cards, filters)
+  const prerequisites = prerequisiteOptions(cards, { ...filters, project: projectScope })
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
     prerequisites.set(filters.prerequisite, null)
   return (
@@ -953,7 +953,6 @@ function FactFilters({ filters, change, cards }) {
       />
       <div className="gl-list-options gl-card-filters">
         <FilterFields values={filters} change={change} fields={[
-          { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
           { key: 'pipeline', label: 'Pipeline', options: [
             ['', 'All pipelines'], ...choices('pipeline', pipelines),
           ] },
@@ -999,7 +998,7 @@ function FactFilters({ filters, change, cards }) {
 }
 
 export function Cards() {
-  const { state, open, destination, ctx, cardQuery, setCardQuery } = useApp()
+  const { state, open, projectScope, destination, ctx, cardQuery, setCardQuery } = useApp()
   const cards = state.allCards
   const disk = useQuery('workspace_usage', { project: '' }, 60000)
   const [boardQuery, setBoardQuery] = useState('')
@@ -1009,10 +1008,9 @@ export function Cards() {
   const storageKey = 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
-    const owner = saved.filters.project
-    if (owner && !state.projects.some((p) => p.id === owner))
-      return { ...saved, filters: { ...saved.filters, project: '' } }
-    return saved
+    // Older versions saved the project inside the Cards filter.
+    const { project, ...filters } = saved.filters
+    return { ...saved, filters }
   })
   // A project count opens with its own empty search. Dismissing it restores the saved view.
   const [shortcut, choose] = useState(destination)
@@ -1024,7 +1022,9 @@ export function Cards() {
   // Keep the original sublink mounted so toggling it off preserves keyboard focus.
   const visibleShortcuts = shortcuts.filter((m) =>
     metrics.includes(m) || m.shortcut === 'Decisions' || m.shortcut === destination?.key)
-  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, {
+    project: projectScope, shortcut, query, boardQuery,
+  })
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function applyToolbarSearch(value, target = toolbarSearch) {
@@ -1043,7 +1043,7 @@ export function Cards() {
     update({ filters })
   }
   const newCard = () => {
-    const project = state.projects.length === 1 ? state.project.id : filters.project
+    const project = state.projects.length === 1 ? state.project.id : projectScope
     if (project && state.boards[project]) open('edit', { project })
     else open('chooseProject')
   }
@@ -1114,7 +1114,7 @@ export function Cards() {
               <Button
                 key={key}
                 aria-pressed={shortcut?.key === key}
-                onClick={() => choose(shortcut?.key === key ? null : { key, project: filters.project, query })}
+                onClick={() => choose(shortcut?.key === key ? null : { key, query })}
               >
                 {name}
               </Button>
@@ -1435,7 +1435,7 @@ export function CardEditor({ row }) {
     }
     act(row ? 'card.edit' : 'card.create', { project: project.id, card: row?.id, ...fields }, (created) => {
       close()
-      if (!row) open('card', { card: created })
+      if (!row) open('card', { card: created, project: project.id })
     })
   }
   const pipelines = Object.keys(project.config.pipelines).filter(
@@ -1882,6 +1882,7 @@ export function CardSheet({ card, target }) {
   const disk = useQuery('workspace_usage', { card }, 15000)
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
+  const forumLink = { card, project: row.project, cardName: row.name }
   const saved = data.saved_workspaces || []
   const evidence = data.saved_evidence || []
   const send = (action, extra = {}, done) =>
@@ -2178,7 +2179,7 @@ export function CardSheet({ card, target }) {
           <Button
             tone="small"
             icon="plus"
-            onClick={() => go('Forum', { create: true, card, project: row.project })}
+            onClick={() => go('Forum', { ...forumLink, create: true })}
           >
             New topic
           </Button>
@@ -2187,7 +2188,7 @@ export function CardSheet({ card, target }) {
         <Topics rows={data.topics.rows} compact />
         {data.topics.before && (
           <div className="gl-line">
-            <Button tone="small" onClick={() => go('Forum', { card })}>
+            <Button tone="small" onClick={() => go('Forum', forumLink)}>
               All topics for this card
             </Button>
           </div>
@@ -2439,6 +2440,7 @@ export function Session({ run, card, info }) {
                   to: 'Technician',
                   run: meta.id,
                   card: row?.id,
+                  cardName: row?.name,
                   project: meta.project,
                 })
               }

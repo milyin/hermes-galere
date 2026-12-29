@@ -257,7 +257,13 @@ def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path
     lab.forge.open()
     folders = []
     reconciled = []
-    monkeypatch.setattr(Manager, "reconcile", lambda manager: reconciled.append(manager.project))
+    reconcile = Manager.reconcile
+
+    def observe(manager, check):
+        reconciled.append((manager.project, check))
+        return reconcile(manager, check)
+
+    monkeypatch.setattr(Manager, "reconcile", observe)
 
     def chat(store, run, log, check, *, github_commands):
         command = github_commands["demo/project"]
@@ -267,7 +273,7 @@ def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path
             next(arg.split("=", 1)[1] for arg in split(command) if arg.startswith("GH_CONFIG_DIR="))
         )
         assert (folder / "hosts.yml").is_file()
-        assert reconciled == ([] if forum else [lab.project])
+        assert reconciled == ([] if forum else [(lab.project, check)])
         assert ("api --paginate" in prompt) == (not forum)
         folders.append(folder)
         return "Done"

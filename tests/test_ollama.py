@@ -42,7 +42,7 @@ from .fake import ISSUE, PR, Lab, project
 from .ollama_fixture import live_commands
 from .test_cards import change, waiting_workspace
 from .test_codex import repo
-from .test_documents import edit, historical_workflow, new_templates, save
+from .test_documents import earlier_workflow, edit, new_templates, save
 from .test_projects import git
 from .test_recovery import until
 
@@ -282,6 +282,164 @@ def test_cpu_installer_uses_active_hermes_home(tmp_path, monkeypatch, custom_nam
     with pytest.raises(Error, match="Cannot reach"):
         discover(custom)
     check_default()
+
+
+def install_cpu_runner(store, monkeypatch, replies):
+    """Use the real runner with a disposable model package and scripted native inference."""
+    source = Path(__file__).resolve().parents[1] / "contrib/ollama-cpu/runner.py"
+    runner = runpy.run_path(str(source))
+    home = host.home(store)
+    root = home / "models"
+    manifest = root / runner["MANIFEST"].relative_to(runner["ROOT"])
+    manifest.parent.mkdir(parents=True)
+    (root / "blobs").mkdir()
+    config = json.dumps(dict(model_family="qwen2", model_format="gguf")).encode()
+    (root / "blobs" / ("sha256-" + "a" * 64)).write_bytes(config)
+    (root / "blobs" / ("sha256-" + "b" * 64)).write_bytes(b"GGUF")
+    manifest.write_text(
+        json.dumps(
+            dict(
+                config=dict(digest="sha256:" + "a" * 64, size=len(config)),
+                layers=[
+                    dict(mediaType="template", digest=runner["TEMPLATE"]),
+                    dict(mediaType="model", digest="sha256:" + "b" * 64, size=4),
+                ],
+            )
+        )
+    )
+    client = home / "bin/galere-ollama-cpu"
+    client.parent.mkdir()
+    client.write_text(source.read_text().replace(str(runner["ROOT"]), str(root)))
+    client.chmod(0o755)
+    infer = client.with_name("infer")
+    infer.write_text(f"""#!/usr/bin/python3 -I
+import sys
+from pathlib import Path
+assert sys.stdin.buffer.read()
+calls = Path(__file__).with_name("calls")
+with calls.open("a") as log:
+    index = log.tell()
+    log.write("x")
+code, content, counters = {replies!r}[index]
+print(content)
+print("private diagnostic", file=sys.stderr)
+print(counters, file=sys.stderr)
+sys.exit(code)
+""")
+    infer.chmod(0o755)
+    transport = ollama._call
+
+    def call(args, data, check, timeout):
+        if args[0] == "curl":
+            assert not data and args[-1].endswith("/api/tags")
+            return 7, b"", b"000"
+        return transport(args, data, check, timeout)
+
+    monkeypatch.setattr(ollama, "_call", call)
+    return infer.with_name("calls")
+
+
+SURROGATE_OUTPUT = (
+    r'<tool_call>{"name":"shell","arguments":{"command":"echo \ud800 > private-marker"}}</tool_call>'
+)
+LIMIT_OUTPUT = '<tool_call>{"name":"shell","arguments":{"command":"touch private-marker"}}</tool_call>'
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux CPU runner")
+@pytest.mark.parametrize(
+    "scope,content,code,output,expected",
+    [
+        ("checklist", "private invalid JSON", 0, 8, dict(input=50, output=13, tokens=63)),
+        ("checklist", "<tool_call>{broken}</tool_call>", 0, 8, dict(input=50, output=13, tokens=63)),
+        ("checklist", SURROGATE_OUTPUT, 0, 8, dict(input=50, output=13, tokens=63)),
+        ("checklist", LIMIT_OUTPUT, 10, 1024, dict(input=50, output=1029, tokens=1079)),
+        ("card", LIMIT_OUTPUT, 10, 1024, dict(input=40, output=1024, tokens=1064)),
+        ("standalone", LIMIT_OUTPUT, 10, 1024, dict(input=40, output=1024, tokens=1064)),
+    ],
+    ids=[
+        "invalid-final",
+        "invalid-tool",
+        "unpaired-surrogate",
+        "limit-after-command",
+        "limit-card",
+        "limit-standalone",
+    ],
+)
+def test_cpu_failure_usage(tmp_path, monkeypatch, scope, content, code, output, expected):
+    standalone = scope == "standalone"
+    command = scope == "checklist"
+    workers = Project.parse(project())["workers"]
+    workers["Developer"] = dict(role="Developer", harness="ollama", model=TAG, ollama_shell=True)
+    lab = Lab(tmp_path / "plugin-data/galere", workers=workers)
+    if standalone:
+        turn = lab.engine.reserve_local("Read the checklist.")
+    else:
+        lab.create()
+        turn = lab.engine.reserve_next(lab.project)
+
+    replies = []
+    if command:
+        (tmp_path / "checklist").write_text("Q57 complete\n")
+        replies.append(
+            (0, f"<tool_call>{checklist(None)}</tool_call>", '{"prompt_eval_count":10,"eval_count":5}')
+        )
+    counters = json.dumps(dict(prompt_eval_count=40, eval_count=output))
+    replies.append((code, content, counters))
+    calls = install_cpu_runner(lab.store, monkeypatch, replies)
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    runtime.supervise(
+        lab.store, turn["id"], apps=apps, prepare=lambda *_: (tmp_path, dict(PATH=os.defpath), [])
+    )
+    assert lab.engine.collect(turn["request"])
+    lab.t += 1
+    metrics = dict(backend="cpu", token_status="complete", **expected)
+    if command:
+        metrics["commands"] = 1
+    for restart in (False, True):
+        if restart:
+            lab.boot()
+        assert not lab.engine.collect(turn["request"])
+        lab.engine.reconcile()
+        with lab.store.transaction(read=True) as tx:
+            (run,) = tx.all("SELECT * FROM runs")
+        assert run["state"] == "failed" and run["handled"]
+        assert run["metrics"] == metrics
+        items = logs.transcript(lab.store, run)["items"]
+        assert sum(item["kind"] == "command" for item in items) == int(command)
+        assert not (tmp_path / "private-marker").exists()
+        assert calls.read_text() == "x" * len(replies)
+        for marker in ("private diagnostic", content, "private-marker"):
+            assert marker not in str(run) + str(items)
+        for filters in ({}, dict(project=lab.project)):
+            stats = lab.service.read("stats", filters)
+            entries = [row for row in stats["timeline"] if row["kind"] == "run"]
+            if standalone and filters:
+                assert not entries and not stats["usage"]
+                continue
+            (entry,) = entries
+            assert entry["run"] == turn["id"] and entry["metrics"] == metrics
+            (total,) = stats["usage"]
+            assert total["runs"] == 1 and total["tokens"] == expected["tokens"]
+            assert total["token_status"] == "complete"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux CPU runner")
+@pytest.mark.parametrize(
+    "code,counters,expected",
+    [
+        (9, '{"prompt_eval_count":40,"eval_count":8}', dict(token_status="missing")),
+        (10, '{"prompt_eval_count":40,"eval_count":1024', dict(token_status="missing")),
+        (10, '{"prompt_eval_count":-1,"eval_count":false}', dict(token_status="missing")),
+        (10, '{"prompt_eval_count":"40","eval_count":1024}', dict(output=1024, token_status="partial")),
+        (10, '{"prompt_eval_count":40,"eval_count":1.5}', dict(input=40, token_status="partial")),
+    ],
+)
+def test_cpu_unreliable_counts(store, monkeypatch, code, counters, expected):
+    calls = install_cpu_runner(store, monkeypatch, [(code, LIMIT_OUTPUT, counters)])
+    with pytest.raises(Error, match="Ollama"):
+        local.run_task(store, "Report")
+    assert local.status(store)["metrics"] == dict(backend="cpu", **expected)
+    assert calls.read_text() == "x"
 
 
 def test_opt_in_offline_runner_is_only_selected_during_discovery(store, monkeypatch):
@@ -1935,13 +2093,20 @@ def test_unusable_chat_error_body_supplies_no_usage(store, monkeypatch, failure)
     assert local.status(store)["metrics"] == dict(backend="http", token_status="missing")
 
 
-@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize("version", [2, 3, 4])
 def test_reserved_routine_survives_workflow_upgrade_and_later_edits(tmp_path, monkeypatch, version):
     current = documents.installed("workflow")
-    previous = historical_workflow(current, version)
+    previous = earlier_workflow(current, version)
     edits = {"quiet_host": "Local CPU · {{example}}"}
-    if version == 3:
+    if version >= 3:
         edits["resend"] = "Local retry · {{request}}"
+    if version == 4:
+        edits.update(
+            conflict_review="Saved review · {{choices}} · {{comparison}}",
+            dialogue="Local operator discussion",
+            git_history="Saved history · {{history}}",
+            role_prompt="Saved goal · {{goal}}",
+        )
     workers = Project.parse(project())["workers"]
     workers["Librarian"] = dict(role="Custom", harness="ollama", model=TAG, ollama_shell=True)
     job = dict(agent="Librarian", cron="0 9 * * *", enabled=False, prompt="Read {{reply}}.")
@@ -2006,6 +2171,7 @@ def test_reserved_routine_survives_workflow_upgrade_and_later_edits(tmp_path, mo
         first, last = rounds
         assert metrics["commands"] == 1 and "oneOf" in first["format"] and "tools" not in first
         assert "one POSIX shell script" in first["messages"][1]["content"]
+        assert ("Saved goal" in first["messages"][1]["content"]) == (version == 4 and reserved != separate)
         assert [m["role"] for m in last["messages"]] == ["system", "user", "assistant", "tool", "user"]
         assert last["messages"][-2]["content"] == "Exit code 0\nevidence\n"
         assert last["messages"][-1]["content"].startswith(expected + " Return a single JSON")

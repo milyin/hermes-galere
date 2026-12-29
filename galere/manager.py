@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import cards, conflicts, issue_dependencies, reports, roadmap, scheduler, steps
+from . import cards, conflicts, issue_dependencies, mergeability, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
@@ -55,6 +55,15 @@ def approval_links(urls, comment):
             raise InvalidAgreement("Supply one approval permalink per operator-authored PR")
         selected[url] = link
     return None, selected
+
+
+def needs_authorization(cfg, issue):
+    bots = {a["slug"].casefold() + "[bot]" for a in cfg["apps"].values()}
+    return (
+        actor(issue) != cfg["operator"].casefold()
+        and actor(issue) not in bots
+        and cfg["external_issues"] != "allow"
+    )
 
 
 def dependency_fields(tx, project, data, *, external=False):
@@ -123,7 +132,7 @@ class Manager:
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
-    def reconcile(self):
+    def reconcile(self, check=lambda: None):
         """Refresh tracked evidence before the scheduled Manager turn."""
         with self.store.transaction(read=True) as tx:
             if tx.project(self.project)["paused"]:
@@ -134,6 +143,8 @@ class Manager:
         conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
+        if self.cfg.get("mergeability_analysis"):
+            mergeability.reconcile(self, check)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -154,12 +165,7 @@ class Manager:
             if prev:
                 return prev["id"]
             raise Error("Only open issues with this installation's intake label are eligible")
-        bots = {a["slug"].casefold() + "[bot]" for a in self.cfg["apps"].values()}
-        if (
-            actor(issue) != self.operator
-            and actor(issue) not in bots
-            and self.cfg["external_issues"] != "allow"
-        ):
+        if needs_authorization(self.cfg, issue):
             evidence(issue["comments_log"], data.get("authorization"), self.operator)
         with self.store.transaction("GitHubManager") as tx:
             # A Manager turn can straddle a settings edit. Pick the route under

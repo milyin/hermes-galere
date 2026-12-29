@@ -43,6 +43,72 @@ def tab_in_filter(keyboard, control):
     tab_to(keyboard, control, limit=3)
 
 
+def check_project_selector(w, first, second):
+    """Follow Handbook through the header, then switch to Portside and back to the list."""
+    selector = w.root.get_by_role("combobox", name="Project", exact=True)
+    table = w.root.get_by_role("table", name="Projects")
+
+    def navigate(name):
+        w.root.locator("nav").get_by_role("button", name=name, exact=True).press("Enter")
+
+    def check_selector(value, enabled=True):
+        expect(selector).to_have_count(1)
+        expect(selector).to_have_value(value)
+        expect(selector).to_be_enabled(enabled=enabled)
+        expect(selector).to_be_in_viewport(ratio=1)
+        assert selector.bounding_box() == box
+
+    for width in (320, 1280):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        box = selector.bounding_box()
+
+        navigate("Cards")
+        selector.press("End")
+        check_selector(second)
+        expect(w.button("Open card Write the guide")).to_be_visible()
+        expect(w.button("Open card Write the feature")).to_have_count(0)
+        w.button("New card").press("Enter")
+        expect(w.dialog("New card")).to_contain_text("Galère adds HAND-")
+        w.page.keyboard.press("Escape")
+        expect(w.button("New card")).to_be_focused()
+        w.button("Filter").press("Enter")
+        expect(w.dialog("Filter").get_by_label("Project", exact=True)).to_have_count(0)
+        w.button("Done").press("Enter")
+        navigate("Merge Queues")
+        check_selector(second)
+        expect(w.root.locator(".gl-panel-title").get_by_role("link")).to_have_text(
+            ["team/docs", "team/guide"]
+        )
+        navigate("Stats")
+        for tab in ("Timeline", "Events", "Usage", "Replies", "Runs and skips", "Event journal"):
+            w.tab(tab)
+            check_selector(second)
+            if tab == "Runs and skips":
+                expect(w.root.locator(".gl-history-table tbody tr")).to_contain_text("HAND-42")
+        for page in ("Forum", "Settings"):
+            navigate(page)
+            check_selector(second, enabled=False)
+        navigate("Projects")
+        overview = w.root.get_by_role("tab", name="Overview")
+        expect(overview).to_be_focused()
+        expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
+        check_selector(second)
+        selector.press("p")
+        expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Portside")
+        expect(overview).to_be_focused()
+        check_selector(first)
+        selector.press("Home")
+        expect(table).to_be_visible()
+        expect(selector).to_be_focused()
+        check_selector("")
+
+    w.button("Portside").press("Enter")
+    w.button("All projects").press("Enter")
+    expect(table).to_be_visible()
+    expect(selector).to_be_focused()
+    return selector
+
+
 def check_project_focus(w, handbook, row):
     """Follow focus through both automation changes without targeting the next control."""
     keyboard = w.page.keyboard
@@ -182,7 +248,7 @@ def check_running_focus(w):
             home.now += 1
         home.engine.dispatch()
         w.button("Refresh").press("Enter")
-        w.nav("Projects")
+        w.project_list()
         w.button("Stats · Worker slots 2 / 2 · Harbor").press("Enter")
         w.field("Interval").select_option("3600")
         expect(rows).to_have_count(2)
@@ -311,9 +377,9 @@ def reopen_card(w, card, opener):
 
 def phone_edits(w, card, project, name, renamed, title, revised):
     keyboard = w.page.keyboard
-    w.button("Filter").press("Enter")
     if project:
         w.field("Project").select_option(project)
+    w.button("Filter").press("Enter")
     w.field("Search cards").fill(name)
     keyboard.press("Escape")
     opener = w.button("Open card " + title)
@@ -380,7 +446,7 @@ def toolbar_rename(w, card):
 
 
 def check_card_search(w, handbook=None):
-    """Use the Portside shortcut in List or the saved Handbook filter in Tree."""
+    """Use the Portside shortcut in List or the Handbook selection in Tree."""
     keyboard = w.page.keyboard
     toolbar = w.field("Search all cards")
     query = w.field("Search cards")
@@ -515,6 +581,8 @@ def scenarios(w):
     )
     expect(row).to_contain_text("release")
     expect(row.get_by_role("cell").nth(1).get_by_role("button")).to_have_text("1")
+    selector = check_project_selector(w, first, second)
+    w.page.set_viewport_size(dict(width=320, height=610))
     check_project_focus(w, second, row)
     w.audit("projects-phone")
     w.button("Portside").press("Enter")
@@ -527,22 +595,30 @@ def scenarios(w):
     expect(w.field("Project name")).to_have_value("Portside")
     compact_navigation(w)
     w.field("Project name").fill("Draft")
+    selector.press("End")
+    w.dialog("Discard changes").wait_for()
+    press("Cancel")
+    expect(selector).to_be_focused()
+    expect(selector).to_have_value(first)
+    expect(w.field("Project name")).to_have_value("Draft")
     tabs.last.press("Home")
     w.dialog("Discard changes").wait_for()
     press("Cancel")
     expect(w.field("Project name")).to_have_value("Draft")
     navigate("Cards")
     press("Discard changes")
+    expect(selector).to_have_value(first)
+    selector.select_option("")
     w.button("Open card Write the feature").wait_for()
     w.button("Open card Write the guide").wait_for()
     check_references(first, "PORT-42")
     check_references(second, "HAND-42")
     toolbar = w.field("Search all cards")
-    navigate("Projects")
+    w.project_list()
     press("Portside")
     press("Open cards 1")
     check_card_search(w)
-    navigate("Projects")
+    w.project_list()
     navigate("Cards")
     w.button("Tree").press("Enter")
     feature = w.button("Open card demo/project#42 Write the feature")
@@ -557,7 +633,7 @@ def scenarios(w):
     press("List")
     phone_edits(w, cards[second], second, "HAND-42", "HAND-edited", "Write the guide", "Draft the guide")
     toolbar_rename(w, cards[second])
-    navigate("Projects")
+    w.project_list()
     press("Open cards · Handbook · 1")
     phone_edits(w, cards[second], None, "HAND-revised", "HAND-42", "Draft the guide", "Write the guide")
     navigate("Projects")
@@ -587,6 +663,9 @@ def scenarios(w):
     w.root.get_by_role("tab", name="Timeline").press("End")
     w.root.get_by_role("tab", name="Event journal").press("ArrowLeft")
     history = w.root.locator(".gl-history-table tbody tr")
+    expect(history).to_have_count(1)
+    expect(history).to_contain_text("HAND-42")
+    selector.select_option("")
     expect(history).to_have_count(2)
     for project, name in ((first, "PORT-42"), (second, "HAND-42")):
         run = history.filter(has_text=name)
@@ -604,11 +683,14 @@ def scenarios(w):
     w.root.get_by_role("tab", name="Runs and skips").press("ArrowRight")
     expect(w.field("Project")).to_have_value(first)
     navigate("Cards")
+    expect(selector).to_have_value(first)
+    w.has("No cards match this view.")
+    selector.select_option(second)
     expect(feature).to_have_count(0)
     published.wait_for()
 
     def shortcut(label, *, overview):
-        navigate("Projects")
+        w.project_list()
         if overview:
             press("Portside")
             press(f"{label} 1")
@@ -625,6 +707,14 @@ def scenarios(w):
         toolbar.fill("HAND-42")
         expect(published).to_be_visible()
         expect(feature).to_have_count(0)
+        published.press("Enter")
+        expect(w.dialog("Card HAND-42")).to_contain_text(cards[second])
+        press("Edit")
+        expect(w.dialog("Edit card")).to_contain_text("Galère adds HAND-")
+        w.page.keyboard.press("Escape")
+        w.page.keyboard.press("Escape")
+        expect(published).to_be_focused()
+        expect(selector).to_have_value(first)
         toolbar.fill("42")
         expect(feature).to_be_visible()
         expect(published).to_be_visible()
@@ -650,13 +740,15 @@ def scenarios(w):
         expect(w.field("Project")).to_have_value(first)
         expect(w.button(label)).to_have_attribute("aria-pressed", "true")
         press(label)
-        expect(w.field("Project")).to_have_value(second)
+        expect(w.field("Project")).to_have_value(first)
         w.page.keyboard.press("Escape")
         expect(w.button("Filter")).to_be_focused()
+        w.has("No cards match this view.")
+        selector.select_option(second)
         expect(feature).to_have_count(0)
         expect(published).to_be_visible()
 
-    # A saved project and a duplicate issue number must not redirect either shortcut.
+    # A saved query and a duplicate issue number must not redirect either shortcut.
     completed = home.service.operator(
         "card.create", dict(project=first, title="Earlier task", links={"task": "work:earlier"})
     )
@@ -671,7 +763,7 @@ def scenarios(w):
         w.page.set_viewport_size(dict(width=width, height=700))
         shortcut("Open cards", overview=width == 320)
         shortcut("Processing", overview=width == 1280)
-        navigate("Projects")
+        w.project_list()
         if width == 320:
             press("Stats · Worker slots 1 / 1 · Portside")
         else:
@@ -708,7 +800,7 @@ def scenarios(w):
     press("Refresh")
     w.has("No cards in this interval are running now.")
     expect(running).to_be_checked()
-    navigate("Projects")
+    w.project_list()
     press("Portside")
     press("Stats · Worker slots 0 / 1")
     w.has("No cards in this interval are running now.")
@@ -754,7 +846,7 @@ def scenarios(w):
         "configure",
         dict(project=second, revision=project["revision"], config=cfg, rename_pipelines={"develop": "build"}),
     )
-    navigate("Projects")
+    w.project_list()
     press("Portside")
     expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Portside")
     original_run()
@@ -764,6 +856,7 @@ def scenarios(w):
     # The combined board must still open Handbook's captured develop route,
     # even with Portside selected and Handbook's saved route renamed.
     navigate("Cards")
+    w.field("Search all cards").fill("HAND-42")
     row = w.root.get_by_role("row").filter(has_text="Publish the guide")
     links = row.get_by_role("button", name="develop / develop")
     expect(links).to_have_count(2)
@@ -775,13 +868,14 @@ def scenarios(w):
         w.page.keyboard.press("Escape")
         expect(link).to_be_focused()
 
-    navigate("Projects")
+    w.project_list()
     press("Portside")
     expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Portside")
     with patch("galere.host.unregister"):
         home.service.remove(second)
     press("Refresh")
     navigate("Stats")
+    selector.select_option("")
     w.root.get_by_role("tab", name="Runs and skips").press("Enter")
     removed = history.filter(has_text="Removed project")
     expect(removed).to_contain_text("HAND-42")
@@ -808,7 +902,7 @@ def scenarios(w):
         home.engine.dispatch()
     (reserved,) = launch.call_args.args
     press("Refresh")
-    navigate("Projects")
+    w.project_list()
     expect(w.button("Processing · Portside · 1")).to_be_visible()
     press("Stats · Worker slots 1 / 1 · Portside")
     w.has("No cards in this interval are running now.")
@@ -824,7 +918,7 @@ def scenarios(w):
     retry = home.pending[-1]
     assert retry["state"] == "running" and retry["context"]["pending_check"]
     press("Refresh")
-    navigate("Projects")
+    w.project_list()
     expect(w.button("Processing · Portside · 0")).to_be_visible()
     expect(w.button("Verifying reply 1 · Portside")).to_be_visible()
     press("Stats · Worker slots 0 / 1 · Portside")

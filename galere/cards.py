@@ -5,7 +5,17 @@ from __future__ import annotations
 import re
 from collections import defaultdict, deque
 
-from . import card_names, forum, issue_dependencies, loops, ollama_shell, protocol, steps, terminal
+from . import (
+    card_names,
+    forum,
+    issue_dependencies,
+    loops,
+    mergeability,
+    ollama_shell,
+    protocol,
+    steps,
+    terminal,
+)
 from . import pipelines as flow
 from .github import canonical
 from .store import Error, encode
@@ -978,6 +988,8 @@ def advance(
                 url=refs["question"],
             )
     else:
+        if feedback and "rework" in feedback and steps.has(flow.step(new), "delivery"):
+            mergeability.record(tx, row["project"], feedback["rework"])
         node = flow.step(snap)
         if "worker" in node:
             keep = not steps.has(node, "plan") or steps.publication(node, result) == "plan"

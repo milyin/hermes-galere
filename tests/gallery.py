@@ -127,7 +127,7 @@ def stalled_cards(w, folder):
     expect(stalled).to_have_attribute("aria-pressed", "false")
     w.page.keyboard.press("Escape")
     expect(board.locator("tbody tr")).to_have_count(3)
-    w.nav("Projects")
+    w.project_list()
     w.click("Ready to start · Portside · 1")
     expect(board.locator("tbody tr")).to_have_count(1)
     expect(board).to_contain_text("Document the new format")
@@ -703,10 +703,14 @@ def gallery(w, folder):
     capture("running-cards", 560, width=1000)
     w.nav("Project")
     capture("project-navigation", 388, width=668)
+    analysis = w.field("Analyze recurring merge conflicts")
+    expect(analysis).not_to_be_checked()
+    analysis.check()
     w.field("Project priority").fill("9")
     w.click("Save changes")
     w.has("Saved to project Git")
     assert w.home.overview()["project"]["config"]["priority"] == 9
+    assert w.home.overview()["project"]["config"]["mergeability_analysis"] is True
     capture("project-priority")
     w.click("Add GitHub repository")
     w.field("GitHub repository 2").fill("portside/docs")
@@ -872,7 +876,7 @@ def gallery(w, folder):
     )
     w.home.service.projects.pause(tools, False)
     w.click("Refresh")
-    w.nav("Projects")
+    w.project_list()
     w.has("Build tools")
     expect(decisions.filter(has_text="Link failed checks")).to_contain_text("PORT-43")
     capture("projects", 640)
@@ -884,12 +888,24 @@ def gallery(w, folder):
     w.click("Filter")
     w.click("Restore defaults")
     w.click("Done")
+    w.field("Project").select_option("")
     w.has("Publish the migration checklist")
     capture("all-cards")
-    w.nav("Projects")
+    w.project_list()
     w.click("Awaiting approval 2 · Portside")
     expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(2)
     capture("project-approvals", 500, width=1180)
+
+    w.field("Search all cards").fill("HAND-73")
+    w.click("Open card Publish the migration checklist")
+    w.click("New topic")
+    w.click("Cancel")
+    w.button("Copy card name HAND-73").wait_for()
+    w.click("New topic")
+    expect(w.root.locator(".gl-project-selector option:checked")).to_have_text("Portside")
+    expect(w.root.locator("main").get_by_label("Project", exact=True)).to_have_value(handbook)
+    expect(w.field("Link a card (optional)").locator("option:checked")).to_contain_text("HAND-73")
+    capture("forum-card-owner", 580)
     assert not w.failures
 
 
@@ -928,16 +944,15 @@ def pipeline_guide(w, folder):
     w.nav("Team")
     w.page.mouse.move(1, 1)
     w.audit("team")
-    w.field("Template").select_option("ollama_after_tool")
-    w.page.evaluate("document.activeElement?.blur()")
-    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
-        path=folder / "ollama-prompts.png"
-    )
-    w.field("Template").select_option("quiet_host")
-    w.page.evaluate("document.activeElement?.blur()")
-    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
-        path=folder / "conditional-prompts.png"
-    )
+    conditional = w.root.locator(".gl-panel").filter(has_text="Conditional prompts")
+    for key, name in (
+        ("quiet_host", "conditional-prompts"),
+        ("conflict_review", "conflict-review"),
+        ("ollama_after_tool", "ollama-prompts"),
+    ):
+        w.field("Template").select_option(key)
+        w.page.evaluate("document.activeElement?.blur()")
+        conditional.screenshot(path=folder / (name + ".png"))
     correction_guide(w, folder)
     w.root.locator(".gl-panel").filter(has_text="Each Worker has separate checkouts").screenshot(
         path=folder / "team.png"

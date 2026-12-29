@@ -26,7 +26,7 @@ def components(run, user, *, earlier=(), backend="http", secrets=()):
         return dict(role=role, content=logs.redact(text, secrets))
 
     def render(name, **values):
-        return prompt_templates.project_text(ctx, name, **values)
+        return prompt_templates.ollama_text(ctx, name, **values)
 
     if not run["project"]:
         system = prompt_templates.local_system(ctx)

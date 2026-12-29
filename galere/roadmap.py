@@ -405,7 +405,8 @@ def _completed(row, observed, operator):
     return bool(accepted.get("comment"))
 
 
-def _sync(manager, row, issue, heads):
+def observe(manager, row, issue, heads, *, verify=False):
+    """Read the current plan and closure without applying changes to the card."""
     old = row.get("plan", {})
     reason = ""
     report = observed = None
@@ -415,8 +416,8 @@ def _sync(manager, row, issue, heads):
         # A malformed replacement cannot silently discharge the previous list.
         plan = dict(old, candidate=None, status="tracking") if old else {}
         reason = str(exc)
+    states = outcomes(manager, plan, verify=verify) if plan else {}
     if plan:
-        outcomes(manager, plan)
         if old.get("revision") == plan["revision"] and old.get("assessed_at"):
             plan["assessed_at"] = old["assessed_at"]
         if not old.get("candidate") and row["phase"] == "tracking":
@@ -440,6 +441,14 @@ def _sync(manager, row, issue, heads):
                 )
     elif old and not reason:
         reason = "The signed plan is missing. Publish a current assessment."
+    return dict(plan=plan, subtasks=states, report=report, closure=observed, reason=reason)
+
+
+def _sync(manager, row, issue, heads):
+    old = row.get("plan", {})
+    observation = observe(manager, row, issue, heads)
+    plan, reason = observation["plan"], observation["reason"]
+    report, observed = observation["report"], observation["closure"]
     with manager.store.transaction("GitHubManager") as tx:
         fresh = tx.card(row["id"], manager.project)
         manager.check_settings(tx, fresh)
