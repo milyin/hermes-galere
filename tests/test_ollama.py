@@ -303,6 +303,9 @@ sys.exit(code)
     return infer.with_name("calls")
 
 
+SURROGATE_OUTPUT = (
+    r'<tool_call>{"name":"shell","arguments":{"command":"echo \ud800 > private-marker"}}</tool_call>'
+)
 LIMIT_OUTPUT = '<tool_call>{"name":"shell","arguments":{"command":"touch private-marker"}}</tool_call>'
 
 
@@ -312,11 +315,19 @@ LIMIT_OUTPUT = '<tool_call>{"name":"shell","arguments":{"command":"touch private
     [
         ("checklist", "private invalid JSON", 0, 8, dict(input=50, output=13, tokens=63)),
         ("checklist", "<tool_call>{broken}</tool_call>", 0, 8, dict(input=50, output=13, tokens=63)),
+        ("checklist", SURROGATE_OUTPUT, 0, 8, dict(input=50, output=13, tokens=63)),
         ("checklist", LIMIT_OUTPUT, 10, 1024, dict(input=50, output=1029, tokens=1079)),
         ("card", LIMIT_OUTPUT, 10, 1024, dict(input=40, output=1024, tokens=1064)),
         ("standalone", LIMIT_OUTPUT, 10, 1024, dict(input=40, output=1024, tokens=1064)),
     ],
-    ids=["invalid-final", "invalid-tool", "limit-after-command", "limit-card", "limit-standalone"],
+    ids=[
+        "invalid-final",
+        "invalid-tool",
+        "unpaired-surrogate",
+        "limit-after-command",
+        "limit-card",
+        "limit-standalone",
+    ],
 )
 def test_cpu_failure_usage(tmp_path, monkeypatch, scope, content, code, output, expected):
     standalone = scope == "standalone"

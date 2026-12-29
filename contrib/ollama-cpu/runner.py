@@ -67,6 +67,10 @@ def chatml(request):
     return "".join(parts) + "<|im_start|>assistant\n"
 
 
+def encode(response):
+    return json.dumps(response, ensure_ascii=False).encode("utf-8")
+
+
 def infer(model, request):
     if request["model"] != TAG + ":local" or request["stream"] is not False:
         raise ValueError
@@ -92,11 +96,12 @@ def infer(model, request):
     }
     # Deliver errors as complete responses without generated text or tool calls.
     if result.returncode == 10:
-        return dict(error="CPU output limit reached", **counters)
+        return encode(dict(error="CPU output limit reached", **counters))
     try:
-        return reply(request, result, counters)
+        # JSON escapes can decode to unpaired surrogates. Encode before writing any bytes.
+        return encode(reply(request, result, counters))
     except (ValueError, RecursionError):
-        return dict(error="Invalid CPU reply", **counters)
+        return encode(dict(error="Invalid CPU reply", **counters))
 
 
 def reply(request, result, counters):
@@ -113,11 +118,8 @@ def reply(request, result, counters):
 def main():
     model = weights()
     if sys.argv[1:] == ["/api/tags"]:
-        return {
-            "models": [
-                dict(name=TAG, model=TAG, size=model.stat().st_size, capabilities=["completion", "tools"])
-            ]
-        }
+        info = dict(name=TAG, model=TAG, size=model.stat().st_size, capabilities=["completion", "tools"])
+        return encode({"models": [info]})
     if sys.argv[1:] == ["/api/chat"]:
         return infer(model, json.load(sys.stdin))
     raise ValueError
@@ -125,6 +127,6 @@ def main():
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(), ensure_ascii=False))
+        sys.stdout.buffer.write(main() + b"\n")
     except (ValueError, KeyError, TypeError, OSError, IndexError, RecursionError):
         raise SystemExit(2) from None
