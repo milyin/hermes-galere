@@ -711,9 +711,9 @@ class Manager:
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
             proof = self._delivery_evidence(row, url, pull, decision, selected.get(url), direct)
-            if reason := conflicts.check(self, row["id"], url, pull):
-                conflicts.revise(self, row, reason)
-                raise InvalidAgreement(reason)
+            if conflict := conflicts.check(self, row["id"], url, pull):
+                conflicts.revise(self, row, conflict)
+                raise InvalidAgreement(conflict["reason"])
             accepted["pulls"][url] = {
                 "head": pull["head"]["sha"],
                 **proof,

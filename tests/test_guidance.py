@@ -470,7 +470,7 @@ def test_documented_configuration_matches_the_project_template():
     public["resources"][0].update(yaml.load(merge))
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
-    template.update(yaml.load(conditional))
+    template["prompt_templates"].update(yaml.load(conditional)["prompt_templates"])
     examples = yaml.load(workers)["workers"]
     assert set(examples) - set(template["workers"]) == {"Librarian"}
     template["workers"]["Librarian"] = examples.pop("Librarian")

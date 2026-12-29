@@ -166,11 +166,11 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `2` | File format of `workflow.yaml`. [Version 1 remains readable](#upgrading-an-existing-workflow). |
+| `version` | Integer `3` | File format of `workflow.yaml`. [Versions 1 and 2 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
-| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required in version 2. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
+| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required from version 2. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
 | `operations` | Map of up to 4,096 Worker operations | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
 | `choice_presets` | Map of up to 128 choices, empty | Starting text and required fields for new choices. Copies remain independent. |
 | `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
@@ -198,11 +198,21 @@ prompt_templates:
 
 A template accepts only the slots listed in Team. Use each exactly once. Write `\{{example}}` to show the literal placeholder in addition to the filled example. Single braces and JSON objects are ordinary text. Values are inserted once, so braces in runtime data stay literal. Expressions, attribute access and undeclared names fail validation. The separate `{{choices}}` slot in operation prompts still inserts the choices once.
 
+### Editing a retry
+
+A Reviewer who returns `{}` gets a correction at `/status`. In **Workflow → Team → Conditional prompts**, select **reply status** to edit the sentence. Keep `{{choices}}` once. For example, after renaming `accept` to `verified`, the correction lists `verified` alongside the other results for that step. The slot contains result names only.
+
+[![Team showing the reply status template and its choices slot](images/correction-prompt.png)](images/correction-prompt.png)
+
+The **correction** template combines the safe field path and the selected guidance. Other entries cover missing publications, invalid JSON, workspace checks and changed approval. Edit **resend** to change how a Worker checks for earlier work after an interruption. Its `{{request}}` slot gets the current ID. Card retries get a new ID and scheduled corrections keep the reserved ID. Editing these instructions leaves the retry budget, publication checks and approval rules in force.
+
 ### Upgrading an existing workflow
 
-A version 1 workflow and its accepted template remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update) to see `prompt_templates.quiet_host`, merge the new version into the draft and inspect local edits. **Save changes** adopts the result for this project. For a version 1 file imported into a project whose base is already current, copy the new group from the installed template and change the workflow version to 2 in the same draft.
+Existing workflows and accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update) to see the new entries, merge the new version into the draft and inspect local edits. **Save changes** adopts the result for this project. For an older file imported into a project whose base is already current, copy the missing entries from the installed template and change the workflow version to 3 in the same draft.
 
-Before this format, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
+Version 2 added `prompt_templates.quiet_host`. Version 3 adds editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
+
+Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 
 A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. A scheduled GitHub Manager keeps the reserved role, profile additions and Forum text even if you edit them before the model runs. Opening a separate chat uses the current settings.
 

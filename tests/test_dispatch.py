@@ -969,6 +969,7 @@ def test_timeline_quiet_host_waits_and_resumptions_after_lost_reply(tmp_path, mo
 
 def test_lost_quiet_reply_needs_fresh_load_and_preserves_continuation(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
+    change(lab, lambda c: c["prompt_templates"].update(reply_lost="Saved loss", resend="Resume {{request}}"))
     card = lab.create()
     lab.engine.dispatch()
     reason = "Continue with block five."
@@ -982,6 +983,7 @@ def test_lost_quiet_reply_needs_fresh_load_and_preserves_continuation(tmp_path, 
     lab.engine.tick(timers=False)
     assert not lab.pending and len(samples) == 1
     assert lab.board()[card]["stop"] == "quiet_host"
+    change(lab, lambda c: c["prompt_templates"].update(reply_lost="Revised loss"))
     lab.boot()
     lab.t += 60
     lab.engine.tick(timers=False)
@@ -991,7 +993,11 @@ def test_lost_quiet_reply_needs_fresh_load_and_preserves_continuation(tmp_path, 
     assert retry["context"]["reason"] == reason
     error = retry["context"]["previous_error"]
     assert "Process exited" in error
-    assert reason in lab.trace[-1]["prompt"] and error in lab.trace[-1]["prompt"]
+    prompt = lab.trace[-1]["prompt"]
+    assert reason in prompt and "Saved loss" in prompt and "Revised loss" not in prompt
+    assert (
+        error not in prompt and "Resume " + retry["request"] in prompt and retry["request"] != lost["request"]
+    )
     assert not samples
 
 
