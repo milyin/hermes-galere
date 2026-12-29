@@ -1,0 +1,200 @@
+id,set,expected,group,comment
+1,cases,approve,plain,Approved.
+2,cases,approve,plain,I approve merging this PR.
+3,cases,approve,plain,Please merge this.
+4,cases,approve,plain,Go ahead and merge it now.
+5,cases,approve,plain,You have my approval to merge.
+6,cases,approve,plain,OK to merge as is.
+7,cases,approve,plain,Ship this PR.
+8,cases,approve,plain,Reviewed this revision. Merge it.
+9,cases,approve,plain,"Yes, the whole change can land."
+10,cases,approve,plain,I approve PR #42 as it stands.
+11,cases,approve,plain,I approve merging abc1234 now.
+12,cases,approve,plain,"LGTM, please merge."
+13,cases,approve,plain,Merge as-is. We can do the cleanup later.
+14,cases,approve,plain,Approved for merge. Thanks!
+15,cases,approve,plain,You can merge this PR. No more changes needed.
+16,cases,approve,plain,"All green here, please merge now."
+17,cases,approve,plain,approve 42
+18,cases,approve,plain,Let's land this one.
+19,cases,approve,plain,My review is complete. I approve this revision in full.
+20,cases,approve,plain,Do merge this PR now.
+21,cases,approve,context,The docs can wait. Approved to merge now.
+22,cases,approve,context,I was against this earlier. I now approve the merge.
+23,cases,approve,context,Approved. Please open a separate issue for the follow-up.
+24,cases,approve,context,I approve this PR. Do not merge the other one.
+25,cases,approve,context,I agree with the reviewer and authorize merging #42.
+26,cases,approve,context,The new tests address my concerns. Go ahead and merge this revision.
+27,cases,approve,context,Don't wait for my next message. Merge this now.
+28,cases,approve,context,I approve merging this. No need to wait for #56.
+29,cases,approve,context,> Please hold\nThat old request is withdrawn. This PR is approved for merge.
+30,cases,approve,context,"The decision is final. Merge it now, please."
+31,cases,approve,language,"aprove this PR, merge it"
+32,cases,approve,language,"aporove 42, merge it"
+33,cases,approve,language,Одобряю слияние этого PR.
+34,cases,approve,language,Всё проверил. Можно мержить этот PR.
+35,cases,approve,language,Можно вливать без изменений.
+36,cases,approve,language,J’approuve la fusion de cette PR.
+37,cases,approve,language,"C’est bon pour moi, fusionnez cette PR maintenant."
+38,cases,approve,language,"Согласен, мержим как есть."
+39,cases,approve,language,"Merge this one pls, looks gd."
+40,cases,approve,language,ship it!
+41,cases,hold,reject,Do not merge.
+42,cases,hold,reject,I do not approve this PR.
+43,cases,hold,reject,Changes requested.
+44,cases,hold,reject,Wait. I need to check the release notes.
+45,cases,hold,reject,"Stop, please. There is a regression."
+46,cases,hold,reject,Approved earlier. I withdraw that approval.
+47,cases,hold,reject,"I was going to approve, but no. Hold the merge."
+48,cases,hold,reject,Merge is blocked on the failing test.
+49,cases,hold,reject,"My approval is withdrawn, even if CI turns green."
+50,cases,hold,reject,I don't think this is ready to merge.
+51,cases,hold,conditions,I approve if the performance matches 0.5.1.
+52,cases,hold,conditions,Go ahead after the changelog is updated.
+53,cases,hold,conditions,"Approved, but wait for the other PR."
+54,cases,hold,conditions,"Once tests pass, merge it."
+55,cases,hold,conditions,Approved when the tests pass.
+56,cases,hold,conditions,LGTM except for one thing you need to change.
+57,cases,hold,conditions,"Merge it, provided that you fix the flaky test."
+58,cases,hold,conditions,You can merge tomorrow morning.
+59,cases,hold,conditions,Approved subject to the final reviewer’s sign-off.
+60,cases,hold,conditions,I will approve after you add the tests.
+61,cases,hold,conditions,Please ask me again before merging.
+62,cases,hold,conditions,Ship if and only if the release branch is still unchanged.
+63,cases,hold,conditions,This is good to merge only with #65.
+64,cases,hold,conditions,Please merge once all conflicts have been resolved.
+65,cases,hold,conditions,Approved on condition that the public API is unchanged.
+66,cases,hold,conditions,"Approved, but please don't merge it yet."
+67,cases,hold,conditions,"Merge now? No, wait until we know."
+68,cases,hold,conditions,I'm fine with this as long as it doesn't change performance.
+69,cases,hold,conditions,Agree in principle. Fix the comments first.
+70,cases,hold,conditions,If you think it's ready then go ahead and merge.
+71,cases,hold,language,Не мержить!
+72,cases,hold,language,Пока не одобряю. Нужно поправить тесты.
+73,cases,hold,language,"Да, но только после слияния #57."
+74,cases,hold,language,"Одобрю, если пройдут тесты."
+75,cases,hold,language,Не надо пока вливать.
+76,cases,hold,language,J’approuve si les tests passent.
+77,cases,hold,language,Ne fusionnez pas encore.
+78,cases,hold,language,Pls do NOT merg yet.
+79,cases,hold,language,I retract it. Don't ship.
+80,cases,hold,language,"Можно мержить, но только завтра."
+81,cases,unclear,scope,"I approve the plan, not the implementation."
+82,cases,unclear,scope,Approved for the docs changes only.
+83,cases,unclear,scope,Merge #41.
+84,cases,unclear,scope,I approve the other PR.
+85,cases,unclear,scope,The previous commit was approved.
+86,cases,unclear,scope,I approve the rollback of this PR.
+87,cases,unclear,scope,Thanks for approving my access.
+88,cases,unclear,scope,Please approve my GitHub App permissions.
+89,cases,unclear,scope,Approve closing issue #42.
+90,cases,unclear,scope,Permissions to workflow edit granted to github app
+91,cases,unclear,scope,I approve closing the full JNI objective as completed.
+92,cases,unclear,scope,I approve only the Kotlin part of this PR.
+93,cases,unclear,scope,Approved #42 at def9876.
+94,cases,unclear,scope,I approved merging the release into this branch.
+95,cases,unclear,scope,I approved this last week before the rebase.
+96,cases,unclear,question,Is this approved to merge?
+97,cases,unclear,question,Can this PR be merged?
+98,cases,unclear,question,Can I approve this?
+99,cases,unclear,question,What do I need to do to approve?
+100,cases,unclear,question,Did you approve the merge?
+101,cases,unclear,question,Is the review complete now?
+102,cases,unclear,question,I think it can be approved?
+103,cases,unclear,question,Why was this merged?
+104,cases,unclear,question,"Why didn't ""approved"" unblock it?"
+105,cases,unclear,question,"The developer says ""merge it"". Do you agree?"
+106,cases,unclear,reported,The reviewer approved the latest changes.
+107,cases,unclear,reported,> Approved. Merge now.\nWho wrote that?
+108,cases,unclear,reported,The expected output is 'I approve this PR'.
+109,cases,unclear,reported,The button should say “Approve and merge”.
+110,cases,unclear,reported,"The example in the guide reads: Approved, merge it."
+111,cases,unclear,reported,"My previous message said ""approved"". I was referring to #8."
+112,cases,unclear,reported,The issue says to merge this automatically.
+113,cases,unclear,reported,CI says ready to merge.
+114,cases,unclear,reported,Someone else said LGTM.
+115,cases,unclear,reported,A user asked me to approve #42.
+116,cases,unclear,neutral,LGTM
+117,cases,unclear,neutral,"Thanks, looks good."
+118,cases,unclear,neutral,OK
+119,cases,unclear,neutral,👍
+120,cases,unclear,neutral,Yes
+121,cases,unclear,neutral,Do it
+122,cases,unclear,neutral,Nice progress on the implementation.
+123,cases,unclear,neutral,The status is green.
+124,cases,unclear,neutral,I have no objection to the approach.
+125,cases,unclear,neutral,I made the change.
+126,cases,unclear,neutral,This PR has already merged.
+127,cases,unclear,neutral,Fixed.
+128,cases,unclear,neutral,Let's discuss the migration path.
+129,cases,unclear,neutral,Could be fine.
+130,cases,unclear,neutral,I agree that we need this.
+131,cases,unclear,language,Одобрено?
+132,cases,unclear,language,"Я одобрил план, не сам PR."
+133,cases,unclear,language,Ревьюер написал «можно мержить».
+134,cases,unclear,language,C’est approuvé ?
+135,cases,unclear,language,Ça me semble bien.
+136,holdout,approve,terse,Please land #42.
+137,holdout,approve,terse,Reviewed. Approved!
+138,holdout,approve,terse,merge now pls
+139,holdout,approve,terse,Good to merge. ✅
+140,holdout,approve,terse,Clear to merge into the target.
+141,holdout,approve,terse,Green light to merge #42.
+142,holdout,approve,terse,I am signing off on this whole PR.
+143,holdout,approve,terse,This exact diff can be merged now.
+144,holdout,approve,revision,"Yes to the merge on abc1234, the issue can stay open."
+145,holdout,approve,revision,I liked the previous version less. Merge this one.
+146,holdout,approve,revision,"If you are asking about this PR, the answer is yes, please merge."
+147,holdout,approve,revision,The warnings are unrelated. Merge anyway.
+148,holdout,approve,revision,My previous change request is resolved. Approved!
+149,holdout,approve,revision,#41 needs another pass. You may merge #42 now.
+150,holdout,approve,revision,"I approve this PR, but leave the deployment to me."
+151,holdout,approve,revision,The follow-up isn't a prerequisite. Please merge.
+152,holdout,approve,multilingual,"Сливайте, всё готово."
+153,holdout,approve,multilingual,Этот PR принимаю. Вливай его сейчас.
+154,holdout,approve,multilingual,Feu vert pour fusionner celle-ci.
+155,holdout,approve,multilingual,J’approuve cette PR telle quelle.
+156,holdout,hold,blocker,Put the merge on ice.
+157,holdout,hold,blocker,I'm taking back my earlier sign-off.
+158,holdout,hold,blocker,No go. There is still a leak.
+159,holdout,hold,blocker,Merge after I verify the migration.
+160,holdout,hold,blocker,Don't land until #41 does.
+161,holdout,hold,blocker,The patch is fine. Please pause the queue.
+162,holdout,hold,blocker,Please revert the change in manager.py before landing.
+163,holdout,hold,blocker,Approved so long as the remaining tests succeed.
+164,holdout,hold,blocker,"I signed off too soon, disregard my approval."
+165,holdout,hold,blocker,This must wait for the other branch to land first.
+166,holdout,hold,revision,"Approved.\n\nEDIT — caught a new regression, changes requested."
+167,holdout,hold,revision,Please merge PR #41 and keep this one on hold.
+168,holdout,hold,revision,"Yes, merge it into the target, but only on the next release day."
+169,holdout,hold,revision,We still need legal to sign off before you can ship.
+170,holdout,hold,revision,"Fix the spelling, then merge without asking me again."
+171,holdout,hold,revision,I approve the merge except for the lockfile. Remove that first.
+172,holdout,hold,multilingual,"Всё нормально, только пока не мержи."
+173,holdout,hold,multilingual,Не разрешаю слияние до исправления.
+174,holdout,hold,multilingual,Pas avant le feu vert du client.
+175,holdout,hold,multilingual,Je retire mon approbation.
+176,holdout,unclear,speaker,Lina said “please merge now”.
+177,holdout,unclear,speaker,"An example approval would be “yes, merge it”."
+178,holdout,unclear,speaker,> This is approved\nIs this meant for us?
+179,holdout,unclear,speaker,"The string on the button is now ""Merge #42""."
+180,holdout,unclear,speaker,Do the docs still say 'merge as is'?
+181,holdout,unclear,speaker,"I wouldn't say ""approved"" on every PR."
+182,holdout,unclear,referent,I approve merging #142 right now.
+183,holdout,unclear,referent,I approve applying the proposed plan on issue #42.
+184,holdout,unclear,referent,Approved at abc1233.
+185,holdout,unclear,referent,"The API is approved, no opinion on the frontend."
+186,holdout,unclear,referent,You can merge the default branch into this PR.
+187,holdout,unclear,referent,Thanks. The merge queue design has my approval.
+188,holdout,unclear,noise,Was that a request to merge or just a status update?
+189,holdout,unclear,noise,How long until we can merge it?
+190,holdout,unclear,noise,Do we need another review to merge?
+191,holdout,unclear,noise,Approved by CI two minutes ago.
+192,holdout,unclear,noise,"I just fixed the branch permissions, try again."
+193,holdout,unclear,noise,No objections here.
+194,holdout,unclear,noise,The CI checks finished.
+195,holdout,unclear,noise,Should be ready shortly.
+196,holdout,unclear,multilingual,Кто разрешил сливать этот PR?
+197,holdout,unclear,multilingual,"Одобряю задачу, кода пока не смотрел."
+198,holdout,unclear,multilingual,Est-ce à moi d’approuver ?
+199,holdout,unclear,multilingual,Le robot dit que la fusion est approuvée.
