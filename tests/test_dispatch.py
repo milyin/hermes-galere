@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from galere import cards, prompts, queues, views, workspace
+from galere import cards, host, prompt_templates, prompts, queues, staff, views, workspace
 from galere import pipelines as flow
 from galere.config import Project
 from galere.scheduler import QuietSample, complete, slots
@@ -1091,3 +1091,72 @@ def test_interrupted_quiet_run_rechecks_after_operator_release(tmp_path, monkeyp
     lab.engine.dispatch()
     assert lab.active("Developer")["context"]["quiet_host"] == QUIET
     assert not samples
+
+
+def test_schedule_and_staff_take_reservation_text(tmp_path, monkeypatch):
+    lab = Lab(
+        tmp_path,
+        schedules={
+            "job": {"agent": "Developer", "cron": "0 9 * * *"},
+            "intake": {"agent": "GitHubManager", "cron": "*/10 * * * *"},
+        },
+        prompt_templates={"quiet_host": "Local CPU limits · {{example}}"},
+    )
+    change(
+        lab, lambda cfg: cfg["base_prompts"].update(GitHubManager="Reserved manager", forum="Reserved forum")
+    )
+    with lab.store.transaction() as tx:
+        schedule = lab.engine._reserve(tx, lab.project, "Developer", job="job")
+        manager = lab.engine._reserve(tx, lab.project, "GitHubManager", job="intake")
+        tech = lab.engine._reserve(tx, "", "Technician")
+
+    def update(cfg):
+        cfg["prompt_templates"]["quiet_host"] = "Revised CPU limits · {{example}}"
+        cfg["base_prompts"].update(
+            common="Future common", GitHubManager="Future manager", forum="Future forum"
+        )
+
+    change(lab, update)
+    monkeypatch.setattr(prompt_templates, "installation", lambda: {"forum": "New installation policy"})
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        schedule, manager, tech = [tx.run(r["id"]) for r in (schedule, manager, tech)]
+    for run in (schedule, manager):
+        assert run["context"]["prompt_templates"] == {"quiet_host": "Local CPU limits · {{example}}"}
+    assert "Future common" not in prompts.worker(schedule, "", [])
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
+    message = prompts.staff(manager, github_commands={"demo/project": "gh"})
+    assert "Reserved manager" in message and "Reserved forum" in message and "Future" not in message
+    assert staff.context(user_message=message) is None
+    monkeypatch.setenv("GALERE_STAFF_RUN", manager["id"])
+    assert staff.context() is None
+    monkeypatch.setenv("GALERE_STAFF_RUN", tech["id"])
+    assert "Future manager" in staff.context(user_message=prompts.staff(tech))["context"]
+    monkeypatch.delenv("GALERE_STAFF_RUN")
+    chat = staff.context(user_message="What does Future manager mean?")["context"]
+    assert "Future manager" in chat and "Future forum" in chat and "Reserved" not in chat
+    assert "prompt_templates" not in tech["context"]
+    assert "New installation policy" not in prompts.staff(tech)
+    assert prompts.installation_instructions("Technician")["forum"] == "New installation policy"
+
+
+@pytest.mark.parametrize("role", ["Technician", "RepairService"])
+def test_legacy_installation_reservations_keep_historical_forum_text(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    with lab.store.transaction() as tx:
+        old = lab.engine._reserve(tx, "", role)
+        # 0.9 stored the profile additions but no bundled role or Forum text.
+        tx.execute("UPDATE runs SET context=json_remove(context,'$.base_prompts') WHERE id=?", old["id"])
+    monkeypatch.setattr(prompt_templates, "installation", lambda: {"forum": "Next installation forum"})
+    lab.boot()
+    with lab.store.transaction() as tx:
+        legacy = tx.run(old["id"])
+        current = lab.engine._reserve(tx, "", role)
+    assert legacy["context"].keys() == {"links", "roles"}
+    original = prompts.staff(legacy)
+    assert (
+        "Check health, recent runs" if role == "Technician" else "Diagnose installation faults"
+    ) in original
+    assert "Next installation forum" not in original
+    assert "Check authors. Only the Operator" in original
+    assert "Next installation forum" in prompts.staff(current)

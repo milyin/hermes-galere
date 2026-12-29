@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from ruamel.yaml import YAML
 
-from galere import api, documents, host, keys, owner, scheduler, staff
+from galere import api, documents, host, keys, owner, protocol, scheduler, staff
 from galere.config import Backup, BackupSource, InvalidFields, Project, Settings, schedule_preview
 from galere.github import Apps
 from galere.store import Error
@@ -452,7 +452,7 @@ def test_documented_configuration_matches_the_project_template():
     docs = Path(__file__).resolve().parents[1] / "docs"
     reference = (docs / "CONFIGURATION.md").read_text()
     setup = (docs / "SETUP.md").read_text()
-    example, merge, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
+    example, merge, conditional, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
     two_apps = re.search(r"```yaml\n(.*?)\n```", setup, re.S)[1]
     workflow = documents.installed("workflow")
     parsed = documents.parse({"project": example, "workflow": workflow})
@@ -470,6 +470,7 @@ def test_documented_configuration_matches_the_project_template():
     public["resources"][0].update(yaml.load(merge))
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
+    template.update(yaml.load(conditional))
     examples = yaml.load(workers)["workers"]
     assert set(examples) - set(template["workers"]) == {"Librarian"}
     template["workers"]["Librarian"] = examples.pop("Librarian")
@@ -478,6 +479,8 @@ def test_documented_configuration_matches_the_project_template():
     template["operations"].update(fragment["operations"])
     template["pipelines"]["develop"]["states"].update(fragment["pipelines"]["develop"]["states"])
     combined = Project.parse(documents.runtime(public, template))
+    preview = protocol.preview(combined, {"pipeline": "develop", "state": "develop"})
+    assert 'For automatic resumption include "quiet_host":{"max_busy_cpus":1,' in preview["prompt"]
     assert combined["workers"]["Developer"]["harness"] == "codex"
     assert combined["workers"]["Reviewer"]["harness"] == "copilot"
     local = combined["workers"]["Librarian"]
