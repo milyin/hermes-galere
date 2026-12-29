@@ -396,8 +396,6 @@ def _publication(manager, run, result, raw, output, original, check):
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
                 return manager.check_delivery(run, refs)
-        elif output == "report":
-            raise Error("A report discussion needs an external task.")
     elif output == "review":
         if ctx.get("source"):
             reviews = manager.check_review(run, result.get("links", ctx["links"]))
@@ -419,6 +417,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
     result = protocol.decode(raw, run)
     output = steps.publication(run["config"], result["status"])
     if output:
+        protocol.check_report_source(output, run["context"].get("source"))
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
         except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess):

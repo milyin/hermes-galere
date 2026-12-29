@@ -1035,3 +1035,31 @@ def test_one_card_can_land_a_stack_and_regenerate_the_child_on_the_published_par
     assert repo.git("-C", "origin.git", "rev-parse", "main^1") == first["commit"]
     assert repo.git("-C", "origin.git", "show", "main:output.txt") == "from child\nfeature"
     assert lab.tool("close", card=card)
+
+
+def test_retry_stalled_return_preserves_delivery(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    lab, card, integrate = integration_lab(tmp_path, monkeypatch, repo)
+    integrate()
+    attempts = []
+
+    def fail(run):
+        attempts.append(run)
+        raise OSError("private launch diagnostic")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(lab, "start", fail)
+        lab.engine.dispatch()
+        lab.engine.dispatch()
+    assert [r["config"]["attempt"] for r in attempts] == [1, 2, 3]
+    assert lab.board()[card]["phase"] == "stalled"
+    lab.operator("card.retry", card=card)
+    lab.boot()
+    lab.engine.dispatch()
+    retry = lab.active("Developer")
+    assert retry["session"] == attempts[0]["session"] and retry["config"]["attempt"] == 1
+    assert len({r["request"] for r in [*attempts, retry]}) == 4
+    prompt = lab.trace[-1]["prompt"]
+    assert all(value in prompt for value in (repo.head, repo.base, "src.txt", "Reproduce the problem"))
+    assert "The previous turn did not produce a verified reply" in prompt
+    assert "private launch diagnostic" not in prompt and not lab.forge.writes

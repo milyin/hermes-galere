@@ -650,6 +650,8 @@ def change(tx, row, *, feedback=None, **fields):
         clause += ",changed=?"
         values.append(tx.at)
     tx.execute("UPDATE cards SET " + clause + " WHERE id=?", *values, row["id"])
+    if "generation" in fields or fields.get("phase") == "closed":
+        tx.execute("DELETE FROM options WHERE name=?", "review-findings-" + row["id"])
     if "reason" in fields or fields.get("phase") == "closed":
         key = "worker-feedback-" + row["id"]
         if feedback and fields.get("phase") != "closed":
@@ -791,6 +793,8 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None, feed
         return
     phase = flow.phase(snap)
     refs = dict(row["links"] if links is None else links)
+    if phase == "approval" or steps.has(state, "delivery", "report", "review", "assessment", "findings"):
+        tx.execute("DELETE FROM options WHERE name=?", "review-findings-" + row["id"])
     if steps.has(state, "assessment"):
         tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
     if steps.has(state, "proposal"):
@@ -1330,7 +1334,9 @@ def command(tx, project, card, action, data=None, *, reopened=False):
     elif action == "retry":
         if row["phase"] not in STOPS:
             raise Error("This step is not waiting for a retry")
-        change(tx, row, phase=flow.phase(live_position(row, cfg)), failures=0, reason="")
+        # A manual resend resets the budget, but still owes the same correction.
+        saved = feedback(tx, row) if row["purpose"] == "resend" else None
+        change(tx, row, phase=flow.phase(live_position(row, cfg)), failures=0, reason="", feedback=saved)
     elif action in {"route", "repair"}:
         if action == "repair":
             snap = _repair(tx, row, cfg, data.get("pipeline", row["pipeline"]))
@@ -1462,10 +1468,13 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
     publication = steps.publication(node, status)
     if publication in {"delivery", "report"}:
         tx.execute("DELETE FROM options WHERE name=?", "restart-review-" + row["id"])
-    if publication == "report" and not row["source"]:
-        raise protocol.InvalidReply(
-            "/links/task", "A report discussion needs an external task.", code="external"
-        )
+    protocol.check_report_source(publication, row["source"])
+    if publication in {"review", "findings"}:
+        # The completed run drops its private context. Only the inputs to this
+        # review can be needed again across intervening steps before approval.
+        findings = protocol.turn_feedback(run["context"]).get("findings")
+        if findings:
+            tx.set_option("review-findings-" + row["id"], dict(run=run["id"], findings=findings))
     if assessment:
         assessment = dict(assessment)
         checked = assessment.pop("target_result", "verified")

@@ -729,7 +729,7 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
         assert lab.board()[card]["snapshot"] == before
 
 
-@pytest.mark.parametrize("stage", ["reserved", "completed", "collected"])
+@pytest.mark.parametrize("stage", ["reserved", "completed", "collected", "resend_reserved"])
 def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path, monkeypatch, stage):
     current = documents.installed("workflow")
     previous = (
@@ -748,10 +748,18 @@ def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path
             # Format 2 had no correction code or separate feedback record.
             with lab.store.transaction() as tx:
                 tx.execute("UPDATE completions SET metrics=json_remove(metrics,'$.validation.code')")
-            if stage == "collected":
+            if stage in {"collected", "resend_reserved"}:
                 lab.engine.reconcile()
                 with lab.store.transaction() as tx:
                     tx.execute("DELETE FROM options WHERE name=?", "worker-feedback-" + card)
+                if stage == "resend_reserved":
+                    resend = lab.engine.reserve_next(lab.project)
+                    with lab.store.transaction() as tx:
+                        tx.execute(
+                            """UPDATE runs SET context=json_set(json_remove(context,'$.feedback'),
+                                  '$.previous_error','private diagnostic') WHERE id=?""",
+                            resend["id"],
+                        )
         history = History(lab.store, lab.project)
         original = history.revision()
     new_templates(monkeypatch, {"workflow": current.replace("Unexpected verdict.", "Changed verdict.")})
@@ -764,6 +772,12 @@ def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path
     if stage == "reserved":
         lab.engine.launch(run)
         lab.act("Developer", raw="{}")
+    elif stage == "resend_reserved":
+        lab.engine.launch(resend)
+        active = lab.active("Developer")
+        assert active["request"] == resend["request"] != run["request"]
+        assert active["session"] == resend["session"] == run["session"]
+        assert "private diagnostic" not in lab.trace[-1]["prompt"]
     else:
         lab.engine.tick()
     assert lab.active("Developer")["card"] == card

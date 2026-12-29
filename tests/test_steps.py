@@ -984,3 +984,25 @@ def test_missing_receipt_and_provider_failure_do_not_echo_diagnostics(tmp_path):
     lab.act("Developer", links=links)
     assert lab.active("Reviewer")["context"]["links"] == links
     assert len([e for e in lab.trace if e.get("action") == "publish"]) == 1
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_report_correction_distinguishes_local_task_from_unsigned_report(tmp_path, external):
+    cfg = defaults()
+    cfg["prompt_templates"].update(reply_external="Missing issue", reply_signed_report="Missing signature")
+    lab = Lab(tmp_path, **cfg)
+    if external:
+        card = intake(lab)
+        comment(lab, REPORT, "example[bot]", "Unsigned report", 1)
+        links = dict(task=ISSUE, report=REPORT)
+    else:
+        card = lab.create()
+        lab.engine.dispatch()
+        links = dict(task="work:X", report="work:report")
+    lab.act("Developer", "report", links=links)
+    prompt = lab.trace[-1]["prompt"]
+    if external:
+        assert "/links/report · Missing signature" in prompt and "Missing issue" not in prompt
+    else:
+        assert "A report discussion needs an external task" in lab.board()[card]["reason"]
+        assert "/links/task · Missing issue" in prompt and "Missing signature" not in prompt

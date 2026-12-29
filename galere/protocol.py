@@ -28,6 +28,11 @@ class InvalidReply(Error):
         super().__init__(f"{path} · {message}")
 
 
+def check_report_source(publication, source):
+    if publication == "report" and not source:
+        raise InvalidReply("/links/task", "A report discussion needs an external task.", code="external")
+
+
 def failure_facts(exc):
     """The exception text is for operators. Only classified facts select model instructions."""
     if isinstance(exc, InvalidReply):
