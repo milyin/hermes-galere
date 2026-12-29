@@ -219,6 +219,7 @@ def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
         with lab.store.transaction() as tx:
             tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", role.lower(), role, project)
     run = dict(
+        id="reserved",
         worker=role,
         metrics={},
         project=project,
@@ -237,6 +238,7 @@ def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
     monkeypatch.setattr(runtime, "_staff_output", output)
     runtime._staff(lab.store, run, Mock(), lambda: None)
     args = launch.call_args.args[0]
+    assert launch.call_args.kwargs["env"]["GALERE_STAFF_RUN"] == run["id"]
     assert set(args[args.index("--toolsets") + 1].split(",")) == {"galere", "memory", "terminal"}
     assert b"terminal" in output.call_args.args[1]
     if role == "RepairService":

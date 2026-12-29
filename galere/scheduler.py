@@ -25,6 +25,7 @@ from . import (
     loops,
     merge_help,
     ollama_shell,
+    prompt_templates,
     prompts,
     protocol,
     queues,
@@ -524,10 +525,40 @@ def _restore_quiet_wait(tx, row, run, error=""):
         tx.event("host.wait", row["project"], card=row["id"], run=run["id"], limits=limits, after=tx.at)
 
 
+def _stall(tx, row, run, *, cause, initiator, **fields):
+    """Timestamp the actual stop, which can be much later than the request."""
+    stalled = row["phase"] == "stalled"
+    cards.change(tx, row, phase="stalled", **fields)
+    if stalled:
+        return
+    position = row["snapshot"] or row["selection"] or {}
+    tx.event(
+        "pipeline.stalled",
+        row["project"],
+        card=row["id"],
+        run=run["id"],
+        generation=row["generation"],
+        pipeline=position.get("active"),
+        step=position.get("state"),
+        target="Stalled",
+        cause=cause,
+        initiator=initiator,
+    )
+
+
 def _retry(tx, row, run, reason):
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
-        cards.change(tx, row, failures=failures, purpose="resend", phase="stalled", reason=reason)
+        _stall(
+            tx,
+            row,
+            run,
+            cause="Retry limit reached",
+            initiator=tx.actor,
+            failures=failures,
+            purpose="resend",
+            reason=reason,
+        )
         incident(tx, run, "Repeated missing or invalid replies")
     else:
         cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
@@ -537,8 +568,10 @@ def _retry(tx, row, run, reason):
 
 def _restore_review(tx, row, review):
     cfg = review["config"]
+    previous = cards.status_position(row)
     snap = {**row["snapshot"], "active": cfg["pipeline"], "state": cfg["step"]}
     cards.enter(tx, row, snap)
+    cards.record_move(tx, row, previous, "pipeline.review_restored")
     # Intervening steps reset failures. Keep the original review's correction budget.
     cards.change(tx, row, failures=cfg.get("attempt", 1) - 1)
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
@@ -616,7 +649,9 @@ def before_approval(tx, store, row, destination, checked, reason=""):
     if request is not checked:
         return request
     if checked.conflict:
+        previous = cards.status_position(row)
         cards.enter(tx, row, destination)
+        cards.record_move(tx, row, previous, "pipeline.preflight", cause="Delivery conflict")
         cards.return_delivery(tx, row, checked.conflict)
         return False
     if not checked.error:
@@ -721,6 +756,8 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
+        if not project and staff:
+            context["base_prompts"] = prompts.installation_instructions(name)
         if project:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.
@@ -728,6 +765,18 @@ class Scheduler:
                 k: cfg[k] for k in ("name", "resources", "apps", "operator", "label", "instructions")
             }
             context["project"]["workers"] = {name: {"app": cfg["workers"].get(name, {}).get("app")}}
+            source = snap or cfg
+            context["prompt_templates"] = source.get("prompt_templates", {})
+            if snap and "prompt_templates" not in snap:
+                # A pre-template run still pending at upgrade may have preserved evidence
+                # of the old advice. Never borrow the current project's instructions.
+                if tx.one(
+                    """SELECT 1 FROM runs WHERE card=? AND generation=?
+                              AND json_extract(config,'$.legacy_quiet_host')=1 LIMIT 1""",
+                    card["id"],
+                    card["generation"],
+                ):
+                    context["prompt_templates"] = prompt_templates.legacy(True)
             if staff:
                 context["base_prompts"] = prompts.instructions(cfg, (name, "forum"))
             elif "workers" not in snap:
@@ -1316,7 +1365,29 @@ class Scheduler:
                 if reason == "terminate" and "forum" in run["context"]:
                     forum.finish_turn(tx, run, reason)
                 if reason == "terminate" and row and row["generation"] == run["generation"]:
-                    cards.change(tx, row, phase="stalled", reason="Terminated by Technician")
+                    # Card commands keep their diagnostic log, while Staff stop
+                    # requests link directly to the run. Match only this invocation.
+                    stop = tx.one(
+                        """SELECT actor FROM events WHERE card=? AND (
+                               (kind='run.terminate' AND run=?) OR
+                               (kind='card.terminate' AND json_extract(details,'$.target_run')=?) OR
+                               (kind='repair.applied' AND json_extract(details,'$.change.kind')='runs'
+                                AND json_extract(details,'$.change.key.id')=?
+                                AND json_extract(details,'$.change.after.cancel')='terminate'))
+                           ORDER BY seq LIMIT 1""",
+                        card,
+                        key,
+                        key,
+                        key,
+                    )
+                    _stall(
+                        tx,
+                        row,
+                        run,
+                        cause="Run terminated",
+                        initiator=stop and stop["actor"],
+                        reason="Run terminated",
+                    )
             elif run["kind"] == "staff":
                 if "merge" in run["context"] and not reason:
                     try:
@@ -1524,6 +1595,8 @@ class Scheduler:
             # The private dialogue is in the expiring log. Retain the identity,
             # configuration revision and structured outcome in long-term history.
             summary = {k: v for k, v in run["config"].items() if k not in ("prompt", "cron_prompt")}
+            if run["card"] and prompt_templates.has_legacy_advice(run["context"]):
+                summary["legacy_quiet_host"] = True
             tx.execute(
                 """UPDATE runs SET handled=1,state=?,finish=?,result=?,message=?,metrics=?,
                        context='{}',config=? WHERE id=?""",

@@ -276,6 +276,7 @@ def _staff(store, run, log, check, *, github_commands=None):
         raise Error("Create project profiles in Workflow → Team and shared profiles in Settings → Services.")
     profiles.before_turn(store, profile, run, log)
     env = host.environment(host.home(store))
+    env["GALERE_STAFF_RUN"] = run["id"]
     toolsets = "galere,terminal" if "merge" in run["context"] else "galere,memory,terminal"
     argv = [
         "hermes",

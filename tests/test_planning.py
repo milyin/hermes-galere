@@ -93,6 +93,68 @@ def approve(lab, parent):
     return decision
 
 
+@pytest.mark.parametrize("change", ["reopen", "review"])
+def test_timeline_records_one_move_when_reconsidering_an_umbrella(tmp_path, change):
+    lab, parent, _, report = candidate(tmp_path)
+    lab.t = 1010
+    approve(lab, parent)
+    lab.t = 1020
+    if change == "reopen":
+        lab.forge.issues[CHILD]["state"] = "open"
+    else:
+        report["body"] += "\nNew findings"
+    lab.reconcile_sources()
+    target = "tasks" if change == "reopen" else "assess"
+    assert lab.board()[parent]["node"] == target
+    if change == "reopen":
+        lab.t = 1030
+        lab.forge.issues[CHILD]["state"] = "closed"
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+    for project_id in ("", lab.project):
+        past = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1021)
+        )
+        assert past["lanes"][0]["node"] == "assess"
+        (mark,) = past["timeline"]
+        assert mark["kind"] == "status" and mark["card"] == parent
+        assert mark["event"] == ("plan.reconsider" if change == "reopen" else "pipeline.transition")
+        assert mark["at"] == lab.epoch + 1020 and mark["initiator"] == "GitHubManager"
+        details = mark["details"]
+        assert details["pipeline"] == details["destination"] == "umbrella"
+        assert details["step"] == "decision" and details["state"] == target
+
+
+def test_timeline_marks_a_circular_plan_only_when_it_blocks_the_card(tmp_path):
+    lab = Lab(tmp_path, schedules=PLAN_JOB)
+    lab.t = 1000
+    objective(lab)
+    card = objective(lab, CHILD)
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assessment(lab, run, ISSUE, children=[CHILD])
+    assessment(lab, run, CHILD, children=[ISSUE])
+    lab.reply(run["request"], reason="Plan updated")
+    lab.engine.reconcile()
+    for at in (1020, 1030):
+        lab.t = at
+        lab.reconcile_sources()
+        assert lab.board()[card]["phase"] == "blocked"
+    lab.t = 1040
+    lab.operator("card.retry", card=card)
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        block, retry = [e for e in stats["timeline"] if e["kind"] == "status"]
+        assert block["card"] == card and block["at"] == lab.epoch + 1020
+        assert block["initiator"] == "GitHubManager" and block["event"] == "plan.cycle"
+        assert block["details"] == dict(pipeline="umbrella", step="tasks", target="Blocked", generation=1)
+        assert retry["event"] == "card.retry"
+        repeated = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1029, end=lab.epoch + 1031)
+        )
+        assert not repeated["timeline"]
+
+
 def test_new_project_daily_plan_and_reserving_separate_label():
     config = project()
     del config["schedules"]
@@ -503,6 +565,44 @@ def completed_umbrella(lab, **changes):
     return issue
 
 
+@pytest.mark.parametrize("comment", [True, False])
+def test_timeline_distinguishes_verified_consent_from_local_completion(tmp_path, comment):
+    lab, parent, _, _ = candidate(tmp_path)
+    lab.t = 1010
+    if comment:
+        approve(lab, parent)
+    else:
+        lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+        completed_umbrella(lab)
+    lab.t = 1020
+    lab.reconcile_sources()
+    proof = lab.tool("confirm", card=parent, **({"comment": DECISION} if comment else {}))
+    assert proof["operator"] == "operator"
+    lab.t = 1030
+    lab.boot()
+    lab.tool("close", card=parent)
+    for project_id in ("", lab.project):
+        stats = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1019, end=lab.epoch + 1031)
+        )
+        approval, completion = stats["timeline"]
+        assert approval["at"] == lab.epoch + 1020 and completion["at"] == lab.epoch + 1030
+        assert approval["actor"] == completion["actor"] == completion["initiator"] == "GitHubManager"
+        assert approval["initiator"] == "operator"
+        assert approval["details"]["step"] == "decision" and approval["details"]["state"] == "close"
+        assert completion["details"]["step"] == "close" and completion["details"]["target"] == "Complete"
+        assert DECISION not in str(approval) and REVIEW not in str(approval)
+
+    # A legacy mark cannot borrow attribution from the card's current proof.
+    with lab.store.transaction() as tx:
+        tx.execute(
+            "UPDATE events SET details=json_remove(details,'$.initiator') WHERE seq=?", approval["seq"]
+        )
+    past = lab.service.read("stats", dict(start=lab.epoch + 1019, end=lab.epoch + 1021))
+    (legacy,) = past["timeline"]
+    assert legacy["actor"] == "GitHubManager" and legacy["initiator"] is None
+
+
 def test_completed_closure_after_review_is_agreement_without_a_github_write(tmp_path, monkeypatch):
     lab, parent, _, report = candidate(tmp_path)
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
@@ -751,9 +851,11 @@ def test_open_goal_waits_for_explicit_approval_across_unrelated_advances(tmp_pat
 def test_open_goal_rechecks_live_evidence_after_unrelated_work(tmp_path, change):
     lab, parent, note, report = candidate(tmp_path, extra=UNRELATED)
     approve(lab, parent)
+    lab.t += 10
     advance_client(lab, "2")
     lab.reconcile_sources()
     assert lab.board()[parent]["node"] == "decision"
+    lab.t += 10
     if change == "shared":
         advance_client(lab, "3", {"filename": "shared/library.rs", "status": "modified"})
     elif change == "plan":
@@ -769,6 +871,14 @@ def test_open_goal_rechecks_live_evidence_after_unrelated_work(tmp_path, change)
     lab.reconcile_sources()
     row = lab.board()[parent]
     assert row["phase"] in {"tracking", "work"} and not row["acceptance"]
+    if change == "shared":
+        for project_id in ("", lab.project):
+            stats = lab.service.read(
+                "stats", dict(project=project_id, start=lab.now() - 11, end=lab.now() + 1)
+            )
+            (move,) = stats["timeline"]
+            assert move["at"] == lab.now() and move["initiator"] == "GitHubManager"
+            assert move["details"]["state"] == "assess"
 
 
 @pytest.mark.parametrize("scan", [False, True])

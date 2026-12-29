@@ -5,8 +5,11 @@ import re
 from playwright.sync_api import expect
 
 from galere import cards
+from galere.manager import Manager
+from galere.scheduler import QuietSample, complete
+from galere.store import encode
 
-from .fake import Forge
+from .fake import ISSUE, Forge, item, reuse_develop_key
 from .usability import run_browser_tasks
 
 IDLE = "Idle international shipping operations and logistics planning for the winter release cycle"
@@ -130,6 +133,50 @@ def compare_projects(w, plan, other_title):
         w.close()
 
 
+def inspect_changes(w, name):
+    # The change falls exactly where Developer finishes and Reviewer starts.
+    source = name + " · Collect notes"
+    lane = w.root.get_by_role("button", name=re.compile(f"^Inspect lane {source} · 5 events"))
+    mark = lane.locator(".gl-block.status").first
+    expect(lane.locator(".gl-block.status")).to_have_count(3)
+    expect(mark).to_have_css("width", "2px")
+    summary = "Status change · ready · develop / develop → develop / review · Developer"
+    expect(mark).to_have_attribute("title", re.compile(summary))
+    expect(w.root.locator(".gl-slot-tracks .status")).to_have_count(0)
+    group = w.dialog("Events · " + source)
+    for width in (1280, 320):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        lane.press("Enter")
+        expect(group).to_contain_text("5 events")
+        change = group.get_by_role("button", name=re.compile("Status change · ready"))
+        change.press("Enter")
+        details = w.dialog("Status change")
+        expect(details.locator("dd")).to_have_text(
+            ["ready", "develop / develop", "develop / review", "Developer", "Scheduler", re.compile(".+")]
+        )
+        expect(details).to_contain_text(re.compile(r"\d+:\d+:\d+"))
+        w.audit(f"status-change-{width}")
+        w.page.keyboard.press("Escape")
+        expect(change).to_be_focused()
+        release = group.get_by_role("button", name=re.compile("Card returned to workflow"))
+        release.press("Enter")
+        expect(details.locator("dd")).to_have_text(["Card returned to workflow", "review", "Operator"])
+        w.page.keyboard.press("Escape")
+        expect(release).to_be_focused()
+        reviewer = group.get_by_role("button", name=re.compile("Collect notes · Reviewer"))
+        reviewer.press("Enter")
+        expect(w.dialog("Reviewer")).to_contain_text("Duration")
+        w.page.keyboard.press("Escape")
+        expect(reviewer).to_be_focused()
+        w.page.keyboard.press("Escape")
+        expect(lane).to_be_focused()
+        expect(lane).to_be_in_viewport()
+    lane.locator(".gl-block.status").last.click()
+    expect(group).to_contain_text("5 events")
+    w.page.keyboard.press("Escape")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+
+
 def scenarios(w):
     home = w.home
     home.service.github = Forge(lambda *args, **kw: None)
@@ -156,6 +203,8 @@ def scenarios(w):
     home.now += 60
     assert not home.engine.now(project, "plan")
     home.finish()
+    home.service.operator("card.take", dict(project=project, card=card))
+    home.service.operator("card.release", dict(project=project, card=card))
     home.engine.dispatch()  # Reviewer reuses the Developer's slot at the same instant.
     home.now += 180
     assert [r["worker"] for r in home.pending] == ["Architect", "GitHubManager", "Reviewer"]
@@ -240,6 +289,7 @@ def scenarios(w):
     temperature = w.root.get_by_role("slider", name="CPU temperature readings")
     expect(temperature).to_have_count(0)
     w.audit("timeline")
+    inspect_changes(w, name)
     w.tab("Usage")
     runs = w.root.get_by_role("figure", name="Runs")
     expect(runs.locator("figcaption")).to_have_text("Runs · 4")
@@ -262,8 +312,10 @@ def scenarios(w):
     search = w.field("Find a timeline event")
     for reference in (name.lower(), card):
         search.fill(reference)
-        expect(inspect).to_have_count(2)
-        expect(w.root.locator(".gl-timeline-events b")).to_have_text([f"{name} · Collect notes"] * 2)
+        expect(inspect).to_have_count(5)
+        expect(w.root.locator(".gl-timeline-events b")).to_have_text([f"{name} · Collect notes"] * 5)
+    search.fill("Status change")
+    expect(inspect).to_have_count(3)
     search.fill("zzzz-missing")
     expect(inspect).to_have_count(0)
     w.click("Clear")
@@ -619,8 +671,226 @@ def scenarios(w):
     w.click(IDLE)
     w.click("Open cards 1")
     card_tree(w, idle, long_card, title)
-    queued_transfer(w)
+    preview = queued_transfer(w)
     combined_usage(w, project)
+    inspect_recovered_stall(w, preview)
+    inspect_queued_approval(w)
+    inspect_decisions_and_waits(w)
+
+
+def inspect_recovered_stall(w, project):
+    home = w.home
+    run = next(r for r in home.pending if r["project"] == project)
+    data = dict(project=project, card=run["card"])
+    home.service.operator("card.terminate", data)
+    home.now += 10
+    home.pending.remove(run)
+    complete(home.store, run["request"], error="Stopped")
+    assert home.engine.collect(run["request"])
+    home.now += 10
+    home.service.operator("card.retry", data)
+    w.field("Project").select_option(project)
+    w.tab("Timeline")
+    lane = w.root.get_by_role("button", name=re.compile("Inspect lane .*Prepare release · 3 events"))
+    lane.press("Enter")
+    group = w.dialog("Events · PREV-local-1 · Prepare release")
+    change = group.get_by_role("button", name=re.compile("Status change · Run terminated"))
+    change.press("Enter")
+    expect(w.dialog("Status change").locator("dd")).to_have_text(
+        ["Run terminated", "develop / develop", "Stalled", "Operator", "Scheduler", run["id"]]
+    )
+    w.audit("recovered-stall")
+    w.page.keyboard.press("Escape")
+    expect(change).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(lane).to_be_focused()
+
+
+def inspect_queued_approval(w):
+    queued = w.root.get_by_role("button", name=re.compile("Inspect lane .*Publish release · 2 events"))
+    queued.press("Enter")
+    group = w.dialog("Events · PREV-local-2 · Publish release")
+    move = group.get_by_role("button", name=re.compile("Status change · Queued step changed"))
+    move.press("Enter")
+    expect(w.dialog("Status change").locator("dd")).to_have_text(
+        ["Queued step changed", "Work · develop / develop", "Approval · approval / decision", "Operator"]
+    )
+    w.audit("queued-approval")
+    w.page.keyboard.press("Escape")
+    expect(move).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(queued).to_be_focused()
+
+
+def inspect_decisions_and_waits(w):
+    home = w.home
+    cfg = home.overview()["project"]["config"]
+    cfg.update(name="Benchmarks", slots=1, operator="benchmark-owner")
+    cfg["pipelines"]["approval"] = {**cfg["pipelines"]["develop"], "entry": "decision"}
+    project = home.service.projects.create(cfg, paused=False)
+
+    def task(title, pipeline="develop"):
+        return home.service.operator(
+            "card.create",
+            dict(project=project, title=title, links={"task": "work:" + pipeline}, pipeline=pipeline),
+        )
+
+    task("Measure throughput")
+    for delay, reply in [
+        (0, dict(status="blocked", reason="Waiting for idle CPUs", quiet_host={"max_busy_cpus": 1})),
+        (120, None),
+        (60, dict(status="ready")),
+    ]:
+        home.now += delay
+        home.start(home.engine.reserve_next(project, sample=QuietSample(at=home.now, busy=0)))
+        run = home.pending.pop()
+        home.now += 10
+        if reply:
+            complete(home.store, run["request"], encode(dict(request=run["request"], **reply)))
+        else:
+            complete(home.store, run["request"], error="Process exited")
+        assert home.engine.collect(run["request"])
+
+    # Replay the two journal records made by a conflicting prerequisite check.
+    conflict = task("Rework release")
+    with home.store.transaction() as tx:
+        cards.bind(tx, tx.card(conflict), tx.project(project))
+        tx.event(
+            "pipeline.preflight",
+            project,
+            card=conflict,
+            pipeline="develop",
+            step="check",
+            destination="develop",
+            state="decision",
+            from_status="Prerequisites",
+            to_status="Approval",
+            cause="Delivery conflict",
+        )
+        tx.event(
+            "pipeline.transition",
+            project,
+            card=conflict,
+            pipeline="develop",
+            step="decision",
+            destination="develop",
+            state="develop",
+            result="revise",
+        )
+    accepted = task("Approve release", "approval")
+    with home.store.transaction("GitHubManager") as tx:
+        cards.command(tx, project, accepted, "accept", dict(evidence={"operator": "fixture"}))
+    home.now += 10
+    with home.store.transaction("GitHubManager") as tx:
+        cards.command(tx, project, accepted, "close")
+
+    # An edited workflow reuses the same key for approval. A verified
+    # operator reply then routes the queued card to the renamed Worker step.
+    forge = Forge(lambda *args, **kw: None)
+    manager = Manager(home.store, project, forge)
+    forge.open(author=manager.operator, label=manager.cfg["label"])
+    forge.issues[ISSUE]["title"] = "Revise benchmark"
+    queued = manager.intake(dict(issue=ISSUE))
+    with home.store.transaction(read=True) as tx:
+        saved = tx.project(project)
+    reuse_develop_key(saved["config"])
+    home.service.projects.save(project, saved["config"], saved["revision"])
+    home.now += 10
+    reply = ISSUE + "#issuecomment-42"
+    forge.issues[ISSUE]["comments_log"].append(item(manager.operator, reply, "Please revise"))
+    assert manager.feedback(dict(card=queued, evidence=reply)) == "routed"
+    for number in (43, 44):
+        home.now += 10
+        reply = ISSUE + f"#issuecomment-{number}"
+        forge.issues[ISSUE]["comments_log"].append(item(manager.operator, reply, "Please review"))
+        assert manager.feedback(dict(card=queued, evidence=reply, worker="Reviewer")) == "routed"
+    w.click("Refresh")
+    w.field("Project").select_option("")
+    w.has("Approve release")
+
+    def inspect(title, expected, capture=None):
+        lane = w.root.get_by_role("button", name=re.compile(f"^Inspect lane .* · {title} ·"))
+        expect(lane.locator(".gl-block.status")).to_have_count(len(expected))
+        lane.press("Enter")
+        buttons = w.root.get_by_role("button", name=re.compile(f"^Inspect .* · {title} · Status change"))
+        expect(buttons).to_have_count(len(expected))
+        for index, (button, values) in enumerate(zip(buttons.all(), expected, strict=True)):
+            button.press("Enter")
+            expect(w.dialog("Status change").locator("dd")).to_have_text(values)
+            if capture:
+                w.audit(f"{capture[index]}-{width}")
+            w.page.keyboard.press("Escape")
+            expect(button).to_be_focused()
+        w.page.keyboard.press("Escape")
+        expect(lane).to_be_focused()
+
+    for width, scope in ((320, project), (1280, "")):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        w.field("Project").select_option(scope)
+        inspect(
+            "Approve release",
+            [
+                ["closed", "approval / close", "Complete", "GitHub Manager"],
+                ["approve_local", "approval / decision", "approval / close", "Operator", "GitHub Manager"],
+            ],
+            ("local-closure", "verified-approval"),
+        )
+        inspect(
+            "Revise benchmark",
+            [
+                [
+                    "Card returned to a Worker",
+                    "develop / implement",
+                    "develop / review",
+                    "Operator",
+                    "GitHub Manager",
+                ],
+                ["revise", "develop / develop", "develop / implement", "Operator", "GitHub Manager"],
+                [
+                    "Queued step changed",
+                    "Work · develop / develop",
+                    "Approval · develop / develop",
+                    "Operator",
+                ],
+            ],
+            ("verified-route", "verified-feedback", "reused-step"),
+        )
+        inspect(
+            "Rework release",
+            [
+                [
+                    "Delivery conflict",
+                    "Prerequisites · develop / check",
+                    "Approval · develop / decision",
+                    "Scheduler",
+                ],
+                ["revise", "develop / decision", "develop / develop", "Scheduler"],
+            ],
+        )
+        inspect(
+            "Measure throughput",
+            [
+                [
+                    "ready",
+                    "develop / develop",
+                    "develop / review",
+                    "Developer",
+                    "Scheduler",
+                    re.compile(".+"),
+                ],
+                ["Resumed on a quiet host", "Scheduler"],
+                ["Waiting for a quiet host", "Wait for quiet host", "Scheduler", re.compile(".+")],
+                ["Resumed on a quiet host", "Scheduler"],
+                [
+                    "blocked",
+                    "develop / develop",
+                    "Wait for quiet host",
+                    "Developer",
+                    "Scheduler",
+                    re.compile(".+"),
+                ],
+            ],
+        )
 
 
 def combined_usage(w, project):
@@ -651,6 +921,7 @@ def queued_transfer(w):
     home = w.home
     cfg = home.overview()["project"]["config"]
     cfg.update(name="Preview routes", slots=1)
+    cfg["pipelines"]["approval"] = {**cfg["pipelines"]["develop"], "entry": "decision"}
     cfg["pipelines"]["gate"] = {
         "entry": "check",
         "states": {
@@ -704,6 +975,9 @@ def queued_transfer(w):
     dialog.get_by_role("button", name="gate / check").click()
     expect(gate.locator("li")).to_be_focused()
     w.close()
+    home.now += 10
+    home.service.operator("card.edit", dict(project=project, card=queued, pipeline="approval"))
+    return project
 
 
 def check_branch(parent, child):

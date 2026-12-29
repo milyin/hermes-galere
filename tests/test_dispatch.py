@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from galere import cards, prompts, queues, views, workspace
+from galere import cards, host, prompt_templates, prompts, queues, staff, views, workspace
 from galere import pipelines as flow
 from galere.config import Project
-from galere.scheduler import QuietSample, slots
+from galere.scheduler import QuietSample, complete, slots
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, project, queued_delivery
+from .fake import ISSUE, PR, Lab, project, queued_delivery, reuse_develop_key
 from .queue_fixture import REPO, SECOND, TARGET, resource
 from .test_cards import change
 from .test_manager import OTHER, intake
@@ -410,19 +410,78 @@ def test_technician_repair_before_admission_keeps_a_card_on_the_live_queue(tmp_p
     assert "Check the latest revision." in lab.trace[-1]["prompt"]
 
 
-def test_waiting_card_readdresses_a_first_operator_gate(tmp_path):
+@pytest.mark.parametrize("selection", ["workflow", "edit"])
+def test_waiting_card_readdresses_a_first_operator_gate(tmp_path, selection):
     lab = Lab(tmp_path)
+    lab.t = 1000
     card = lab.create()
+    destination = "develop" if selection == "workflow" else "second"
 
     def reverse(cfg):
-        cfg["pipelines"]["develop"]["entry"] = "decision"
+        pipelines = cfg["pipelines"]
+        pipelines["second"] = deepcopy(pipelines["develop"])
+        pipelines[destination]["entry"] = "decision"
 
+    lab.t = 1010
     change(lab, reverse)
+    if selection == "edit":
+        lab.operator("card.edit", card=card, pipeline=destination)
     assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["snapshot"]
+    lab.t = 1020
+    lab.operator("card.edit", card=card, title="Rename only")
     lab.operator("card.accept", card=card)
     assert lab.board()[card]["snapshot"] and lab.board()[card]["acceptance"]
+    # A captured workflow keeps its position when the next restart changes.
+    lab.operator("card.edit", card=card, pipeline="second" if destination == "develop" else "develop")
     lab.operator("card.close", card=card)
     assert lab.board()[card]["closed"]
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        move, approval, closure = stats["timeline"]
+        assert move["kind"] == "status" and move["card"] == card
+        assert move["at"] == lab.epoch + 1010 and move["initiator"] == "operator"
+        assert move["details"] == dict(
+            pipeline="develop",
+            step="develop",
+            destination=destination,
+            state="decision",
+            generation=1,
+            from_status="Work",
+            to_status="Approval",
+        )
+        assert approval["details"]["result"] == "approve_local"
+        assert closure["details"]["target"] == "Complete"
+
+
+def test_timeline_reused_step_key_keeps_change_of_status(tmp_path):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+
+    lab.t = 1010
+    change(lab, reuse_develop_key)
+    assert lab.board()[card]["phase"] == "approval"
+    lab.t = 1020
+    lab.operator("card.accept", card=card)
+    lab.t = 1030
+    lab.operator("card.close", card=card)
+    lab.boot()
+    for project_id in ("", lab.project):
+        stats = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1009, end=lab.epoch + 1011)
+        )
+        (move,) = stats["timeline"]
+        assert move["event"] == "pipeline.reselected" and move["at"] == lab.epoch + 1010
+        assert move["initiator"] == move["actor"] == "operator"
+        assert move["details"] == dict(
+            pipeline="develop",
+            step="develop",
+            destination="develop",
+            state="develop",
+            from_status="Work",
+            to_status="Approval",
+            generation=1,
+        )
 
 
 def test_explicit_choice_of_current_pipeline_and_return_to_default(tmp_path):
@@ -857,6 +916,57 @@ def test_parallel_projects_cannot_claim_the_same_quiet_interval(tmp_path, monkey
         assert sum(bool(next(iter(cards.board(tx, p).values())).get("quiet_host")) for p in projects) == 1
 
 
+def test_timeline_quiet_host_waits_and_resumptions_after_lost_reply(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = lab.create()
+    lab.engine.dispatch()
+
+    def reply(tokens, **data):
+        request = lab.active("Developer")["request"]
+        del lab.pending[request]
+        complete(
+            lab.store,
+            request,
+            encode(dict(request=request, **data)),
+            metrics=dict(tokens=tokens, token_status="complete"),
+        )
+        lab.engine.reconcile()
+
+    lab.t = 1010
+    reply(20, status="blocked", reason="Need a quiet host", quiet_host=QUIET)
+    lab.boot()
+    samples = [[n] * 8 for n in (50, 0, 50, 0)]
+    fake_load(monkeypatch, lambda: samples.pop(0))
+    for lab.t in (1070, 1130):
+        lab.engine.tick(timers=False)
+    lost = lab.active("Developer")
+    del lab.pending[lost["request"]]
+    lab.t = 1140
+    lab.engine.tick(timers=False)
+    lab.boot()
+    lab.t = 1200
+    lab.engine.tick(timers=False)
+    lab.t = 1210
+    reply(28, status="ready")
+    lab.t += 1
+    for project_id in ("", lab.project):
+        stats = lab.service.read("stats", dict(project=project_id))
+        moves = [e for e in stats["timeline"] if e["kind"] == "status"]
+        assert [(e["at"] - lab.epoch, e["event"], e["initiator"]) for e in moves] == [
+            (1010, "pipeline.transition", "Developer"),
+            (1130, "host.resumed", "scheduler"),
+            (1140, "host.wait", "scheduler"),
+            (1200, "host.resumed", "scheduler"),
+            (1210, "pipeline.transition", "Developer"),
+        ]
+        assert moves[0]["details"]["target"] == moves[2]["details"]["target"] == "Wait for quiet host"
+        assert moves[2]["run"] == lost["id"] and moves[2]["card"] == card
+        assert stats["lanes"][0]["working"] == 30
+        (usage,) = stats["usage"]
+        assert usage["runs"] == 3 and usage["tokens"] == 48 and usage["token_status"] == "partial"
+
+
 def test_lost_quiet_reply_needs_fresh_load_and_preserves_continuation(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     card = lab.create()
@@ -981,3 +1091,72 @@ def test_interrupted_quiet_run_rechecks_after_operator_release(tmp_path, monkeyp
     lab.engine.dispatch()
     assert lab.active("Developer")["context"]["quiet_host"] == QUIET
     assert not samples
+
+
+def test_schedule_and_staff_take_reservation_text(tmp_path, monkeypatch):
+    lab = Lab(
+        tmp_path,
+        schedules={
+            "job": {"agent": "Developer", "cron": "0 9 * * *"},
+            "intake": {"agent": "GitHubManager", "cron": "*/10 * * * *"},
+        },
+        prompt_templates={"quiet_host": "Local CPU limits · {{example}}"},
+    )
+    change(
+        lab, lambda cfg: cfg["base_prompts"].update(GitHubManager="Reserved manager", forum="Reserved forum")
+    )
+    with lab.store.transaction() as tx:
+        schedule = lab.engine._reserve(tx, lab.project, "Developer", job="job")
+        manager = lab.engine._reserve(tx, lab.project, "GitHubManager", job="intake")
+        tech = lab.engine._reserve(tx, "", "Technician")
+
+    def update(cfg):
+        cfg["prompt_templates"]["quiet_host"] = "Revised CPU limits · {{example}}"
+        cfg["base_prompts"].update(
+            common="Future common", GitHubManager="Future manager", forum="Future forum"
+        )
+
+    change(lab, update)
+    monkeypatch.setattr(prompt_templates, "installation", lambda: {"forum": "New installation policy"})
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        schedule, manager, tech = [tx.run(r["id"]) for r in (schedule, manager, tech)]
+    for run in (schedule, manager):
+        assert run["context"]["prompt_templates"] == {"quiet_host": "Local CPU limits · {{example}}"}
+    assert "Future common" not in prompts.worker(schedule, "", [])
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
+    message = prompts.staff(manager, github_commands={"demo/project": "gh"})
+    assert "Reserved manager" in message and "Reserved forum" in message and "Future" not in message
+    assert staff.context(user_message=message) is None
+    monkeypatch.setenv("GALERE_STAFF_RUN", manager["id"])
+    assert staff.context() is None
+    monkeypatch.setenv("GALERE_STAFF_RUN", tech["id"])
+    assert "Future manager" in staff.context(user_message=prompts.staff(tech))["context"]
+    monkeypatch.delenv("GALERE_STAFF_RUN")
+    chat = staff.context(user_message="What does Future manager mean?")["context"]
+    assert "Future manager" in chat and "Future forum" in chat and "Reserved" not in chat
+    assert "prompt_templates" not in tech["context"]
+    assert "New installation policy" not in prompts.staff(tech)
+    assert prompts.installation_instructions("Technician")["forum"] == "New installation policy"
+
+
+@pytest.mark.parametrize("role", ["Technician", "RepairService"])
+def test_legacy_installation_reservations_keep_historical_forum_text(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    with lab.store.transaction() as tx:
+        old = lab.engine._reserve(tx, "", role)
+        # 0.9 stored the profile additions but no bundled role or Forum text.
+        tx.execute("UPDATE runs SET context=json_remove(context,'$.base_prompts') WHERE id=?", old["id"])
+    monkeypatch.setattr(prompt_templates, "installation", lambda: {"forum": "Next installation forum"})
+    lab.boot()
+    with lab.store.transaction() as tx:
+        legacy = tx.run(old["id"])
+        current = lab.engine._reserve(tx, "", role)
+    assert legacy["context"].keys() == {"links", "roles"}
+    original = prompts.staff(legacy)
+    assert (
+        "Check health, recent runs" if role == "Technician" else "Diagnose installation faults"
+    ) in original
+    assert "Next installation forum" not in original
+    assert "Check authors. Only the Operator" in original
+    assert "Next installation forum" in prompts.staff(current)

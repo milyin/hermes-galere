@@ -230,6 +230,7 @@ function Preview({ id }) {
         project: project.id,
         definition: definitionOf(d.steps[id]),
         worker_config: cfg.workers[d.steps[id].worker],
+        prompt_templates: cfg.prompt_templates ?? null,
       }
   const fingerprint = JSON.stringify([payload, cfg.workers[d.steps[id].worker]?.prompt])
   useEffect(() => {
@@ -252,7 +253,7 @@ function Preview({ id }) {
   return (
     <section className="gl-preview gl-stack" aria-label="Prompt preview">
       <p>
-        All GitHub cards using this operation receive these instructions.{' '}
+        This draft assumes eligible choices wait for resolution. Check the actual routes in Pipelines.{' '}
         Galère adds project instructions, card links and the reply format at run time.
       </p>
       {problem ? (

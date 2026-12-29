@@ -189,8 +189,8 @@ export function Workflow() {
     dirty,
     revision,
     cfg: tab === 'Team' || tab === 'Schedules' ? materialize(d, cfg).config : cfg,
-    setPrompt: (key, text) =>
-      editor.update({ d, cfg: { ...cfg, base_prompts: { ...cfg.base_prompts, [key]: text } } }),
+    setPrompt: (group, key, text) =>
+      editor.update({ d, cfg: { ...cfg, [group]: { ...cfg[group], [key]: text } } }),
     apply: (next) => {
       const { workers, staff, schedules, resources, backup } = next
       const draft = copy(d)

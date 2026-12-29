@@ -166,10 +166,11 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `1` | File format of `workflow.yaml`. |
+| `version` | Integer `2` | File format of `workflow.yaml`. [Version 1 remains readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
+| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required in version 2. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
 | `operations` | Map of up to 4,096 Worker operations | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
 | `choice_presets` | Map of up to 128 choices, empty | Starting text and required fields for new choices. Copies remain independent. |
 | `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
@@ -177,6 +178,35 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 | `umbrella_pipeline` | Name, `umbrella` | Pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
 | `default_pipeline` | Name, `develop` | Selected for ordinary tasks unless a pipeline is chosen explicitly. |
 | `schedules` | Name to job map | The template enables `intake` and `plan`. Use `{}` to remove all project jobs. |
+
+## Conditional prompts
+
+A Developer who can only finish a benchmark on a quiet machine may ask Galère to try again when CPU use drops. To change how Workers explain this wait, open **Workflow → Team → Conditional prompts** and select **Quiet host · Wait for resolution**. Edit the text and keep `{{example}}` once. Galère fills it with example CPU limits.
+
+[![Conditional prompt editor showing the quiet-host instructions and required example slot](images/conditional-prompts.png)](images/conditional-prompts.png)
+
+Choose **Operations → develop → Preview prompt** to see the draft with the example filled in. Operations can be reused. This preview assumes a resolution wait for each eligible choice. Check the actual destination in **Pipelines**. Galère includes the guidance at dispatch only when the choice requires just a reason, publishes nothing and waits for resolution. Editing the text cannot authorize a retry, change the route or relax CPU limits.
+
+You can also edit the same entry in **workflow.yaml**. For example, a project might use this shorter instruction.
+
+```yaml
+prompt_templates:
+  quiet_host: |-
+    When CPU contention alone prevents measurement, preserve partial work and explain the remaining test.
+    For automatic resumption include "quiet_host":{{example}} with limits for the actual host.
+```
+
+A template accepts only the slots listed in Team. Use each exactly once. Write `\{{example}}` to show the literal placeholder in addition to the filled example. Single braces and JSON objects are ordinary text. Values are inserted once, so braces in runtime data stay literal. Expressions, attribute access and undeclared names fail validation. The separate `{{choices}}` slot in operation prompts still inserts the choices once.
+
+### Upgrading an existing workflow
+
+A version 1 workflow and its accepted template remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update) to see `prompt_templates.quiet_host`, merge the new version into the draft and inspect local edits. **Save changes** adopts the result for this project. For a version 1 file imported into a project whose base is already current, copy the new group from the installed template and change the workflow version to 2 in the same draft.
+
+Before this format, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
+
+A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. A scheduled GitHub Manager keeps the reserved role, profile additions and Forum text even if you edit them before the model runs. Opening a separate chat uses the current settings.
+
+Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts.
 
 ## Agents and jobs
 
