@@ -197,15 +197,21 @@ class Forge:
         assert head == self.pulls[url]["head"]["sha"]
         assert run["context"]["evidence"]["pulls"][url]["head"] == head
         assert not self.pulls[url]["merged"]
-        self.pulls[url].update(state="closed", merged=True)
+        repo = url.removeprefix("https://github.com/").split("/pull/")[0]
+        self.pulls[url].update(
+            state="closed", merged=True, merge_commit_sha=self.targets.setdefault(repo, HEAD)
+        )
 
-    def close(self, url):
+    def close(self, url, *, before_write=None):
         if self.issues[url]["state"] != "closed":
+            if before_write:
+                before_write(self.issue(url))
             self.write("close", "example[bot]", url=url)
             self.issues[url]["state"] = "closed"
             if self.lose_close:
                 self.lose_close = False
                 raise Error("lost acknowledgement")
+        return self.issue(url)
 
 
 class Lab:

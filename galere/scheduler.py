@@ -1669,6 +1669,14 @@ class Scheduler:
                 result=outcome,
                 finish=reply["finish"],
             )
+        if run["kind"] == "merge" and outcome == "ready":
+            from . import completion
+
+            try:
+                completion.after_merge(self, run)
+            except Error:
+                # The merge result is durable. A later scan retries verification with fresh grants.
+                pass
         if memory and self.memory:
             try:
                 self.memory(project, run["worker"], memory)

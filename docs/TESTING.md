@@ -76,6 +76,24 @@ The collector checks conversation and inline counts independently. If GitHub rep
 
 The two-repository discovery fixture makes 11 GETs including a second page of results. The active task with two deliveries makes 16 including a second page of inline comments and a branch activity check. Two tasks sharing one external merge prerequisite use eight GETs in total. The collector shares reads only within one scan. Conflict checks reread the head and destination after Git inspection.
 
+### Replay completion after queue success
+
+Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.
+
+Use the [completion handler](../galere/completion.py) with an accepted fixture to compare decisions before allowing writes.
+
+```python
+from galere import completion, intake
+
+scan = intake.collect(manager)
+expected = {"https://github.com/demo/project/issues/1": "close"}
+assert not intake.compare(completion.reconcile(manager, scan, apply=False), expected)
+```
+
+With writes enabled, `completion.reconcile(manager, scan)` checks proposed closes again. A verified wait returns `wait`. An interrupted scan returns `stale`, a transient failure returns `retry` and conflicting evidence returns `inconsistent`. The handler leaves reports with the Architect. It uses the existing objective checks for an approved umbrella, including one the operator has already closed.
+
+After queue success the scheduler checks only that generation with GitHub Manager access. The initial collection stops at 32 distinct GETs. Final branch checks and issue closure use fresh requests. The single-delivery fixture makes 12 GETs and one PATCH in total. The large discussion fixture reaches the collection limit without writing. A later scan finishes it. If a close request may have succeeded, the same generation can finish from verified closed state. A still-open issue needs investigation before another write.
+
 ### Pipelines and project planning
 
 Run `python -m tests.replay docs/scenarios/workflow-at-dispatch.yaml` to change the Reviewer from Codex to Copilot and add a new result while a second card waits for the same slot. The [dispatch tests](../tests/test_dispatch.py) change pipeline defaults, instructions and Worker names before and after the first reservation. They check shared definitions, rollback after an interrupted start, dependency gates, current permissions and operator conversations with a retired Worker. The [pipeline tests](../tests/test_pipelines.py) rename pipelines and Workers, change the route after a declined review, capture a project revision and replay a custom testing step. They check malformed replies, outage recovery and retry limits. The [conditional testing replay](scenarios/conditional-testing.yaml) is a short example of how to exercise a project-specific result.

@@ -705,19 +705,25 @@ class GitHub:
             return events[0].get("timestamp")
         return None
 
-    def close(self, url):
+    def close(self, url, *, before_write=None):
         repo, _, number = reference(self.cfg, url, "issues")
-        if self.issue(url)["state"] == "closed":
-            return
+        issue = self.issue(url)
+        if issue["state"] == "closed":
+            return issue
+        if before_write:
+            before_write(issue)
         try:
             self.api(repo["name"], f"issues/{number}", "PATCH", {"state": "closed"})
         except Error:
             # GitHub might have performed the write despite a lost response.
-            if self.issue(url)["state"] != "closed":
+            issue = self.issue(url)
+            if issue["state"] != "closed":
                 raise
-            return
-        if self.issue(url)["state"] != "closed":
-            raise Error("GitHub did not confirm closure")
+            return issue
+        issue = self.issue(url)
+        if issue["state"] != "closed":
+            raise Unavailable("GitHub did not confirm closure")
+        return issue
 
     def label(self, url, label):
         repo, _, number = reference(self.cfg, url, "issues")

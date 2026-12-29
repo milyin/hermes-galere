@@ -1,0 +1,343 @@
+"""Replay accepted deliveries through the scheduler, paginated reads and real issue PATCH."""
+
+import json
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from galere import completion
+
+from . import test_planning, test_reports
+from .fake import HEAD, ISSUE, PR, Lab, item
+from .test_cards import change
+from .test_intake import RESOURCES, Replay
+from .test_manager import OTHER, PAST, agreement, deliver, deliver_pair, land
+
+
+class Landing(Replay):
+    def __init__(self, lab):
+        self.writes = []
+        self.after_write = None
+        super().__init__(lab)
+
+    def request(self, req):
+        if req.method == "PATCH":
+            assert req.url.path == "/repos/demo/project/issues/1"
+            assert req.headers["authorization"] == "Bearer fixture-demo/project"
+            assert json.loads(req.content) == {"state": "closed"}
+            self.writes.append(ISSUE)
+            issue = self.lab.forge.issues[ISSUE]
+            issue.update(state="closed", state_reason="completed")
+            if self.after_write:
+                self.after_write()
+                raise httpx.ReadTimeout("Lost acknowledgement")
+            return httpx.Response(200, json=issue)
+        return super().request(req)
+
+    def check(self, **kw):
+        return completion.reconcile(self.manager, **kw)
+
+
+def events(lab, card, kind):
+    with lab.store.transaction(read=True) as tx:
+        return tx.all("SELECT details FROM events WHERE card=? AND kind=?", card, kind)
+
+
+def test_partial_then_advanced_release_once_after_restart(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    lab.forge.targets["demo/consumer"] = HEAD
+    card, _ = deliver_pair(lab)
+    lab.forge.pulls[OTHER]["base"]["ref"] = "release/v2"
+    run = agreement(lab, card)
+    child = lab.create(dependencies=[card], require_closed=[card])
+    lab.forge.merge(run)
+    replay = Landing(lab)
+    lab.engine.github = replay.manager.gh
+    lab.act("Merge queue")
+    assert lab.board()[card]["phase"] == "verify" and lab.board()[child]["waiting"] == [card]
+    assert replay.reads.total() == 12 and not replay.writes
+    before = events(lab, card, "pipeline.transition")
+    requests = [r for r in lab.trace if r["operation"] in {"worker.request", "staff.request"}]
+    assert replay.check() == replay.check() == {ISSUE: "wait"}
+    assert events(lab, card, "pipeline.transition") == before and not lab.pending
+    lab.forge.merge(run, OTHER, "b" * 40)
+    lab.boot()
+    replay = Landing(lab)
+    tip = "3" * 40
+    replay.routes["demo/consumer/branches/release/v2"]["commit"]["sha"] = tip
+    path = f"demo/consumer/compare/{HEAD}...{tip}"
+    replay.routes[path] = dict(status="ahead")
+    replay.fail[path, 1] = 503
+    assert replay.check() == {ISSUE: "retry"} and not replay.writes
+    replay.fail.clear()
+    scan = replay.scan()
+    assert replay.check(scan=scan, apply=False) == {ISSUE: "close"}
+    assert not replay.writes and lab.board()[child]["waiting"] == [card]
+    assert replay.check(scan=scan) == {ISSUE: "closed"}
+    assert replay.check() == replay.check(scan=scan) == {}
+    assert lab.board()[child]["eligible"] and lab.board()[card]["closed"]
+    assert len(events(lab, card, "card.close")) == 1
+    assert len(events(lab, card, "pipeline.transition")) == len(before) + 1
+    assert replay.writes == [ISSUE]
+    assert [r for r in lab.trace if r["operation"] in {"worker.request", "staff.request"}] == requests
+    lab.engine.dispatch()
+    lab.engine.dispatch()
+    assert len(events(lab, child, "run.reserved")) == 1
+
+
+def test_queue_success_checks_one_card_with_manager_access(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    run = agreement(lab, card)
+    lab.forge.merge(run)
+    lab.forge.open(PAST)
+    replay = Landing(lab)
+    lab.engine.github = None
+    lab.engine.apps.client = replay.manager.gh.client
+    with patch.object(lab.engine.apps, "grants", return_value=replay.manager.gh.grants) as grants:
+        lab.act("Merge queue")
+    assert grants.call_count == 1 and grants.call_args.args[1] == "GitHubManager"
+    assert lab.board()[card]["closed"] and not lab.pending
+    assert replay.reads.total() == 12 and replay.writes == [ISSUE]
+    assert not any(r["operation"] == "staff.request" for r in lab.trace)
+    assert len(events(lab, card, "card.close")) == 1
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "head",
+        "new_approval",
+        "withdrawn",
+        "hold",
+        "inline",
+        "unsigned",
+        "review",
+        "wrong_issue",
+        "wrong_branch",
+        "removed",
+        "replacement",
+        "reopened",
+        "not_planned",
+    ],
+)
+def test_contradictions_never_close(tmp_path, problem):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    replay = Landing(lab)
+    pull = lab.forge.pulls[PR]
+    issue = lab.forge.issues[ISSUE]
+    if problem == "head":
+        pull["head"]["sha"] = "8" * 40
+    elif problem == "new_approval":
+        lab.forge.approve()
+    elif problem == "withdrawn":
+        pull["reviews"][0]["state"] = "DISMISSED"
+    elif problem == "hold":
+        issue["comments_log"].append(item("operator", ISSUE + "#issuecomment-6", "Stop"))
+    elif problem == "inline":
+        replay.routes["demo/project/pulls/2/comments"].append(item("operator", PR + "#discussion_r6", "Hold"))
+    elif problem == "unsigned":
+        pull["body"] = ISSUE
+    elif problem == "review":
+        pull["comments_log"].clear()
+    elif problem == "wrong_issue":
+        pull["body"] = pull["body"].replace(ISSUE, PAST)
+    elif problem == "wrong_branch":
+        pull["base"]["ref"] = "stack"
+    elif problem == "removed":
+        # A mismatched stored delivery set must never reduce the checks to zero.
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE cards SET links=json_remove(links, '$.delivery') WHERE id=?", card)
+    elif problem == "replacement":
+        pull["merge_commit_sha"] = "7" * 40
+        replay.routes[f"demo/project/compare/{'7' * 40}...{HEAD}"] = dict(status="diverged")
+    elif problem == "reopened":
+        issue.update(state_reason="reopened")
+    elif problem == "not_planned":
+        issue.update(state="closed", state_reason="not_planned")
+    assert replay.check() == {ISSUE: "inconsistent"}
+    assert not replay.writes and not lab.board()[card]["closed"]
+
+
+def test_unmerged_stack_waits_for_the_final_target(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    pull = lab.forge.pulls[PR]
+    pull["base"]["ref"] = "stack"
+    run = agreement(lab, card)
+    lab.act("Merge queue")
+    replay = Landing(lab)
+    assert replay.check() == {ISSUE: "wait"}
+    lab.forge.merge(run)
+    assert replay.check() == {ISSUE: "inconsistent"} and not replay.writes
+    pull["base"]["ref"] = "main"
+    assert replay.check() == {ISSUE: "closed"}
+
+
+@pytest.mark.parametrize("action", ["pause", "restart", "settings", "park", "dependencies"])
+def test_stale_scan_never_finishes_a_changed_card(tmp_path, action):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    replay = Landing(lab)
+    scan = replay.scan()
+    if action == "pause":
+        lab.service.projects.pause(lab.project, True)
+        lab.service.projects.pause(lab.project, False)
+    elif action == "settings":
+        lab.service.projects.verify = None
+        change(lab, lambda cfg: cfg["resources"][0].update(branch="new"))
+    elif action == "dependencies":
+        lab.tool("dependencies", card=card, dependencies=[lab.create()])
+    else:
+        lab.operator("card." + action, card=card)
+    replay.check(scan=scan)
+    assert not replay.writes and not lab.board()[card]["closed"]
+
+
+@pytest.mark.parametrize("reopen", [False, True])
+def test_lost_acknowledgement_then_unavailable_read_and_reboot(tmp_path, reopen):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    replay = Landing(lab)
+    replay.after_write = lambda: replay.fail.update({("demo/project/issues/1", 1): 503})
+    assert replay.check() == {ISSUE: "retry"}
+    assert replay.writes == [ISSUE] and not lab.board()[card]["closed"]
+    lab.boot()
+    later = Landing(lab)
+    if reopen:
+        lab.forge.issues[ISSUE].update(state="open", state_reason=None)
+        assert later.check() == {ISSUE: "inconsistent"} and not lab.board()[card]["closed"]
+    else:
+        assert later.manager.reconcile() == {ISSUE: "closed"}
+        assert lab.board()[card]["closed"] and len(events(lab, card, "card.close")) == 1
+    later.check()
+    assert not later.writes
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_accepted_objective_keeps_the_review_and_route(tmp_path, closed):
+    lab, card, _, _ = test_planning.candidate(tmp_path)
+    if closed:
+        lab.act(
+            "Reviewer", "accept", links=dict(task=ISSUE, plan=test_planning.PLAN, report=test_planning.REVIEW)
+        )
+        test_planning.completed_umbrella(lab)
+        lab.tool("confirm", card=card)
+    else:
+        test_planning.approve(lab, card)
+        lab.tool("confirm", card=card, comment=test_planning.DECISION)
+    replay = Landing(lab)
+    assert replay.check() == {ISSUE: "closed"}
+    assert lab.board()[card]["closed"] and replay.writes == ([] if closed else [ISSUE])
+
+
+def test_approved_report_stays_with_architect(tmp_path):
+    lab = Lab(tmp_path)
+    card = test_reports.start(lab)
+    test_reports.propose(lab)
+    test_reports.approve(lab, card)
+    replay = Landing(lab)
+    assert replay.check() == {} and not replay.writes
+    assert lab.active("Architect")["card"] == card
+
+
+def test_budget_exhaustion_defers_to_the_next_scan(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    run = agreement(lab, card)
+    lab.forge.merge(run)
+    replay = Landing(lab)
+    notes = replay.routes["demo/project/pulls/2/comments"]
+    notes.extend(item("peer", PR + f"#discussion_r{i}") for i in range(3000))
+    lab.engine.github = replay.manager.gh
+    lab.act("Merge queue")
+    assert replay.reads.total() == 32 and not replay.writes
+    assert lab.board()[card]["phase"] == "verify"
+    assert replay.check() == {ISSUE: "closed"} and replay.writes == [ISSUE]
+
+
+@pytest.mark.parametrize("event", ["withdraw", "reopen", "requirement", "receipt"])
+def test_verify_again_after_preview(tmp_path, event):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    run = agreement(lab, card)
+    lab.forge.merge(run)
+    lab.act("Merge queue")
+    lab.forge.open(PAST)
+    lab.forge.issues[PAST].update(state="closed", state_reason="completed")
+    lab.tool("dependencies", card=card, dependencies=[PAST])
+    replay = Landing(lab)
+    scan = replay.scan()
+    assert replay.check(scan=scan, apply=False) == {ISSUE: "close"}
+    if event == "withdraw":
+        lab.forge.pulls[PR]["reviews"][0]["state"] = "DISMISSED"
+    elif event == "reopen":
+        lab.forge.issues[ISSUE].update(state_reason="reopened")
+    elif event == "requirement":
+        lab.forge.issues[PAST].update(state="open")
+    else:
+        with lab.store.transaction() as tx:
+            tx.event("merge.landed", lab.project, card=card, run=run["id"], url=PR, commit="9" * 40)
+    expected = "wait" if event == "requirement" else "inconsistent"
+    assert replay.check(scan=scan) == {ISSUE: expected}
+    assert not replay.writes and not lab.board()[card]["closed"]
+
+
+@pytest.mark.parametrize("event", ["pause", "target", "restart"])
+def test_last_read_guards_before_patch(tmp_path, event):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    replay = Landing(lab)
+    gh = replay.manager.gh
+    target = gh.target
+
+    def final_read(repo):
+        if event == "pause":
+            lab.service.projects.pause(lab.project, True)
+            lab.service.projects.pause(lab.project, False)
+        elif event == "target":
+            return "4" * 40
+        else:
+            lab.operator("card.restart", card=card)
+        return target(repo)
+
+    with patch.object(gh, "target", final_read):
+        assert replay.check() == {ISSUE: "retry" if event == "target" else "stale"}
+    assert not replay.writes and not lab.board()[card]["closed"]
+
+
+def test_recover_after_pause_between_patch_and_local_completion(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    replay = Landing(lab)
+    replay.after_write = lambda: lab.service.projects.pause(lab.project, True)
+    assert replay.check() == {ISSUE: "stale"}
+    assert replay.writes == [ISSUE] and not lab.board()[card]["closed"]
+    lab.service.projects.pause(lab.project, False)
+    assert replay.check() == {ISSUE: "closed"}
+    assert replay.writes == [ISSUE] and len(events(lab, card, "card.close")) == 1
+
+
+def test_active_discussion_and_hold_wait_for_release(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    with lab.store.transaction(read=True) as tx:
+        session = tx.one("SELECT session FROM runs WHERE card=? AND worker='Developer'", card)["session"]
+    replay = Landing(lab)
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=session, text="Discuss")
+    lab.engine.dispatch()
+    assert lab.active("Developer")["purpose"] == "dialogue"
+    assert replay.check() == {ISSUE: "wait"}
+    lab.act("Developer", raw="Discussion")
+    assert replay.check() == {ISSUE: "wait"} and not replay.reads and not replay.writes
+    lab.operator("card.release", card=card)
+    assert replay.check() == {ISSUE: "closed"}

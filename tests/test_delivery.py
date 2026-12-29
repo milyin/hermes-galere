@@ -284,7 +284,6 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
                 assert not lab.engine.reserve_next(lab.project)
                 api.forge.approve(head=api.head)
                 lab.tool("confirm", card=card)
-        lab.tool("close", card=card)
         assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
         assert api.merged == [api.git.head("main")]
         assert api.git.git("-C", api.git.name, "rev-parse", "main^2") == api.git.head("feature")

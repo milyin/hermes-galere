@@ -11,6 +11,7 @@ from .config import UMBRELLA
 from .github import (
     Apps,
     InvalidAgreement,
+    Unavailable,
     actor,
     canonical,
     deliveries,
@@ -23,6 +24,10 @@ from .github import (
     signed_by,
 )
 from .store import Error, encode
+
+
+class StaleVerification(Error):
+    """The card or project changed while verification was in progress."""
 
 
 def evidence(items, url, operator):
@@ -127,13 +132,15 @@ class Manager:
         """A running Manager may still be reading a previous project configuration."""
         config = tx.project(self.project)["config"]
         if config["operator"].casefold() != self.operator or (
-            (cards.tracking(row) or cards.current(row).get("wait") == "delivery")
+            (cards.tracking(row) or cards.current(row).get("wait") == "delivery" or row["phase"] == "verify")
             and roadmap.branches(config) != roadmap.branches(self.cfg)
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
     def reconcile(self):
-        """Refresh tracked evidence before the scheduled Manager turn."""
+        """Refresh tracked evidence and retry eligible closes before the scheduled Manager turn."""
+        from . import completion
+
         with self.store.transaction(read=True) as tx:
             if tx.project(self.project)["paused"]:
                 raise Error("This project is paused")
@@ -143,6 +150,7 @@ class Manager:
         conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
+        return completion.reconcile(self) if any(r["phase"] == "verify" for r in table.values()) else {}
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -707,6 +715,8 @@ class Manager:
             if not decision and not cards.tracking(row):
                 raise Error("A report needs the operator's agreement on the issue")
             accepted["report"] = self._report(row, issue, decision)
+        if row["phase"] == "approval" and issue.get("state_reason") == "reopened":
+            accepted["reopened"] = True
         if urls:
             accepted["operator_activity"] = self._operator_activity(issue)
         for url in urls:
@@ -855,6 +865,7 @@ class Manager:
             if (
                 not row
                 or row["phase"] != "verify"
+                or row["run"]
                 or row["hold"]
                 or row["waiting"]
                 or not row["acceptance"]
@@ -879,49 +890,129 @@ class Manager:
         if not issue:
             self._outcome(row, "pending", "Every accepted PR must land on its configured target.")
             raise Error("Every accepted PR must land on its configured target")
-        # No network access under a SQLite write lock. Check the same cursor
-        # on both sides of the idempotent close.
-        with self.store.transaction(read=True) as tx:
-            self._check_closing(tx, row)
-        # A closure used as consent must never cause us to re-close a reopened issue.
-        if not cards.tracking(row) or issue["state"] != "closed":
-            self.gh.close(row["source"])
+        return self._finish(row, issue, report)
+
+    def _finish(self, row, issue, report):
+        """Reserve one close request per generation. Recover by observing GitHub after interruption."""
+        key = "close-request-" + row["id"]
+
+        def check_source(current):
+            if (
+                current.get("html_url") != issue["html_url"]
+                or self._operator_activity(current) != self._operator_activity(issue)
+                or current.get("body") != issue.get("body")
+                or current.get("title") != issue.get("title")
+                or labels(current) != labels(issue)
+            ):
+                raise InvalidAgreement("The task changed during closure. Check the current discussion.")
+
+        def reserve(current):
+            check_source(current)
+            if current["state"] != "open" or current.get("state_reason") != issue.get("state_reason"):
+                raise InvalidAgreement("The task state changed before closure.")
+            with self.store.transaction("GitHubManager") as tx:
+                self._check_closing(tx, row)
+                if tx.option(key) == row["generation"]:
+                    raise InvalidAgreement(
+                        "A close was already requested and the issue is open. Check for a reopen."
+                    )
+                tx.set_option(key, row["generation"])
+
+        if issue["state"] != "closed":
+            closed = self.gh.close(row["source"], before_write=reserve)
+            check_source(closed)
+            if closed.get("state_reason") == "not_planned":
+                raise InvalidAgreement("The issue was closed as not planned.")
         with self.store.transaction("GitHubManager") as tx:
             latest = self._check_closing(tx, row)
             if report and report != row["acceptance"]["report"]:
                 cards.change(tx, latest, acceptance={**row["acceptance"], "report": report})
-            return cards.command(tx, self.project, card, "close")
+            tx.execute("DELETE FROM options WHERE name=?", key)
+            return cards.command(tx, self.project, row["id"], "close")
 
-    def _verify_landing(self, row):
-        issue = self.gh.issue(row["source"])
-        approval = row["acceptance"]
-        self._scope(row, issue, approval["pulls"])
-        decision = self._agreement(row, issue)
-        report = self._report(row, issue, decision) if "report" in approval else None
-        for url, record in approval["pulls"].items():
-            pull = self.gh.pull(url)
-            if (
-                not pull["merged"]
-                or pull["base"]["ref"] != record["target"]
-                or not linked(pull["body"], row["source"])
-            ):
-                return None, None
-            if pull["head"]["sha"] != record["head"]:
-                raise InvalidAgreement("The merged revision differs from the approved delivery.")
-            if "approved_head" in record:
-                self._verify_retained(row, url, pull, record, decision)
-                continue
-            if "comment_digest" in record:
-                self._verify_self_approval(row, url, pull, record)
-                continue
-            self._approval(pull, decision)
-            if not approval.get("comment"):
+    def _landing_approval(self, row, url, pull, record, decision, direct):
+        """Check the original consent and signed publications, even after the PR has merged."""
+        if "approved_head" in record:
+            self._verify_retained(row, url, pull, record, decision)
+        else:
+            if not decision and "comment_digest" not in record:
                 review = evidence(pull["reviews"], record["approval"], self.operator)
                 if review["state"] != "APPROVED":
                     raise InvalidAgreement("Approval was withdrawn")
                 if review["commit_id"] != record["head"]:
                     raise InvalidAgreement("The recorded approval refers to an unrelated revision")
-        return issue, report
+            comment = record["approval"] if "comment_digest" in record else None
+            proof = self._delivery_evidence(row, url, pull, decision, comment, direct)
+            if not proof.items() <= record.items():
+                raise InvalidAgreement("The recorded approval or independent review changed")
+        if record.get("operator_activity") != self._operator_activity(pull):
+            raise InvalidAgreement("Operator input changed on the delivery after approval.")
+
+    def _verify_landing(self, row, case=None):
+        issue = case["issue"] if case else self.gh.issue(row["source"])
+        approval = row["acceptance"]
+        self._scope(row, issue, approval["pulls"])
+        if issue.get("state_reason") == "reopened" and not approval.get("reopened"):
+            raise InvalidAgreement("The task was reopened after approval.")
+        if issue.get("state_reason") == "not_planned" and not cards.tracking(row):
+            raise InvalidAgreement("The issue was closed as not planned.")
+        if issue["state"] == "open":
+            with self.store.transaction(read=True) as tx:
+                if tx.option("close-request-" + row["id"]) == row["generation"]:
+                    raise InvalidAgreement("The task is open after a previous close request.")
+        decision = self._agreement(row, issue)
+        report = self._report(row, issue, decision) if "report" in approval else None
+        if not approval["pulls"]:
+            if not report:
+                raise InvalidAgreement("Missing delivery or report evidence.")
+            return issue, report
+        urls = deliveries(self.cfg, row["links"])
+        if set(urls) != approval["pulls"].keys() or row["links"].get("task") != row["source"]:
+            raise InvalidAgreement("The delivery set or task changed after approval.")
+        direct = self._check_restart_scope(row["id"], row["generation"], urls)
+        with self.store.transaction(read=True) as tx:
+            receipts = tx.all(
+                """SELECT e.details FROM events e JOIN runs r ON r.id=e.run
+                   WHERE e.card=? AND r.generation=? AND e.kind='merge.landed' ORDER BY e.seq""",
+                row["id"],
+                row["generation"],
+            )
+        landed = {r["details"]["url"]: r["details"]["commit"] for r in receipts}
+        pending = False
+        for url, record in approval["pulls"].items():
+            repo = reference(self.cfg, url, "pull")[0]
+            pull = case["pulls"][url] if case else self.gh.pull(url)
+            if record["target"] != repo["branch"] or not linked(pull["body"], row["source"]):
+                raise InvalidAgreement("Delivery scope or target changed")
+            if pull["head"]["sha"] != record["head"]:
+                raise InvalidAgreement("The merged revision differs from the approved delivery.")
+            self._landing_approval(row, url, pull, record, decision, direct)
+            base = pull["base"]["ref"]
+            if not pull["merged"]:
+                if (
+                    pull["state"] != "open"
+                    or pull.get("draft")
+                    or base not in {record["target"], record.get("stack_base")}
+                ):
+                    raise InvalidAgreement("The pending delivery changed after approval.")
+                pending = True
+                continue
+            if base != record["target"]:
+                raise InvalidAgreement("Every accepted PR must land on its configured target")
+            if pull["state"] != "closed" or not (commit := pull.get("merge_commit_sha")):
+                raise Unavailable("Waiting for confirmation of the merge commit.")
+            if url in landed and landed[url] != commit:
+                raise InvalidAgreement("The merge commit differs from the queue receipt.")
+            if case:
+                integrated = pull["integrated"]
+            else:
+                target = self.gh.target(repo)
+                integrated = commit == target or self.gh.advanced(repo["name"], commit, target)
+            if not integrated:
+                raise InvalidAgreement("The approved merge is no longer on the configured target.")
+        if approval.get("operator_activity") != self._operator_activity(issue):
+            raise InvalidAgreement("Operator input changed on the task after approval.")
+        return (None, None) if pending else (issue, report)
 
     def _outcome(self, row, result, reason=""):
         def apply(checked):
@@ -939,8 +1030,29 @@ class Manager:
     def _check_closing(self, tx, row):
         self.check_settings(tx, row)
         latest = cards.board(tx, self.project).get(row["id"])
+        project = tx.project(self.project)
+        if "scan" in row:
+            from . import host, intake
+
+            revision, pause = row["scan"]
+            if (
+                project["revision"] != revision
+                or intake.pause_marker(tx, self.project) != pause
+                or tx.option("cron", {}).get("enabled") is False
+                or host.paused(self.store)
+            ):
+                raise StaleVerification("Intake interrupted during verification")
         if (
-            not latest
+            project["paused"]
+            or not latest
+            or latest["run"]
+            or latest["unfinished"] != row["unfinished"]
+            or latest.get("plan") != row.get("plan")
+            or latest["issue_dependencies"] != row["issue_dependencies"]
+            or latest["dependencies"] != row["dependencies"]
+            or latest["require_closed"] != row["require_closed"]
+            or latest["links"] != row["links"]
+            or latest["source"] != row["source"]
             or latest["phase"] != "verify"
             or latest["hold"]
             or latest["waiting"]
@@ -948,5 +1060,5 @@ class Manager:
             or latest["snapshot"] != row["snapshot"]
             or latest["acceptance"] != row["acceptance"]
         ):
-            raise Error("Card changed during verification")
+            raise StaleVerification("Card changed during verification")
         return latest
