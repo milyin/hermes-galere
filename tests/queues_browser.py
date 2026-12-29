@@ -33,7 +33,7 @@ def changed_destinations(w, folder=None):
         with home.store.transaction("GitHubManager") as tx:
             card = queued_delivery(tx, project, number + 10, urls, dependencies=[parent])
         w.click("Refresh")
-        w.nav("Projects")
+        w.project_list()
         expect(w.button(f"Dependencies · {name} · 1")).to_be_visible()
         expect(w.button(f"Ready to start · {name} · 1")).to_be_visible()
         w.click(f"Merging · {name} · 1")
@@ -51,7 +51,7 @@ def changed_destinations(w, folder=None):
             assert {url: record["target"] for url, record in pulls.items()} == urls
         w.click("Refresh")
         for overview in (False, True):
-            w.nav("Projects")
+            w.project_list()
             if overview:
                 w.click(name)
                 w.click(f"Merging {remaining}")
@@ -68,7 +68,7 @@ def changed_destinations(w, folder=None):
 
     # Both projects now share main. Only Combined owns a card visible there.
     w.page.set_viewport_size(dict(width=1280, height=860))
-    w.nav("Projects")
+    w.project_list()
     w.click("Filter")
     w.field("Search projects").fill("demo/project")
     w.click("Done")
@@ -199,7 +199,7 @@ def scenarios(w, folder=None):
             w.page.set_viewport_size(dict(width=width, height=height))
             expected = ["portside/example", "portside/" + private]
             for opener in (title, log):
-                w.nav("Projects")
+                w.project_list()
                 w.page.mouse.move(1, 1)
                 if opener is title:
                     w.button(f"Merging · {name} · {count}").press("Enter")

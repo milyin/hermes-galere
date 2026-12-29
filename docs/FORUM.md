@@ -8,7 +8,7 @@ If a task looks stuck after a merge, open the card and choose **Forum → New to
 
 For one project, open **Overview → Your Forum topics**. Choose **View in Forum** to see **My topics** for that project. If a closed discussion has an unread reply, the list includes closed topics too.
 
-For all projects and installation discussions, open **Forum** from the main menu. Its badge counts unread topics involving you across the installation.
+Open **Forum** from the main menu for discussions across all projects and the installation. The project selector in the header is disabled here. Use **Filter** inside Forum to narrow the list. The badge counts unread topics involving you across the installation.
 
 1. In **Filter**, search titles and messages or narrow the list by project, participants and status. **Participants → Unread for me** includes final messages in closed conversations.
 2. Select the title. Check the project and participants. **Card**, **Open source**, **Original run log** or **View repair record** appear when the topic has those links.

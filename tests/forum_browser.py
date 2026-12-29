@@ -30,12 +30,12 @@ def project_topics(w, project, card, call):
 
     def overview(name):
         press("Projects")
-        press(name)
+        w.root.locator(".gl-project-selector").select_option(label=name)
         expect(w.root.locator(".gl-breadcrumb strong")).to_have_text(name)
 
     def check_filter(scope, audience, status):
         press("Filter")
-        expect(w.field("Project")).to_have_value(scope)
+        expect(w.dialog("Filter").get_by_label("Project", exact=True)).to_have_value(scope)
         expect(w.field("Participants")).to_have_value(audience)
         expect(w.field("Status")).to_have_value(status)
         press("Done")
