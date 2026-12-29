@@ -42,14 +42,15 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
     head = pull["head"]["sha"]
     if pull["state"] != "open" or pull.get("merged") or pull.get("draft"):
         return
-    if parent["ref"] == branch:
-        if pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
-            return
-        base = parent.get("sha") or manager.gh.target(repo)
-    else:
+    stacked = parent["ref"] != branch
+    if not stacked and pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
+        return
+    # GitHub's PR base SHA can lag the branch or catch up during inspection.
+    # Use the live destination for both the trial merge and its cache key.
+    base = manager.gh.target(repo)
+    if stacked:
         # A stack may still depend on a separate delivery. Once that parent
         # lands, GitHub's mergeability against the parent says nothing about the target.
-        base = manager.gh.target(repo)
         if not parent.get("sha") or (
             parent["sha"] != base and not manager.gh.advanced(repo["name"], parent["sha"], base)
         ):
@@ -73,7 +74,7 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
         or current.get("body") != pull.get("body")
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]
-        or current["base"].get("sha") != parent.get("sha")
+        or (stacked and current["base"].get("sha") != parent["sha"])
         or fresh.target(repo) != base
     ):
         raise Unavailable("Delivery or destination changed during the conflict check. Retry verification.")
