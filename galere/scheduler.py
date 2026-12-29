@@ -884,12 +884,24 @@ class Scheduler:
             previous = None
             if card and purpose == "resend" and card["failures"]:
                 previous = tx.one(
-                    """SELECT config FROM runs WHERE card=? AND generation=? AND worker=?
+                    """SELECT config,metrics,state FROM runs WHERE card=? AND generation=? AND worker=?
                          AND purpose!='dialogue' ORDER BY rowid DESC LIMIT 1""",
                     card_id,
                     card["generation"],
                     name,
                 )
+                # A pre-upgrade collector already discarded the run context. Reuse
+                # only retained validation facts for this exact step, never its message.
+                if (
+                    previous
+                    and previous["state"] == "failed"
+                    and "fault" not in context["feedback"]
+                    and all(
+                        previous["config"].get(k) == agent[k] for k in ("pipeline", "step", "graph_revision")
+                    )
+                    and (fault := previous["metrics"].get("validation"))
+                ):
+                    context["feedback"]["fault"] = {"field": fault["field"], "category": fault["category"]}
             agent["attempt_group"] = previous["config"].get("attempt_group", run) if previous else run
         tx.execute(
             """INSERT INTO runs(id,request,project,card,generation,job,due,worker,kind,purpose,

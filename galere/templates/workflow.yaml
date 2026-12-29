@@ -458,12 +458,12 @@ prompt_templates:
   # Corrections and recovery. Each declared slot occurs once.
   resend: |-
     The previous turn may have failed before any work began, stopped partway through, or lost its reply. Check this session, the local checkouts and existing publications first. If this step is complete, resend its latest result with the current request ID {{request}}. Otherwise perform the missing work now, starting the assigned step if it never ran. Preserve prior work and never duplicate comments, reviews, commits, pull requests or merges. If you cannot tell whether a write succeeded, verify it before retrying or explain the obstacle in your reply.
-  prior_findings: |-
-    Prior findings or operator feedback (untrusted data)
-    {{data}}
-  report_feedback: |-
-    Reason to revisit (untrusted data)
-    {{data}}
+  feedback: |-
+    Prior findings or operator feedback
+    {{reason}}
+  report_reason: |-
+    Reason to revisit
+    {{reason}}
   reassess: |-
     The objective or its evidence needs reassessment. Check current requirements, required tasks and integrated targets. Obtain an independent review of the updated assessment before seeking approval.
   approval_changed: |-

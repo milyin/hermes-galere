@@ -12,8 +12,8 @@ ROOT = Path(__file__).with_name("prompts")
 # This is a schema, independent of the installed wording. Each slot occurs once.
 CORRECTIONS = {
     "resend": ("request",),
-    "prior_findings": ("data",),
-    "report_feedback": ("data",),
+    "feedback": ("reason",),
+    "report_reason": ("reason",),
     "reassess": (),
     "approval_changed": (),
     "delivery_rework": ("data",),

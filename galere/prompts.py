@@ -136,8 +136,8 @@ def worker(run, memory, directories, *, git_history=None):
             "does not qualify any results. Requested limits\n" + encode(ctx["quiet_host"])
         )
     if findings := feedback.get("findings"):
-        name = "report_feedback" if stage else "prior_findings"
-        blocks.append(prompt_templates.render(corrections, name, {"data": encode(findings)}))
+        name = "report_reason" if stage else "feedback"
+        blocks.append(prompt_templates.render(corrections, name, {"reason": encode(findings)}))
     if feedback.get("rework"):
         blocks.append(prompt_templates.render(corrections, "delivery_rework", {"data": feedback["rework"]}))
     for name in ("approval_changed", "reassess"):

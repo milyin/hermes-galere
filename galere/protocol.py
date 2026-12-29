@@ -44,10 +44,22 @@ def turn_feedback(context):
     return {}
 
 
+def _legacy_code(fault):
+    # Older supervisors stored only a category and safe path. A link failure
+    # could mean either a missing field or a changed original. Never guess which.
+    if fault["category"] == "json":
+        return "json"
+    if fault["category"] == "schema":
+        if fault["field"] in {"/status", "/request", "/reason"}:
+            return fault["field"][1:]
+        return "format"
+    return "evidence"
+
+
 def correction(texts, choices, fault):
     """Render the safe path and guidance using this reservation's result names."""
     texts = prompt_templates.corrections(texts)
-    name = "reply_" + fault.get("code", "evidence")
+    name = "reply_" + (fault.get("code") or _legacy_code(fault))
     values = {"choices": ", ".join(choices)} if name == "reply_status" else {}
     guidance = prompt_templates.render(texts, name, values)
     return prompt_templates.render(texts, "correction", dict(field=fault["field"], guidance=guidance))
