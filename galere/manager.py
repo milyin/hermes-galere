@@ -935,14 +935,14 @@ class Manager:
         if "approved_head" in record:
             self._verify_retained(row, url, pull, record, decision)
         else:
+            comment = record["approval"] if "comment_digest" in record else None
+            proof = self._delivery_evidence(row, url, pull, decision, comment, direct)
             if not decision and "comment_digest" not in record:
                 review = evidence(pull["reviews"], record["approval"], self.operator)
                 if review["state"] != "APPROVED":
                     raise InvalidAgreement("Approval was withdrawn")
                 if review["commit_id"] != record["head"]:
                     raise InvalidAgreement("The recorded approval refers to an unrelated revision")
-            comment = record["approval"] if "comment_digest" in record else None
-            proof = self._delivery_evidence(row, url, pull, decision, comment, direct)
             if not proof.items() <= record.items():
                 raise InvalidAgreement("The recorded approval or independent review changed")
         if record.get("operator_activity") != self._operator_activity(pull):
