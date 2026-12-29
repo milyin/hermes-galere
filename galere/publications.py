@@ -1,0 +1,215 @@
+"""Read explicit GitHub facts from complete observations. No I/O or workflow decisions.
+
+Callers supply the authorized run configs for this project and generation, never
+identities inferred from the text. Keep the original discussions for judgment.
+"""
+
+import re
+
+from markdown_it import MarkdownIt
+
+from . import steps
+from .github import canonical, digest, reference, signed_by
+from .store import Error
+
+INITIAL = "## Prerequisites"
+UPDATE = "## Prerequisites update"
+EDGE = re.compile(r"- Blocked by (\S+) — (After review|Wait for merge) — (\S.*)")
+MARKER = re.compile(r"\b(?:Blocked by|Wait for merge)\b", re.I)
+HTML = re.compile(r"<!--|<(?:pre|code|blockquote|script|style|textarea)\b", re.I)
+INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
+BLOCKS = MarkdownIt("commonmark").disable("inline")
+SHA = re.compile("[0-9a-f]{40}")
+
+
+def _lines(item):
+    """Keep exact source text for signatures and links, using CommonMark for block boundaries."""
+    body = (item.get("body") or "").replace("\r\n", "\n").replace("\r", "\n")
+    examples = set()
+    for token in BLOCKS.parse(body):
+        if token.level >= BLOCKS.options["maxNesting"] - 1:
+            # Beyond the parser's nesting limit we cannot establish visibility.
+            return None
+        if token.type in {"blockquote_open", "fence", "code_block"}:
+            examples.update(range(*token.map))
+        elif token.type == "html_block" and token.map[0] not in examples:
+            # Raw HTML has its own visibility rules, even for apparent fences.
+            return None
+
+    lines = []
+    for index, line in enumerate(body.split("\n")):
+        line = line.rstrip()
+        if index in examples:
+            # A hidden block must not join two fragments of a declaration.
+            lines.append("#")
+        elif HTML.search(INLINE_CODE.sub("", line)):
+            return None
+        elif line:
+            lines.append(line)
+    return lines
+
+
+def _signed(item, lines, repo, authors):
+    return bool(lines) and any(
+        lines[-1] == author.get("signature") and signed_by(item, author, repo) for author in authors
+    )
+
+
+def _url(cfg, value, kind):
+    try:
+        url = canonical(cfg, value, kind)
+    except Error:
+        raise
+    except ValueError as exc:
+        raise Error("Invalid GitHub number") from exc
+    if value.casefold() != url.casefold():
+        raise Error("Expected an exact GitHub URL without a fragment or suffix")
+    return url
+
+
+def _requirements(cfg, source, rows):
+    if rows == ["- None"]:
+        return {}
+    if not rows:
+        raise Error("Empty declaration")
+    requirements = {}
+    for row in rows:
+        match = EDGE.fullmatch(row)
+        if not match or MARKER.search(match[3]) or re.search(r"\bAfter review\b", match[3], re.I):
+            raise Error("Expected one prerequisite, release condition and reason per line")
+        url = _url(cfg, match[1], "issues")
+        if url == source or url in requirements:
+            raise Error("Repeated or self-referencing prerequisite")
+        requirements[url] = dict(merge=match[2] == "Wait for merge", reason=match[3])
+    return requirements
+
+
+def prerequisites(cfg, issue, authors):
+    """Read the newest full declaration on this issue, independent of page order.
+
+    Only a new comment replaces earlier declarations. Editing an older comment
+    cannot bring it back. A missing section is distinct from an explicit empty set.
+    """
+    source = _url(cfg, issue["html_url"], "issues")
+    repo = reference(cfg, source)[0]["name"]
+    comment = re.compile(re.escape(source) + r"#issuecomment-([1-9][0-9]{0,19})", re.I)
+    # GitHub assigns positive comment IDs. The issue precedes all its comments.
+    notes = {0: issue}
+    for note in issue["comments_log"]:
+        if match := comment.fullmatch(note["html_url"]):
+            number = int(match[1])
+            if number in notes and note != notes[number]:
+                return dict(status="conflict", source=note["html_url"])
+            notes[number] = note
+
+    # A later unstructured blocker cannot silently disappear behind an older list.
+    ambiguous = None
+    for number in sorted(notes, reverse=True):
+        item = notes[number]
+        lines = _lines(item)
+        url = item["html_url"]
+        if lines is None:
+            body = item.get("body") or ""
+            if item is not issue and (INITIAL in body or MARKER.search(body)):
+                return dict(status="conflict", source=url)
+            continue
+        headings = [i for i, line in enumerate(lines) if line.lstrip().startswith(INITIAL)]
+        if not headings:
+            if any(MARKER.search(line) for line in lines):
+                ambiguous = ambiguous or url
+            continue
+        if ambiguous:
+            return dict(status="conflict", source=ambiguous)
+        expected = INITIAL if item is issue else UPDATE
+        if (
+            len(headings) != 1
+            or lines[headings[0]] != expected
+            or any(MARKER.search(line) for line in lines[: headings[0]])
+            or not _signed(item, lines, repo, authors)
+        ):
+            return dict(status="conflict", source=url)
+        try:
+            requirements = _requirements(cfg, source, lines[headings[0] + 1 : -1])
+        except Error as exc:
+            return dict(status="conflict", source=url, reason=str(exc))
+        return dict(status="explicit", source=url, digest=digest(item), requirements=requirements)
+    return dict(status="legacy", source=source)
+
+
+def delivery_references(cfg, source, links, pulls, developer, heads, *, stack_bases=None):
+    """Match the current named links to the Developer's delivery_heads receipt.
+
+    Reject the entire set on a mismatch. A recognized stack base never changes
+    the final target. Earlier PRs in feedback, questions or the scan are inert.
+    """
+    source = _url(cfg, source, "issues")
+    if not steps.has(developer, "delivery"):
+        raise Error("Expected a delivery run")
+    names = {name for name in links if re.fullmatch(r"delivery(?:-\d+)?", name)}
+    expected = {"delivery", *(f"delivery-{i}" for i in range(2, len(names) + 1))}
+    if _url(cfg, links.get("task"), "issues") != source or names != expected:
+        raise Error("Inconsistent task or delivery names")
+    urls = {_url(cfg, links[name], "pull") for name in names}
+    if len(urls) != len(names) or urls != heads.keys():
+        raise Error("The published delivery set changed")
+    result = {}
+    for url in sorted(urls):
+        repo = reference(cfg, url)[0]
+        pull = pulls.get(url)
+        if not pull or _url(cfg, pull.get("html_url"), "pull") != url:
+            raise Error("Missing delivery observation")
+        head = (pull.get("head") or {}).get("sha")
+        destination = pull.get("base") or {}
+        base = destination.get("ref")
+        if (
+            "repo" in destination
+            and (destination.get("repo") or {}).get("full_name", "").casefold() != repo["name"].casefold()
+        ):
+            raise Error("Unknown delivery repository")
+        if not SHA.fullmatch(head or "") or head != heads[url]:
+            raise Error("The published head changed")
+        if not repo.get("branch") or not base or base not in (repo["branch"], (stack_bases or {}).get(url)):
+            raise Error("Unknown delivery base")
+        lines = _lines(pull) or []
+        refs = [line for line in lines if line.startswith("Refs ")]
+        if (
+            len(refs) != 1
+            or _url(cfg, refs[0][5:], "issues") != source
+            or not _signed(pull, lines, repo["name"], [developer])
+            or lines[-2] != refs[0]
+        ):
+            raise Error("Missing signed task reference")
+        result[url] = dict(head=head, base=base, target=repo["branch"])
+    return result
+
+
+def review_reference(cfg, pull, note, reviewer):
+    """Identify a signed review of this head. Its meaning and freshness are separate checks."""
+    url = _url(cfg, pull["html_url"], "pull")
+    repo = reference(cfg, url)[0]["name"]
+    head = (pull.get("head") or {}).get("sha")
+    lines = _lines(note)
+    link = note.get("html_url") or ""
+    if (
+        not steps.has(reviewer, "review")
+        or not SHA.fullmatch(head or "")
+        or not _signed(note, lines, repo, [reviewer])
+    ):
+        raise Error("Missing signed review")
+    if note in pull["reviews"]:
+        matches = (
+            re.fullmatch(re.escape(url) + r"#pullrequestreview-[0-9]+", link, re.I)
+            and note.get("state") in {"APPROVED", "COMMENTED"}
+            and note.get("commit_id") == head
+        )
+    else:
+        matches = (
+            note in pull["comments_log"]
+            and re.fullmatch(re.escape(url) + r"#issuecomment-[0-9]+", link, re.I)
+            and len(lines) >= 2
+            and lines[-2] == head
+            and not any(SHA.fullmatch(line) for line in lines[:-2])
+        )
+    if not matches:
+        raise Error("Expected a review on this PR and head")
+    return dict(head=head, review=link, review_digest=digest(note))

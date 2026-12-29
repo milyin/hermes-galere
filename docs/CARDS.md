@@ -136,6 +136,54 @@ The card shows **waiting for closure** and uses no Worker slot. Work resumes aut
 
 A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.
 
+### Publish prerequisites and delivery references
+
+Operators can keep writing ordinary issues and comments like the examples above. The default Worker instructions in **Workflow** give agents a consistent way to distinguish a parent objective from a real dependency. For example, a client can use a reviewed API branch, but its package test needs a signed build from the target branch. Both repositories use issue number 37. Existing projects can [merge the workflow update](CONFIGURATION.md#merge-a-template-update) after reviewing any local edits. Active cards retain their captured wording.
+
+End a new agent issue with one section like this, followed by the supplied attribution on its own line. Keep the parent link in the introduction. Copy the text without the code fences. Leave a blank line after any quotation so Markdown keeps the section, PR reference or review outside the quote.
+
+```markdown
+## Prerequisites
+- Blocked by https://github.com/acme/api/issues/37 — After review — The client needs the new API.
+- Blocked by https://github.com/acme/build/issues/37 — Wait for merge — Only the target build signs packages.
+```
+
+This declares two prerequisites. Only the build requires integration. Keep each full URL, condition and reason on one line. Explain why stacking cannot work for each merge wait. If work can begin independently, say so explicitly.
+
+```markdown
+## Prerequisites
+- None
+```
+
+To change requirements, add a new signed comment on the dependent issue. Replace the whole list and keep every requirement that still applies. For example, when the client drops its API dependency, keep the build wait.
+
+```markdown
+## Prerequisites update
+- Blocked by https://github.com/acme/build/issues/37 — Wait for merge — Only the target build signs packages.
+```
+
+Editing an earlier comment leaves the newer list in effect. To clear the agent’s list, use the update heading with just `- None`. Reuse an accurate publication on retry. The [umbrella checklist](#umbrella-issues) still records plan order separately.
+
+For a delivery of client issue 42, put this line just before the attribution in each PR body.
+
+```text
+Refs https://github.com/acme/client/issues/42
+```
+
+Return the original task and only current PRs under the existing result names. For example, the `links` part of a two-repository result might look like this.
+
+```json
+{
+  "task": "https://github.com/acme/client/issues/42",
+  "delivery": "https://github.com/acme/client/pull/53",
+  "delivery-2": "https://github.com/acme/api/pull/48"
+}
+```
+
+GitHub supplies the heads and bases. A stack can target its parent while the configured branch stays the final destination. A formal review identifies its commit on GitHub. A Reviewer sharing the author’s App can leave a signed PR comment instead, with the full reviewed head SHA alone just before the Reviewer attribution.
+
+The [intake parser](../galere/publications.py) reads these publications without changing cards. It checks the App and attribution against the supplied run records. A missing section leaves the discussion for interpretation. Conflicting declarations, unknown repositories, mismatched heads or an uncertain PR set need investigation. Quoted examples, older links in feedback and plan membership cannot establish a wait or delivery. The GitHub Manager still checks operator instructions, independent review and any requirements recorded separately by the Technician. A signed reference alone grants no approval.
+
 ### Prerequisites from before installation
 
 Suppose issue 37 was completed before Galère started tracking this repository. Leave it closed. The Manager can admit issue 42 with a link to 37 even if 37 has no card or intake label. Open **Prerequisites** on card 42 to see the issue, any delivery PRs and the reason for a wait.
