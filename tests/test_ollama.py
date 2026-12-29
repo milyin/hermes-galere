@@ -2116,7 +2116,11 @@ def test_reserved_routine_survives_workflow_upgrade_and_later_edits(tmp_path, mo
             return lab.engine._reserve(tx, project_id, "Librarian", job="audit", prompt=job["prompt"])
 
     with monkeypatch.context() as old:
-        new_templates(old, {"workflow": previous})
+        bases = {"workflow": previous}
+        if version == 4:
+            # The first format 4 release predates this optional project setting.
+            bases["project"] = documents.installed("project").replace("mergeability_analysis: false\n", "")
+        new_templates(old, bases)
         lab = Lab(tmp_path / "store", workers=workers, schedules=dict(audit=job))
         change(lab, lambda c: c["prompt_templates"].update(edits))
         pending = reserve(lab.project)
@@ -2143,6 +2147,7 @@ def test_reserved_routine_survives_workflow_upgrade_and_later_edits(tmp_path, mo
     unsaved = reserve(lab.project)
     files = {**before["files"], "workflow": merged.replace("Updated guidance.", "Our checklist.")}
     save(lab, files, merged={"workflow": draft["template"]})
+    assert edit(lab)["files"]["project"] == before["files"]["project"]
     saved = reserve(lab.project)
     for name, text in edits.items():
         assert saved["context"]["prompt_templates"][name] == text
