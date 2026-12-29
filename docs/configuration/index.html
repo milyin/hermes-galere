@@ -317,8 +317,8 @@ resources:
 <tbody>
 <tr>
 <td><code>version</code></td>
-<td>Integer <code>1</code></td>
-<td>File format of <code>workflow.yaml</code>.</td>
+<td>Integer <code>2</code></td>
+<td>File format of <code>workflow.yaml</code>. <a href="/hermes-galere/docs/configuration/#upgrading-an-existing-workflow">Version 1 remains readable</a>.</td>
 </tr>
 <tr>
 <td><code>workers</code></td>
@@ -334,6 +334,11 @@ resources:
 <td><code>base_prompts</code></td>
 <td>Map of named instructions, each 1–32,000 characters</td>
 <td>Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key.</td>
+</tr>
+<tr>
+<td><code>prompt_templates</code></td>
+<td>Map of named templates, each 1–32,000 characters</td>
+<td>Required in version 2. Edit <a href="/hermes-galere/docs/configuration/#conditional-prompts">conditional prompts</a> in Team or YAML.</td>
 </tr>
 <tr>
 <td><code>operations</code></td>
@@ -372,6 +377,22 @@ resources:
 </tr>
 </tbody>
 </table></div>
+<h2 id="conditional-prompts">Conditional prompts<a class="permalink" href="#conditional-prompts" aria-label="Link to Conditional prompts">#</a></h2>
+<p>A Developer who can only finish a benchmark on a quiet machine may ask Galère to try again when CPU use drops. To change how Workers explain this wait, open <strong>Workflow → Team → Conditional prompts</strong> and select <strong>Quiet host · Wait for resolution</strong>. Edit the text and keep <code>{{example}}</code> once. Galère fills it with example CPU limits.</p>
+<p><a href="/hermes-galere/docs/images/conditional-prompts.png"><img src="/hermes-galere/docs/images/conditional-prompts.png" alt="Conditional prompt editor showing the quiet-host instructions and required example slot" width="1184" height="387" loading="lazy"></a></p>
+<p>Choose <strong>Operations → develop → Preview prompt</strong> to see the draft with the example filled in. Operations can be reused. This preview assumes a resolution wait for each eligible choice. Check the actual destination in <strong>Pipelines</strong>. Galère includes the guidance at dispatch only when the choice requires just a reason, publishes nothing and waits for resolution. Editing the text cannot authorize a retry, change the route or relax CPU limits.</p>
+<p>You can also edit the same entry in <strong>workflow.yaml</strong>. For example, a project might use this shorter instruction.</p>
+<pre><code class="language-yaml">prompt_templates:
+  quiet_host: |-
+    When CPU contention alone prevents measurement, preserve partial work and explain the remaining test.
+    For automatic resumption include &quot;quiet_host&quot;:{{example}} with limits for the actual host.
+</code></pre>
+<p>A template accepts only the slots listed in Team. Use each exactly once. Write <code>\{{example}}</code> to show the literal placeholder in addition to the filled example. Single braces and JSON objects are ordinary text. Values are inserted once, so braces in runtime data stay literal. Expressions, attribute access and undeclared names fail validation. The separate <code>{{choices}}</code> slot in operation prompts still inserts the choices once.</p>
+<h3 id="upgrading-an-existing-workflow">Upgrading an existing workflow<a class="permalink" href="#upgrading-an-existing-workflow" aria-label="Link to Upgrading an existing workflow">#</a></h3>
+<p>A version 1 workflow and its accepted template remain valid. Upgrading Galère leaves project Git untouched. <a href="/hermes-galere/docs/configuration/#merge-a-template-update">Review the workflow update</a> to see <code>prompt_templates.quiet_host</code>, merge the new version into the draft and inspect local edits. <strong>Save changes</strong> adopts the result for this project. For a version 1 file imported into a project whose base is already current, copy the new group from the installed template and change the workflow version to 2 in the same draft.</p>
+<p>Before this format, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.</p>
+<p>A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. A scheduled GitHub Manager keeps the reserved role, profile additions and Forum text even if you edit them before the model runs. Opening a separate chat uses the current settings.</p>
+<p>Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts.</p>
 <h2 id="agents-and-jobs">Agents and jobs<a class="permalink" href="#agents-and-jobs" aria-label="Link to Agents and jobs">#</a></h2>
 <p>Use <strong>Workflow → Team → Project base prompts</strong> to choose and edit shared instructions. For example, choose <strong>Staff · Project Manager</strong> to change how the manager helps with configuration in chat and Forum. The extra instructions on the individual Staff profile still apply. The Technician and Repair Service serve the installation and keep their separate settings.</p>
 <p>For Workers, <code>common</code> and <code>github</code> apply across assignments. Role-specific base instructions cover scheduled work and dialogue. For card work, edit the individual Worker's goal in <strong>Team</strong> and the assignment and reply choices in <strong>Operations</strong>. Galère supplies identity, request data, permission checks and the reply protocol separately.</p>
@@ -542,7 +563,7 @@ pipelines:
           <a href="/hermes-galere/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#edit-and-save">Edit and save</a><a class="h2" href="#reuse-a-workflow">Reuse a workflow</a><a class="h2" href="#merge-a-template-update">Merge a template update</a><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#project-scratch-directory">Project scratch directory</a><a class="h2" href="#project-resources-and-identities">Project resources and identities</a><a class="h2" href="#merge-checks-and-generated-files">Merge checks and generated files</a><a class="h2" href="#workflow-fields">Workflow fields</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#edit-and-save">Edit and save</a><a class="h2" href="#reuse-a-workflow">Reuse a workflow</a><a class="h2" href="#merge-a-template-update">Merge a template update</a><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#project-scratch-directory">Project scratch directory</a><a class="h2" href="#project-resources-and-identities">Project resources and identities</a><a class="h2" href="#merge-checks-and-generated-files">Merge checks and generated files</a><a class="h2" href="#workflow-fields">Workflow fields</a><a class="h2" href="#conditional-prompts">Conditional prompts</a><a class="h3" href="#upgrading-an-existing-workflow">Upgrading an existing workflow</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
