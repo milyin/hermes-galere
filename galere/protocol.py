@@ -182,6 +182,15 @@ def quiet_host_schema():
     return ReplySchema().generate(_quiet_host())
 
 
+def quiet_host_limits(value):
+    """Apply the same strict limits to operator requests and Worker replies."""
+    try:
+        SchemaValidator(_quiet_host()).validate_python(value, strict=True)
+        return value
+    except ValidationError:
+        raise Error("Check the quiet host limits and any selected CPU IDs.") from None
+
+
 def _envelope(run):
     """Generate a discriminated union for this exact request and its possible results."""
     forms = {}

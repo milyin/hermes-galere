@@ -1,4 +1,4 @@
-const GALERE_BUILD = "70b188f2e05733da";
+const GALERE_BUILD = "63474f67ed0df3b3";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4155,6 +4155,65 @@ function NextAction({ row, queued, terminal }) {
   }
   return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React9.createElement("h4", null, "What happens next"), /* @__PURE__ */ React9.createElement("div", null, advice(), " ", (wait === "delivery" || wait === "objective" || integrating || operation === "close") && /* @__PURE__ */ React9.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), (row.stop || row.hold === "parked" || row.closed) && /* @__PURE__ */ React9.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.waiting.length > 0 && /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "How dependencies work"), operation === "subtasks" && /* @__PURE__ */ React9.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React9.createElement(Doc, { topic: "reports" }, "How report decisions work")), wait === "objective" && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.source }, "Open umbrella issue"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read latest review"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.plan }, "Read plan")), report && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React9.createElement(Link, { url: row.links.proposal }, wait === "proposal" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React9.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React9.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && (wait || operation || row.hold || row.stop || row.run) && !row.closed && /* @__PURE__ */ React9.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React9.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 System."), row.reason && /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
+function QuietHost({ row, run }) {
+  const { act, close } = useApp();
+  const [busy, setBusy] = useState7("");
+  const [pinned, setPinned] = useState7(false);
+  const [cpus, setCpus] = useState7("");
+  const [peak, setPeak] = useState7("");
+  const ids = cpus.split(",").map((part) => part.trim());
+  const validIds = ids.length <= 64 && ids.every((id2) => /^\d+$/.test(id2) && Number(id2) <= 65535);
+  const validBusy = busy > 0 && busy <= 65536;
+  const validPeak = peak !== "" && peak >= 0 && peak < 100;
+  const submit = () => {
+    const limits2 = { max_busy_cpus: busy };
+    if (pinned) limits2.per_cpu = { ids: ids.map(Number), max_percent: peak };
+    act("card.quiet_host", { project: row.project, card: row.id, run, limits: limits2 }, close);
+  };
+  return /* @__PURE__ */ React9.createElement(
+    Sheet,
+    {
+      name: "Wait for a quiet host",
+      close,
+      footer: /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Button, { onClick: close }, "Cancel"), /* @__PURE__ */ React9.createElement(Button, { tone: "primary", disabled: !validBusy || pinned && (!validIds || !validPeak), onClick: submit }, "Start waiting"))
+    },
+    /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, cardLabel(row)), /* @__PURE__ */ React9.createElement("p", null, row.reason), /* @__PURE__ */ React9.createElement("p", null, "Use this only when CPU load is the sole blocker. After a quiet two-second sample, Gal\xE8re resumes the same session with its saved work. The original benchmark rules still apply."), /* @__PURE__ */ React9.createElement(
+      Input,
+      {
+        label: "Maximum busy CPUs",
+        note: "Use the total across the host. For example, 1 means 12.5% overall on eight logical CPUs.",
+        type: "number",
+        step: "any",
+        min: 0,
+        max: 65536,
+        value: busy,
+        onChange: setBusy,
+        error: busy !== "" && !validBusy && "Enter a value above 0 and at most 65536."
+      }
+    ), /* @__PURE__ */ React9.createElement(Check, { checked: pinned, onChange: setPinned }, "Also check individual CPUs"), pinned && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
+      Input,
+      {
+        label: "Logical CPU IDs",
+        note: "Enter up to 64 IDs separated by commas.",
+        value: cpus,
+        onChange: setCpus,
+        error: cpus && !validIds && "Use up to 64 whole numbers from 0 to 65535."
+      }
+    ), /* @__PURE__ */ React9.createElement(
+      Input,
+      {
+        label: "Maximum use per selected CPU (%)",
+        type: "number",
+        step: "any",
+        min: 0,
+        max: 100,
+        value: peak,
+        onChange: setPeak,
+        error: peak !== "" && !validPeak && "Enter a percentage from 0 up to but excluding 100."
+      }
+    )))
+  );
+}
 function RestartCard({ row, restart }) {
   const { act, close } = useApp();
   const [step, setStep] = useState7("");
@@ -4278,7 +4337,7 @@ function CardSheet({ card, target }) {
         onClick: () => send("release")
       },
       "Return to workflow"
-    ) : !held && !row.closed && data.sessions.length > 0 && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("take") }, "Take control"), !held && !row.run && row.stop && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("retry") }, "Retry step"), !held && !row.source && !row.stop && row.destination?.wait === "delivery" && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
+    ) : !held && !row.closed && data.sessions.length > 0 && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("take") }, "Take control"), !held && !row.run && row.stop && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("retry") }, "Retry step"), data.quiet_host_run && /* @__PURE__ */ React9.createElement(Button, { onClick: () => open("quietHost", { row, run: data.quiet_host_run }) }, "Wait for a quiet host"), !held && !row.source && !row.stop && row.destination?.wait === "delivery" && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
       Button,
       {
         onClick: () => ask(
@@ -9116,6 +9175,7 @@ var sheets = {
   activation: Activation,
   card: CardSheet,
   restart: RestartCard,
+  quietHost: QuietHost,
   edit: CardEditor,
   priority: PriorityEditor,
   session: Session
@@ -9416,6 +9476,7 @@ function App({ ctx, selection }) {
       "card.park": "Card parked",
       "card.delete": "Card deleted",
       "card.restart": "Card restarted",
+      "card.quiet_host": "Waiting for a quiet host",
       "card.release": "Card returned to automation",
       remove: "Project removed"
     };
