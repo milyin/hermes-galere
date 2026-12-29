@@ -114,7 +114,7 @@ class Forge:
     def comparison(self, repo, base, head):
         return self.comparisons.get((repo, base, head), {})
 
-    def advanced(self, repo, base, head):
+    def advanced(self, repo, base, head, *, require_comparison=False):
         return (repo, base, head) in self.advances
 
     def open(self, url=ISSUE, author="operator", label="build"):

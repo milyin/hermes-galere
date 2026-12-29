@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from galere import completion
-from galere.github import Unavailable
+from galere.github import GitHubResponseError, Unavailable
 
 from . import test_planning, test_reports
 from .fake import HEAD, ISSUE, PR, Lab, item
@@ -502,3 +502,111 @@ def test_external_wait_preserves_scan_result(tmp_path, event, expected):
     assert lab.board()[card]["waiting"] == [PAST]
     assert replay.check(scan=scan) == {ISSUE: expected}
     assert not replay.writes and not lab.board()[card]["closed"]
+
+
+def landed_pair(lab, external):
+    lab.forge.targets["demo/consumer"] = HEAD
+    if external:
+        card = deliver(lab)
+        land(lab, card)
+        lab.forge.open(PAST)
+        lab.forge.issues[PAST].update(state="closed", state_reason="completed")
+        lab.forge.pulls[OTHER] = item(
+            "legacy", OTHER, PAST, merged=True, base={"ref": "release/v2"}, merge_commit_sha=HEAD
+        )
+        lab.tool(
+            "dependencies",
+            card=card,
+            dependencies=[PAST],
+            require_closed=[PAST],
+            merge_evidence={PAST: [OTHER]},
+        )
+    else:
+        card, _ = deliver_pair(lab)
+        lab.forge.pulls[OTHER]["base"]["ref"] = "release/v2"
+        run = agreement(lab, card)
+        lab.forge.merge(run)
+        lab.forge.merge(run, OTHER, "b" * 40)
+        lab.act("Merge queue")
+    return card
+
+
+def assert_recovery(replay, card, child, before, explicit):
+    manager = replay.manager
+    lab = replay.lab
+    if not explicit:
+        assert manager.reconcile() == {ISSUE: "closed"}
+    else:
+        manager.close({"card": card})
+    assert manager.reconcile() == {} and replay.writes == [ISSUE]
+    assert len(events(lab, card, "pipeline.transition")) == len(before) + 1
+    assert len(events(lab, card, "card.close")) == 1 and lab.board()[child]["eligible"]
+    lab.engine.dispatch()
+    lab.engine.dispatch()
+    assert len(events(lab, child, "run.reserved")) == 1
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("history", ["ahead", "diverged"])
+def test_branch_moves_during_verification(tmp_path, external, explicit, history):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card = landed_pair(lab, external)
+    child = lab.create(dependencies=[card], require_closed=[card])
+    replay = Landing(lab)
+    manager = replay.manager
+    before = events(lab, card, "pipeline.transition")
+    approval = lab.board()[card]["acceptance"]
+    repo, branch = ("demo/consumer", "release/v2") if external else ("demo/project", "main")
+    trigger = ("demo/project", "issues/1") if external else ("demo/consumer", "pulls/42")
+    tip = replay.routes[f"{repo}/branches/{branch}"]["commit"]
+    api = manager.gh.api
+
+    def replace(name, path, *args, **kwargs):
+        if (name, path) == trigger:
+            tip["sha"] = "3" * 40
+        return api(name, path, *args, **kwargs)
+
+    with patch.object(manager.gh, "api", replace):
+        if explicit:
+            with pytest.raises(Unavailable):
+                manager.close({"card": card})
+        else:
+            assert manager.reconcile() == {ISSUE: "retry"}
+    assert tip["sha"] != HEAD
+    replay.routes[f"{repo}/compare/{HEAD}...{tip['sha']}"] = dict(status=history)
+    if history == "diverged":
+        assert manager.reconcile() == {ISSUE: "inconsistent"}
+    assert not replay.writes and lab.board()[card]["acceptance"] == approval
+    assert events(lab, card, "pipeline.transition") == before
+    assert not events(lab, card, "card.close") and lab.board()[child]["waiting"] == [card]
+    lab.engine.dispatch()
+    assert not events(lab, child, "run.reserved")
+    if history == "ahead":
+        assert_recovery(replay, card, child, before, explicit)
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("status", [404, 503])
+def test_unavailable_merge_comparison_recovers_once(tmp_path, external, status):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card = landed_pair(lab, external)
+    child = lab.create(dependencies=[card], require_closed=[card])
+    replay = Landing(lab)
+    manager = replay.manager
+    before = events(lab, card, "pipeline.transition")
+    approval = lab.board()[card]["acceptance"]
+    tip = "4" * 40
+    replay.routes["demo/consumer/branches/release/v2"]["commit"]["sha"] = tip
+    path = f"demo/consumer/compare/{HEAD}...{tip}"
+    replay.fail[path, 1] = status
+    assert replay.scan()["cases"][ISSUE]["action"] == "retry"
+    assert manager.reconcile() == {ISSUE: "retry"}
+    with pytest.raises(Unavailable if external or status == 404 else GitHubResponseError):
+        manager.close({"card": card})
+    assert lab.board()[card]["phase"] == "verify" and lab.board()[card]["acceptance"] == approval
+    assert not replay.writes and lab.board()[child]["waiting"] == [card]
+    assert events(lab, card, "pipeline.transition") == before
+    replay.fail.clear()
+    replay.routes[path] = dict(status="ahead")
+    assert_recovery(replay, card, child, before, explicit=not external)

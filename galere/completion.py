@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from . import cards, host, intake, roadmap
-from .github import GitHub, InvalidAgreement, reference
+from .github import GitHub, InvalidAgreement
 from .manager import Manager, StaleVerification
 from .store import Error
 
@@ -48,19 +48,13 @@ def _check(manager, row, scan, apply):
     if case["action"] != "inspect":
         return case["action"]
     try:
-        issue, report = manager._verify_landing(row, case)
+        issue, report = manager._verify_landing(row, scan["heads"], case)
         if not issue:
             return "wait"
         if not apply:
             return "close"
-        # Targets are read before discussions. A concurrent push invalidates the comparison.
-        targets = {reference(manager.cfg, url, "pull")[0]["name"] for url in case["pulls"]}
-        for repo in manager.cfg["resources"]:
-            name = repo["name"]
-            if name in targets and manager.gh.target(repo) != scan["heads"][name]:
-                return "retry"
         row["scan"] = (scan["revision"], scan["pause"])
-        manager._finish(row, issue, report)
+        manager._finish(row, issue, report, scan["heads"])
         return "closed"
     except StaleVerification:
         return "stale"

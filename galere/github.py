@@ -604,6 +604,17 @@ def manager_commands(env, names):
     }
 
 
+def integrated(gh, repo, commit, heads):
+    """Keep the exact destination used to prove each merge for the final branch check."""
+    name = repo["name"]
+    if name not in heads:
+        heads[name] = gh.target(repo)
+    head = heads[name]
+    if not head:
+        raise Unavailable("Waiting for the configured delivery target.")
+    return commit == head or gh.advanced(name, commit, head, require_comparison=True)
+
+
 class GitHub:
     """Only configured repositories can receive an installation token."""
 
@@ -654,9 +665,12 @@ class GitHub:
             raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
         return comparison
 
-    def advanced(self, repo, base, head):
+    def advanced(self, repo, base, head, *, require_comparison=False):
         """Check that the reviewed commit is still integrated after the branch moved."""
-        return self.comparison(repo, base, head).get("status") == "ahead"
+        comparison = self.comparison(repo, base, head)
+        if require_comparison and not comparison:
+            raise Unavailable("GitHub could not confirm the target history.")
+        return comparison.get("status") == "ahead"
 
     def open_issues(self, repo):
         label = quote(self.cfg["label"], safe="")

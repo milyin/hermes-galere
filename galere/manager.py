@@ -17,6 +17,7 @@ from .github import (
     deliveries,
     digest,
     edited,
+    integrated,
     labels,
     linked,
     pull_links,
@@ -861,9 +862,14 @@ class Manager:
     def close(self, data):
         with self.store.transaction(read=True) as tx:
             card = tx.card_id(data["card"])
-        issue_dependencies.refresh(self, card)
+        heads = {}
+        problems = issue_dependencies.refresh(self, card, heads=heads)
         with self.store.transaction(read=True) as tx:
             row = cards.board(tx, self.project).get(card)
+            if row and row["waiting"]:
+                failed = problems.get((card, row["generation"]), {})
+                if any(failed.get(url) == "retry" for url in row["waiting"]):
+                    raise Unavailable("GitHub could not confirm a prerequisite. Retry verification.")
             if (
                 not row
                 or row["phase"] != "verify"
@@ -885,17 +891,23 @@ class Manager:
             )
             raise Error("Wait for outstanding work before closing this objective.")
         try:
-            issue, report = self._verify_landing(row)
+            issue, report = self._verify_landing(row, heads)
         except (InvalidAgreement, roadmap.Reassess) as exc:
             self._outcome(row, "stale", str(exc))
             raise
         if not issue:
             self._outcome(row, "pending", "Every accepted PR must land on its configured target.")
             raise Error("Every accepted PR must land on its configured target")
-        return self._finish(row, issue, report)
+        return self._finish(row, issue, report, heads)
 
-    def _finish(self, row, issue, report):
+    def _finish(self, row, issue, report, heads):
         """Reserve one close request per generation. Recover by observing GitHub after interruption."""
+        # A push during verification invalidates earlier ancestry checks, including
+        # those for external prerequisites. Retry before reserving a close request.
+        for repo in self.cfg["resources"]:
+            name = repo["name"]
+            if name in heads and self.gh.target(repo) != heads[name]:
+                raise Unavailable("A target changed during verification. Check the merge history again.")
         key = "close-request-" + row["id"]
 
         def discussion(record):
@@ -964,7 +976,7 @@ class Manager:
         if record.get("operator_activity") != self._operator_activity(pull):
             raise InvalidAgreement("Operator input changed on the delivery after approval.")
 
-    def _verify_landing(self, row, case=None):
+    def _verify_landing(self, row, heads, case=None):
         issue = case["issue"] if case else self.gh.issue(row["source"], verify_counts=True)
         approval = row["acceptance"]
         self._scope(row, issue, approval["pulls"])
@@ -1019,12 +1031,8 @@ class Manager:
                 raise Unavailable("Waiting for confirmation of the merge commit.")
             if url in landed and landed[url] != commit:
                 raise InvalidAgreement("The merge commit differs from the queue receipt.")
-            if case:
-                integrated = pull["integrated"]
-            else:
-                target = self.gh.target(repo)
-                integrated = commit == target or self.gh.advanced(repo["name"], commit, target)
-            if not integrated:
+            present = pull["integrated"] if case else integrated(self.gh, repo, commit, heads)
+            if not present:
                 raise InvalidAgreement("The approved merge is no longer on the configured target.")
         if approval.get("operator_activity") != self._operator_activity(issue):
             raise InvalidAgreement("Operator input changed on the task after approval.")

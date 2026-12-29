@@ -11,6 +11,7 @@ from .github import (
     actor,
     canonical,
     digest,
+    integrated,
     labels,
     linked,
     pull_links,
@@ -181,14 +182,13 @@ def _delivery(manager, row, url, heads):
     )
     if not linked(pull.get("body"), row["source"]):
         raise Error("The delivery does not reference its task.")
-    target = heads.get(repo["name"])
-    if not target:
+    if not heads.get(repo["name"]):
         raise Unavailable("Waiting for the configured delivery target.")
     if pull["merged"] and base["ref"] == repo["branch"]:
         commit = pull.get("merge_commit_sha")
         if not commit:
             raise Unavailable("Waiting for the merge commit and destination.")
-        result["integrated"] = commit == target or manager.gh.advanced(repo["name"], commit, target)
+        result["integrated"] = integrated(manager.gh, repo, commit, heads)
     if (
         row["phase"] == "approval"
         and cards.current(row).get("wait") == "delivery"
