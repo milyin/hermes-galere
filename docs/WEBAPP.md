@@ -8,7 +8,7 @@ The menu stays the same across the installation.
 
 | Page | What you can do |
 | --- | --- |
-| **Projects** | Compare repository branches, open cards, Worker slots, approvals, blocked work and merging cards. Select a count to inspect it. Pause or start automation on the same row. |
+| **Projects** | Compare branches, open cards, active Workers, ready work, dependencies, merges and blocks. Select a count to inspect it. Pause or start automation on the same row. |
 | **Cards** | Search the combined board. Use **Filter → Project** to narrow the list or tree. |
 | [**Merge Queues**](CARDS.md#merge-queues) | Follow approved PRs by repository and destination branch. Pause or resume a shared queue. |
 | **Stats** | Choose a project or compare them all. Inspect the timeline, events, usage, invalid replies, runs and skips, and the event journal. |
@@ -59,9 +59,17 @@ Select a topic title to read the conversation and reply. A card link takes you d
 
 ## Where is my task?
 
-For approved PRs, open [Merge Queues](CARDS.md#merge-queues) to check the destination, order and current run. Select **Merging** in **Projects** or **Overview** to see just that project’s destinations.
+In **Projects** or a project’s **Overview**, **Open cards** counts all work except parked and closed cards. Every open card appears in at least one of the next five groups. The counts can overlap. For example, an approved card waiting on a prerequisite appears in both **Merging** and **Dependencies**.
 
-1. In the **Projects** table or a project’s **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. Each count opens [the matching cards](CARDS.md#find-cards-by-workflow-details) for that project. Choose **Worker slots** in either place to open [the timeline with running tasks expanded](images/running-cards.png).
+- **Processing** opens the cards with a Worker turn reserved or in progress. **Stats · Worker slots** opens the [timeline with running tasks expanded](images/running-cards.png). Scheduled jobs can occupy slots without a card.
+- **Ready to start** lists cards eligible for a Worker. A paused project, a full set of slots or a machine limit can delay dispatch.
+- **Dependencies** lists cards waiting on other work. Choose **Tasks** for ordinary prerequisites, including issues awaiting intake, or **Umbrellas** for [goals waiting on subtasks](images/planning.png). An umbrella waiting on five subtasks counts once.
+- **Merging** opens the project’s [merge queues](CARDS.md#merge-queues) with each PR’s destination, position and current run.
+- **Blocked or waiting** groups cards by reason. Choose **Stalled** to [inspect repeated steps](CARDS.md#check-what-needs-attention), **Awaiting approval** for decisions, or another reason to see just those cards. **Pending checks** means a local workflow check can advance on a scheduler pass. **Outside project queue** means the approved targets no longer match the project’s branches.
+
+You can also look up a task directly.
+
+1. Select **Open cards** to see [the project’s current work](CARDS.md#find-cards-by-workflow-details).
 2. In **Cards**, use [**Search all cards**](CARDS.md#find-a-card-by-name-or-issue-number) to find a name, issue number, title, ID or link. It ignores filters and includes closed and parked work. Clear the field to restore your view. Use **Filter** to search within that view.
 3. Open a card. Check its [workflow details](CARDS.md#understand-a-cards-status), links and prerequisites. While a card waits to start, **Preview** shows what it would run now. Once work begins, expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. Expand **Instructions** to check the saved Worker, model and prompts. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
 4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Stats → Runs and skips → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.
