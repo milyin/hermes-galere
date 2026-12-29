@@ -705,6 +705,12 @@ def test_failed_integration_does_not_publish(tmp_path, monkeypatch, case):
             assert "src.txt" in row["reason"]
         lab.engine.dispatch()
         assert row["reason"] in lab.active("Developer")["context"]["reason"]
+        prompt = lab.trace[-1]["prompt"]
+        assert (
+            repo.head in prompt and repo.base in prompt and "Reproduce against the destination" not in prompt
+        )
+        if case == "check":
+            assert "AssertionError" in prompt and '"exit_code":1' in prompt
 
 
 @pytest.mark.parametrize("recorded", [True, False])

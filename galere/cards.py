@@ -614,7 +614,12 @@ def create(tx, ident, project, data, *, source=None, kind="task"):
     return card
 
 
-def change(tx, row, **fields):
+def feedback(tx, row):
+    """Only tagged findings and classified failures can enter the next Worker message."""
+    return tx.option("worker-feedback-" + row["id"], {})
+
+
+def change(tx, row, *, feedback=None, **fields):
     for key in fields:
         if key not in {
             "priority",
@@ -645,6 +650,12 @@ def change(tx, row, **fields):
         clause += ",changed=?"
         values.append(tx.at)
     tx.execute("UPDATE cards SET " + clause + " WHERE id=?", *values, row["id"])
+    if "reason" in fields or fields.get("phase") == "closed":
+        key = "worker-feedback-" + row["id"]
+        if feedback and fields.get("phase") != "closed":
+            tx.set_option(key, feedback)
+        else:
+            tx.execute("DELETE FROM options WHERE name=?", key)
     if "snapshot" in fields:
         tx.release(row["snapshot"], fields["snapshot"])
     if row["phase"] == "quiet_host" and "phase" in fields and fields["phase"] != "quiet_host":
@@ -752,10 +763,13 @@ def track(tx, row, pipeline):
     return row["id"]
 
 
-def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
+def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None, feedback=None):
     """Expose the current state to existing board, notice and recovery consumers."""
     previous = current(row)
     state = flow.step(snap)
+    if reason and feedback is None:
+        # Automatic invalidations have an operator diagnostic, never Worker-authored findings.
+        feedback = {"reassess": True} if tracking(row) else {"approval_changed": True}
     if not row["snapshot"]:
         # Automatic gates may advance while all slots are occupied. Until
         # admission their result is a preview under the current settings.
@@ -771,7 +785,7 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         )
         if previous.get("operation") == "prerequisites" or previous.get("passed_prerequisites"):
             pending["selection"]["passed_prerequisites"] = True
-        change(tx, row, **pending, reason=reason, acceptance=None)
+        change(tx, row, **pending, reason=reason, acceptance=None, feedback=feedback)
         if "wait" in state:
             ask_approval(tx, row)
         return
@@ -808,6 +822,7 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         acceptance=approval,
         failures=0,
         reason=reason,
+        feedback=feedback,
     )
     if "wait" in state:
         author = previous.get("worker")
@@ -862,15 +877,34 @@ def fresh_publications(tx, row):
     )
 
 
-def return_delivery(tx, row, reason):
+def return_delivery(tx, row, conflict):
     """Follow the decision's revision route without simulating operator feedback."""
-    advance(tx, row, "revise", reason=reason, automatic=True, initiator=tx.actor)
+    reason = conflict["reason"]
+    advance(
+        tx,
+        row,
+        "revise",
+        reason=reason,
+        automatic=True,
+        initiator=tx.actor,
+        feedback={"rework": conflict["rework"]},
+    )
     fresh_publications(tx, row)
     tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
 
 
 def advance(
-    tx, row, result, *, links=None, reason="", run=None, automatic=False, quiet_host=None, initiator=None
+    tx,
+    row,
+    result,
+    *,
+    links=None,
+    reason="",
+    run=None,
+    automatic=False,
+    quiet_host=None,
+    initiator=None,
+    feedback=None,
 ):
     """The single routing rule for Workers, operations and verified events."""
     snap = live_position(row, tx.project(row["project"])["config"])
@@ -882,7 +916,7 @@ def advance(
         loops.reset(tx, row["id"])
     if route.get("wait") == "event":
         if reason and row["reason"] != reason:
-            change(tx, row, reason=reason)
+            change(tx, row, reason=reason, feedback=feedback)
             tx.event(
                 "pipeline.wait",
                 row["project"],
@@ -921,7 +955,7 @@ def advance(
     elif route.get("wait") == "resolution":
         refs = links or row["links"]
         phase = "quiet_host" if quiet_host else "blocked"
-        change(tx, row, phase=phase, links=refs, reason=reason, failures=0, purpose="task")
+        change(tx, row, phase=phase, links=refs, reason=reason, failures=0, purpose="task", feedback=feedback)
         if quiet_host:
             # Give the outgoing turn time to release the host before measuring.
             wait = dict(limits=quiet_host, after=tx.at + 60)
@@ -945,7 +979,16 @@ def advance(
             keep = not steps.has(node, "plan") or steps.publication(node, result) == "plan"
         else:
             keep = result not in {"revise", "decline", "stale", "invalid"}
-        enter(tx, row, new, links=links, reason=reason, approval=row["acceptance"] if keep else None, run=run)
+        enter(
+            tx,
+            row,
+            new,
+            links=links,
+            reason=reason,
+            approval=row["acceptance"] if keep else None,
+            run=run,
+            feedback=feedback,
+        )
 
 
 def settle(tx, project, *, before_advance, updating_plans=False):
@@ -981,7 +1024,7 @@ def settle(tx, project, *, before_advance, updating_plans=False):
                 break
             if decision is not True:
                 return decision
-            advance(tx, row, result, reason=row["reason"])
+            advance(tx, row, result, reason=row["reason"], feedback=feedback(tx, row))
             op = current(row).get("operation")
             if op in {"subtasks", "prerequisites"} and row["dependencies"]:
                 row = board(tx, project)[row["id"]]
@@ -1420,7 +1463,9 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
     if publication in {"delivery", "report"}:
         tx.execute("DELETE FROM options WHERE name=?", "restart-review-" + row["id"])
     if publication == "report" and not row["source"]:
-        raise protocol.InvalidReply("/links/task", "A report discussion needs an external task.")
+        raise protocol.InvalidReply(
+            "/links/task", "A report discussion needs an external task.", code="external"
+        )
     if assessment:
         assessment = dict(assessment)
         checked = assessment.pop("target_result", "verified")
@@ -1444,6 +1489,7 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
         status,
         links=refs,
         reason=result.get("reason", ""),
+        feedback={"findings": result["reason"]} if result.get("reason") else {},
         run=run["id"],
         quiet_host=result.get("quiet_host"),
     )

@@ -1,15 +1,65 @@
 """Named instruction fragments. Callers select conditions and supply only declared facts."""
 
 import re
+from functools import lru_cache
 from pathlib import Path
+
+from ruamel.yaml import YAML
 
 from .store import Error, encode
 
 ROOT = Path(__file__).with_name("prompts")
 # This is a schema, independent of the installed wording. Each slot occurs once.
+CORRECTIONS = {
+    "resend": ("request",),
+    "prior_findings": ("data",),
+    "report_feedback": ("data",),
+    "reassess": (),
+    "approval_changed": (),
+    "delivery_rework": ("data",),
+    "correction": ("field", "guidance"),
+    "reply_missing": (),
+    "reply_json": (),
+    "reply_request": (),
+    "reply_status": ("choices",),
+    "reply_reason": (),
+    "reply_unknown": (),
+    "reply_updates": (),
+    "reply_objective": (),
+    "reply_update": (),
+    "reply_link_name": (),
+    "reply_report_only": (),
+    "reply_task": (),
+    "reply_external": (),
+    "reply_report": (),
+    "reply_delivery": (),
+    "reply_proposal": (),
+    "reply_plan": (),
+    "reply_findings": (),
+    "reply_original": (),
+    "reply_required": (),
+    "reply_format": (),
+    "reply_quiet": (),
+    "reply_evidence": (),
+    "reply_receipt": (),
+    "reply_signed_delivery": (),
+    "reply_signed_report": (),
+    "reply_signed_review": (),
+    "reply_signed_proposal": (),
+    "reply_signed_plan": (),
+    "reply_signed_assessment": (),
+    "reply_signed_findings": (),
+    "reply_workspace": (),
+    "reply_checkout": (),
+    "reply_scratch": (),
+    "reply_selection": (),
+    "reply_interrupted": (),
+    "reply_lost": (),
+}
 WORKFLOWS = {
     1: {},
     2: {"quiet_host": ("example",)},
+    3: {"quiet_host": ("example",), **CORRECTIONS},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
 INSTALLATION = {"forum": ()}
@@ -88,3 +138,16 @@ def legacy(quiet_host):
     if quiet_host:
         return {"quiet_host": (ROOT / "quiet-host-0.9.md").read_text(encoding="utf-8").strip()}
     return {}
+
+
+@lru_cache(maxsize=1)
+def _legacy_corrections():
+    archive = ROOT / "0.9" / "corrections.yaml"
+    return validate(YAML(typ="safe", pure=True).load(archive), CORRECTIONS)
+
+
+def corrections(texts):
+    """Formats 1 and 2 predate editable corrections, including on already reserved turns."""
+    if not texts or texts.keys() == WORKFLOWS[2].keys():
+        return _legacy_corrections()
+    return texts

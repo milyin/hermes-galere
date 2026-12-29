@@ -1047,9 +1047,16 @@ def test_review_keeps_all_original_deliveries():
 
 @pytest.mark.parametrize("final", ["good", "bad", "outage"])
 def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch, final):
+    from .test_cards import change
     from .test_planning import PLAN, PLAN_JOB
 
     lab = Lab(tmp_path, schedules=PLAN_JOB)
+    change(
+        lab,
+        lambda c: c["prompt_templates"].update(
+            reply_update="Verify this plan", resend="Continue {{request}}"
+        ),
+    )
     parent = objective(lab)
     lab.forge.open(CHILD)
     attempts, frames = [], []
@@ -1104,8 +1111,10 @@ def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch,
     lab.engine.reconcile()
     assert attempts == [None, "same", "same"]
     assert "/updates/0/plan" in frames[1] and "/updates/0/plan" in frames[2]
+    assert "Verify this plan" in frames[2]
     with lab.store.transaction(read=True) as tx:
         run = tx.run(run_id)
+        assert ["Continue " + run["request"] in f for f in frames] == [False, True, True]
         assert run["handled"] and run["metrics"]["tokens"] == 33
         assert not tx.one("SELECT * FROM sessions WHERE id=?", run["session"])
         assert bool(tx.one("SELECT 1 FROM forum_deliveries WHERE member='Technician' AND run IS NULL")) == (

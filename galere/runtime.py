@@ -336,20 +336,20 @@ def _updates(manager, run, result):
         try:
             source = canonical(manager.cfg, update["source"], "issues")
         except Error as exc:
-            raise protocol.InvalidReply(f"/updates/{i}/source", str(exc), "evidence") from exc
+            raise protocol.InvalidReply(f"/updates/{i}/source", str(exc), "evidence", code="update") from exc
         if source in checked:
-            raise protocol.InvalidReply(f"/updates/{i}/source", "Include each objective once.")
+            raise protocol.InvalidReply(f"/updates/{i}/source", "Duplicate objective.", code="objective")
         issue = manager.gh.issue(source)
         note = next((c for c in issue["comments_log"] if c["html_url"] == update["plan"]), None)
         if not note or not (note.get("body") or "").startswith(roadmap.marker(manager.cfg["label"]) + "\n"):
             raise protocol.InvalidReply(
-                f"/updates/{i}/plan", "Supply the signed plan on this objective.", "evidence"
+                f"/updates/{i}/plan", "Signed plan missing from the objective.", "evidence", code="update"
             )
         try:
             reports._attribution(run, reference(manager.cfg, source, "issues")[0]["name"], note)
             plan = roadmap.parse(manager.cfg, source, issue, note)
         except Error as exc:
-            raise protocol.InvalidReply(f"/updates/{i}/plan", str(exc), "evidence") from exc
+            raise protocol.InvalidReply(f"/updates/{i}/plan", str(exc), "evidence", code="update") from exc
         roadmap.outcomes(manager, plan)
         checked[source] = note["html_url"]
         plans[source] = plan
@@ -426,7 +426,9 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
         except Error as exc:
             if isinstance(exc, GitHubResponseError) and exc.status != 404:
                 raise
-            raise protocol.InvalidReply(steps.field_path(output), str(exc), "evidence") from exc
+            raise protocol.InvalidReply(
+                steps.field_path(output), str(exc), "evidence", code="signed_" + steps.duty(output)
+            ) from exc
         return {"published": output, **extra}
     if result.get("updates"):
         return _updates(manager, run, result)
@@ -623,11 +625,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 except (roadmap.Reassess, InvalidAgreement, harness.Interrupted, Unavailable):
                     raise
                 except Error as exc:
-                    fault = {
-                        "category": getattr(exc, "category", "evidence"),
-                        "field": getattr(exc, "path", "/"),
-                        "attempt": run["config"].get("attempt", 1),
-                    }
+                    fault = protocol.failure_facts(exc)
+                    fault["attempt"] = run["config"].get("attempt", 1)
                     if run["card"] or run["config"].get("attempt", 1) > retries:
                         metrics["validation"] = fault
                         raise
@@ -635,7 +634,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
 
                     with store.transaction("supervisor") as tx:
                         failure(tx, store, run, {"raw": raw, "metrics": {}}, fault, str(exc))
-                    run["context"]["previous_error"] = str(exc)
+                    run["context"]["feedback"] = {"fault": fault}
                     run["config"]["attempt"] = run["config"].get("attempt", 1) + 1
                     run["purpose"] = "resend"
                     if checkout is None:
