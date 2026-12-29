@@ -112,7 +112,7 @@ def integration_lab(tmp_path, monkeypatch, repo, *, policy=None, second=None, pa
     # This fixture only supplies queue access. The Manager reads real Git tips
     # when the test explicitly checks closure through its separate interface.
     forge.target = lambda repo: remotes[repo["name"]].tip()
-    forge.advanced = lambda name, base, head: remotes[name].landed(base)
+    forge.advanced = lambda name, base, head, *, require_comparison=False: remotes[name].landed(base)
     forge.protected = False
     forge.writes = []
     original = forge.pull
