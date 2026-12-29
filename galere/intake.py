@@ -118,7 +118,7 @@ def _publication(item):
     if item.get("body") is not None and not isinstance(item["body"], str):
         raise Unavailable("Invalid publication body.")
     author = actor(item)
-    if not author or not item.get("html_url"):
+    if not author or not isinstance(item.get("html_url"), str) or not item["html_url"]:
         raise Unavailable("Missing publication author or permalink.")
     fields = (
         "created_at",

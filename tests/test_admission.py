@@ -406,3 +406,62 @@ def test_new_stack_needs_a_complete_unchanged_reviewed_delivery(tmp_path):
     assert apply(lab)[CHILD] == "intake"
     row = sources(lab)[CHILD]
     assert row["eligible"] and row["dependencies"] == [parent] and not row["require_closed"]
+
+
+def test_two_reviewed_repositories_release_a_stack_then_a_merge_wait(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    lab.forge.targets["demo/consumer"] = HEAD
+    parent = deliver(lab, (PR, OTHER))
+    lab.forge.pulls[OTHER]["base"]["ref"] = "release/v2"
+    for url in (CHILD, CLIENT):
+        lab.forge.open(url)
+        lab.forge.issues[url]["body"] = f"Blocked by {ISSUE}" + (". Wait for merge." if url == CHILD else "")
+    apply(lab)
+    rows = sources(lab)
+    assert rows[CLIENT]["eligible"] and rows[CLIENT]["dependencies"] == [parent]
+    assert rows[CHILD]["waiting"] == rows[CHILD]["require_closed"] == [parent]
+    lab.operator("card.park", card=rows[CLIENT]["id"])
+    lab.forge.approve()
+    lab.forge.approve(url=OTHER)
+    lab.tool("confirm", card=parent)
+    lab.engine.tick()
+    run = lab.active("Merge queue")
+    lab.forge.merge(run)
+    lab.forge.pulls[PR]["merge_commit_sha"] = HEAD
+    apply(lab)
+    assert sources(lab)[CHILD]["waiting"] == [parent]
+    lab.forge.merge(run, url=OTHER)
+    lab.forge.pulls[OTHER]["merge_commit_sha"] = HEAD
+    lab.act("Merge queue")
+    assert sources(lab)[CHILD]["waiting"] == [parent]
+    lab.tool("close", card=parent)
+    lab.boot()
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == rows[CHILD]["id"]
+    assert sources(lab)[CLIENT]["hold"] == "parked"
+
+
+def test_signed_removal_of_the_only_worker_block_retries_once(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    signature = prompts.signature(lab.active("Developer"))
+    lab.forge.open(PAST, label="legacy")
+    reason = f"Blocked by {PAST}"
+    notes = lab.forge.issues[ISSUE]["comments_log"]
+    notes.append(
+        item(
+            BOT,
+            ISSUE + "#issuecomment-1",
+            f"## Prerequisites update\n- {reason} — After review — Need the interface.\n\n{signature}",
+        )
+    )
+    lab.act("Developer", "blocked", reason=reason)
+    apply(lab)
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    notes.append(item(BOT, ISSUE + "#issuecomment-2", f"## Prerequisites update\n- None\n\n{signature}"))
+    assert apply(lab) == {ISSUE: "retry_worker"}
+    assert apply(lab) == {ISSUE: "unchanged"}
+    assert sources(lab)[ISSUE]["eligible"]

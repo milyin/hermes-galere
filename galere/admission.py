@@ -191,21 +191,28 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         action = "plan"
     else:
         action = "wait" if row["waiting"] else "unchanged"
-    retry = (
+    retry = False
+    if not incoming and prior.get("retried") and not row["waiting"]:
+        state["retried"] = prior["retried"]
+    if (
         row
         and row["phase"] == "blocked"
         and cards.current(row).get("worker")
         and not row["links"].get("question")
-        and not problem
-        and intake_requirements.worker_block(reader.cfg, row["reason"], declared)
-    )
-    if not incoming and prior.get("retried") and not row["waiting"]:
-        state["retried"] = prior["retried"]
-    if retry:
-        retry = roadmap.fingerprint(row["generation"], row["node"], row["reason"])
-        if retry == state.get("retried"):
-            problem = dict(action="inconsistent", reason="The Worker repeated an already released blocker")
-            retry = None
+    ):
+        # A later signed list may remove the very dependency named in this Worker reply.
+        # Remember the matching block while it waits, never a general permission to retry.
+        marker = roadmap.fingerprint(row["generation"], row["node"], row["reason"])
+        if marker == state.get("retried"):
+            problem = problem or dict(
+                action="inconsistent", reason="The Worker repeated an already released blocker"
+            )
+        elif prior.get("pending") == marker or intake_requirements.worker_block(
+            reader.cfg, row["reason"], declared
+        ):
+            state["pending"] = marker
+            if not problem:
+                retry = True
     return dict(
         action=action, fields=fields, checks=checks, state=state, plan=plan, retry=retry, problem=problem
     )
@@ -316,6 +323,8 @@ def reconcile(manager, scan, *, preview=False):
             for card, url in retries.items():
                 if not board[card]["waiting"]:
                     cards.command(tx, manager.project, card, "retry")
-                    tx.set_option(_key(card), {**plans[url]["state"], "retried": plans[url]["retry"]})
+                    state = plans[url]["state"].copy()
+                    state["retried"] = state.pop("pending")
+                    tx.set_option(_key(card), state)
                     results[url] = dict(action="retry_worker")
     return results

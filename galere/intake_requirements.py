@@ -131,11 +131,16 @@ def deliveries(manager, url):
     links, mentions = [], set()
     for item in [issue, *issue["comments_log"]]:
         if item is not issue and (
-            not comment_id(item["html_url"])
+            not isinstance(item.get("html_url"), str)
+            or not comment_id(item["html_url"])
             or item["html_url"].partition("#")[0].casefold() != url.casefold()
         ):
             raise Unavailable("Check the prerequisite comment permalinks")
-        if not isinstance(item.get("body") or "", str) or not isinstance(item.get("user"), dict):
+        if (
+            not isinstance(item.get("body") or "", str)
+            or not isinstance(item.get("user"), dict)
+            or not isinstance(item["user"].get("login"), str)
+        ):
             raise Unavailable("Check the prerequisite discussion")
         lines = publications._lines(item)
         if lines is None:
