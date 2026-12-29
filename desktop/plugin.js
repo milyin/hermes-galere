@@ -1,4 +1,4 @@
-const GALERE_BUILD = "6ca0b00eb35913d2";
+const GALERE_BUILD = "db5a079adc491967";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -6265,6 +6265,7 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
     "Delete"
   ), /* @__PURE__ */ React15.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React15.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React15.createElement(Button, { tone: "primary", disabled: invalid, onClick: () => commit(false) }, d.installation ? "Save changes" : "Apply to draft"));
 }
+var defaultGoal = (cfg, catalog, role) => cfg?.prompt_templates?.["role_" + role.toLowerCase()]?.replaceAll("\\{{", "{{") ?? catalog.role_prompts[role];
 function AgentForm({ model, data, profile }) {
   const { act, read, state } = useApp();
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model);
@@ -6355,7 +6356,7 @@ function AgentForm({ model, data, profile }) {
       patch.effort = supported.includes("high") ? "high" : supported[0] || "none";
     update(patch);
   };
-  const roleDefault = state.catalog.role_prompts[d.value.role] || "";
+  const roleDefault = !isStaff && defaultGoal(d.cfg, state.catalog, d.value.role);
   const renaming = d.name.trim() !== d.original;
   const save = d.installation ? () => act(
     "settings",
@@ -6393,7 +6394,7 @@ function AgentForm({ model, data, profile }) {
           editGoal(false);
           update({
             role,
-            ...!d.value.prompt.trim() || d.value.prompt === roleDefault ? { prompt: state.catalog.role_prompts[role] } : {}
+            ...!d.value.prompt.trim() || d.value.prompt === roleDefault ? { prompt: "" } : {}
           });
         },
         options: ["Developer", "Reviewer", "Architect", "Custom"]
@@ -6461,14 +6462,14 @@ function AgentForm({ model, data, profile }) {
       Button,
       {
         tone: "small",
-        disabled: !editingGoal && (!d.value.prompt.trim() || d.value.prompt === roleDefault),
+        disabled: !editingGoal && !d.value.prompt.trim(),
         onClick: () => {
           editGoal(false);
-          update({ prompt: roleDefault });
+          update({ prompt: "" });
         }
       },
       "Use default role prompt"
-    ), /* @__PURE__ */ React15.createElement("small", null, d.value.prompt.trim() && d.value.prompt !== roleDefault ? "Custom goal" : editingGoal ? "An empty prompt restores the default on save." : "Using the default goal"))),
+    ), /* @__PURE__ */ React15.createElement("small", null, d.value.prompt.trim() ? "Saved with this Worker" : editingGoal ? "An empty prompt restores the default on save." : "Using the project default"))),
     /* @__PURE__ */ React15.createElement("p", null, d.installation ? "Saved in this installation\u2019s settings. Existing turns keep their configuration." : "Apply to draft, then save the workflow. Future turns use the new settings.")
   );
 }
@@ -6552,7 +6553,7 @@ function BasePrompts({ workflow }) {
 function PromptTemplates({ workflow }) {
   const { state } = useApp();
   const templates = workflow.cfg.prompt_templates;
-  const [selected, select] = useState13();
+  const [selected, select] = useState13("quiet_host");
   if (!templates)
     return /* @__PURE__ */ React15.createElement(
       Panel,
@@ -6568,7 +6569,7 @@ function PromptTemplates({ workflow }) {
     Panel,
     {
       name: "Conditional prompts",
-      sub: "Gal\xE8re adds these instructions only when their conditions apply. Started cards keep the version they received at first dispatch."
+      sub: "Edit shared Worker instructions and defaults. Started cards keep the version they received at first dispatch."
     },
     /* @__PURE__ */ React15.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React15.createElement(
       Input,
@@ -6586,13 +6587,13 @@ function PromptTemplates({ workflow }) {
       {
         label: "Conditional prompt",
         note: slots.length ? "Keep each slot exactly once \xB7 " + slots.join(", ") : "This template takes no slots.",
-        rows: 6,
-        maxLength: 32e3,
+        rows: key === "conflict_review" ? 10 : 6,
+        maxLength: state.catalog.prompt_limits[key] ?? 32e3,
         value: templates[key],
         onChange: (text) => workflow.setPrompt("prompt_templates", key, text),
         error: !templates[key].trim() ? "Write instructions before saving." : void 0
       }
-    ), key === "quiet_host" && /* @__PURE__ */ React15.createElement("small", null, "Preview the draft in Operations. The example shows CPU limits for an optional automatic retry. Only a choice that requires a reason alone, publishes nothing and waits for resolution can use it."))
+    ), key.startsWith("new_") && /* @__PURE__ */ React15.createElement("small", null, "New operation copies this draft text. Existing operations keep their own prompts."), key.startsWith("role_") && key !== "role_prompt" && /* @__PURE__ */ React15.createElement("small", null, "Workers with a blank role prompt use this goal. Explicit Worker prompts take precedence."), key === "conflict_review" && /* @__PURE__ */ React15.createElement("small", null, "Only an eligible conflict review receives this instruction. Gal\xE8re checks the signed review and the operator\u2019s approval independently."), key === "quiet_host" && /* @__PURE__ */ React15.createElement("small", null, "Preview the draft in Operations. The example shows CPU limits for an optional automatic retry. Only a choice that requires a reason alone, publishes nothing and waits for resolution can use it."))
   );
 }
 function Team({ workflow, installation = false }) {
@@ -6611,13 +6612,13 @@ function Team({ workflow, installation = false }) {
     role: "Custom",
     model: "",
     effort: preferred === "ollama" ? "none" : "high",
-    prompt: state.catalog.role_prompts.Custom,
+    prompt: "",
     app: null
   };
   const agents = (group, staff, global = false) => Object.entries(group).map(([name, value]) => {
     const assigned2 = staff ? [] : assignments(cfg, name);
     const profile = staff && profileFor(name);
-    return /* @__PURE__ */ React15.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React15.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React15.createElement("p", null, description[staff ? name : value.role]), staff ? /* @__PURE__ */ React15.createElement(StaffSelection, { data, profile, value }) : /* @__PURE__ */ React15.createElement("p", null, value.role, " \xB7 ", harnessNames[value.harness], " \xB7 ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React15.createElement("small", null, assigned2.join(" \xB7 ") || "Unassigned \xB7 add to an operation or schedule"), !!value.prompt && value.prompt !== state.catalog.role_prompts[value.role] && /* @__PURE__ */ React15.createElement("div", null, /* @__PURE__ */ React15.createElement("small", null, "Custom instructions"))), !staff && Object.hasOwn(project.config.workers, name) && /* @__PURE__ */ React15.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && profile && /* @__PURE__ */ React15.createElement(
+    return /* @__PURE__ */ React15.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React15.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React15.createElement("p", null, description[staff ? name : value.role]), staff ? /* @__PURE__ */ React15.createElement(StaffSelection, { data, profile, value }) : /* @__PURE__ */ React15.createElement("p", null, value.role, " \xB7 ", harnessNames[value.harness], " \xB7 ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React15.createElement("small", null, assigned2.join(" \xB7 ") || "Unassigned \xB7 add to an operation or schedule"), !!value.prompt.trim() && (staff || value.prompt !== defaultGoal(cfg, state.catalog, value.role)) && /* @__PURE__ */ React15.createElement("div", null, /* @__PURE__ */ React15.createElement("small", null, "Custom instructions"))), !staff && Object.hasOwn(project.config.workers, name) && /* @__PURE__ */ React15.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && profile && /* @__PURE__ */ React15.createElement(
       Button,
       {
         tone: "small",
@@ -6981,14 +6982,16 @@ function useLibrary() {
     const original = source && d.steps[source];
     const key = fresh(d.steps, original ? display(original).slice(0, 39) + "Copy" : "operation", cfg.steps);
     const worker = Object.keys(cfg.workers).find((n) => cfg.workers[n].role === "Custom") || Object.keys(cfg.workers)[0];
+    const defaults2 = cfg.prompt_templates?.new_operation != null ? cfg.prompt_templates : catalog.operation_defaults;
     const s = original ? copy(original) : {
       worker,
-      prompt: slot,
+      // Keep escaped choice markers for the operation renderer.
+      prompt: defaults2.new_operation.replace(/\\\{\{(?!choices\}\})/g, "{{"),
       choices: {
-        ready: { name: "ready", prompt: "The work is complete. Include the relevant evidence." },
+        ready: { name: "ready", prompt: defaults2.new_ready.replaceAll("\\{{", "{{") },
         blocked: {
           name: "blocked",
-          prompt: "An obstacle prevents completion. Explain what you need.",
+          prompt: defaults2.new_blocked.replaceAll("\\{{", "{{"),
           require: ["reason"]
         }
       }
@@ -7094,7 +7097,7 @@ function Preview({ id: id2 }) {
     let cancelled = false;
     const handle = setTimeout(() => {
       read("preview", payload).then((info) => {
-        if (!cancelled) set({ fingerprint, prompt: info.prompt, goal: info.role_prompt });
+        if (!cancelled) set({ fingerprint, prompt: info.instructions });
       }).catch((e) => {
         if (!cancelled) set({ fingerprint, error: e.message });
       });
@@ -7104,7 +7107,7 @@ function Preview({ id: id2 }) {
       clearTimeout(handle);
     };
   }, [fingerprint]);
-  return /* @__PURE__ */ React17.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, /* @__PURE__ */ React17.createElement("p", null, "This draft assumes eligible choices wait for resolution. Check the actual routes in Pipelines.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React17.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React17.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React17.createElement(Problem, null, preview.error) : /* @__PURE__ */ React17.createElement("pre", { tabIndex: 0 }, "Role prompt\n" + preview.goal + "\n\nOperation prompt\n" + preview.prompt));
+  return /* @__PURE__ */ React17.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, /* @__PURE__ */ React17.createElement("p", null, "This draft assumes eligible choices wait for resolution. Check the actual routes in Pipelines.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React17.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React17.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React17.createElement(Problem, null, preview.error) : /* @__PURE__ */ React17.createElement("pre", { tabIndex: 0 }, preview.prompt));
 }
 function Choices({ id: id2, refs }) {
   const { d, cfg, action, catalog, problem, show } = useDesigner();

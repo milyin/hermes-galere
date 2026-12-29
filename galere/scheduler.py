@@ -856,7 +856,7 @@ class Scheduler:
                     )
                 ]
         elif not staff and (job or local):
-            context["contract"] = protocol.schedule()
+            context["contract"] = protocol.schedule(context.get("prompt_templates"))
         if card:
             context["source"] = card["source"]
             if card["purpose"] == "resend" and card["reason"]:

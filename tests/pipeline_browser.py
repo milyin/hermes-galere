@@ -45,7 +45,10 @@ def scenarios(w):
         w.click("Apply to draft")
         expect(w.root.get_by_role("dialog")).to_have_count(0)
         expect(w.button("Edit " + name)).to_be_enabled()
+    w.field("Template").select_option("role_custom")
+    w.field("Conditional prompt").fill("Keep the test reproducible.")
     w.click("Add Worker")
+    expect(w.field("Role prompt")).to_have_value("Keep the test reproducible.")
     w.field("Name").fill("Tester")
     w.field("Harness").select_option("copilot")
     w.field("Role prompt").fill("Run benchmarks and publish evidence.")
@@ -206,7 +209,23 @@ def scenarios(w):
         "needs_benchmark — Verify throughput for hot paths."
     )
     w.audit("create-choice")
+    w.tab("Team")
+    for key, text in (
+        ("new_operation", r"Start with \{{choices}}. {{choices}}"),
+        ("new_ready", r"Show \{{choices}} literally."),
+        ("new_blocked", "Identify missing inputs."),
+    ):
+        w.field("Template").select_option(key)
+        w.field("Conditional prompt").fill(text)
+    library(w)
     w.click("New operation")
+    expect(w.field("Operation prompt")).to_have_value(r"Start with \{{choices}}. {{choices}}")
+    expect(w.field("Prompt for ready")).to_have_value("Show {{choices}} literally.")
+    expect(w.field("Prompt for blocked")).to_have_value("Identify missing inputs.")
+    w.click("Preview prompt")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text("Start with {{choices}}. Choose one result")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text("ready — Show {{choices}} literally.")
+    w.click("Hide preview")
     w.field("Operation name").fill("measure")
     w.field("Worker").select_option("Tester")
     w.field("Operation prompt").fill("Measure the proposed revision.\n{{choices}}")
