@@ -170,6 +170,10 @@ python -m tests.layout --firefox
   The walk also edits a title in Tree view at 1280 × 860.
   After each row disappears, it changes the query by keyboard and verifies the reopened card’s permanent ID.
   Use `--screenshots test-results/walk` to capture `card-filter-focus.png` for the [Cards guide](CARDS.md#card-names).
+- At 320 and 1280 pixels the Projects walk retries a blocked step from **Open cards** and **Blocked or waiting**.
+  It checks visible focus on **Close** when **Retry step** disappears, then on the original row or **Filter** after one Escape.
+  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**. The walk checks cancellation, validation and return to the surviving opener.
+  Use `--screenshots test-results/walk` to capture `card-retry-focus.png` for the [Cards guide](CARDS.md#retry-park-restart-or-delete).
 - The [Waiting for walk](../tests/waiting_browser.py) follows issue 13 through intake in two repositories at 1280 and 320 pixels.
   It checks keyboard selection, Escape, temporary toolbar search, the Filter query and exact rows after reopening List and Tree, the dependent’s permanent ID and the empty result when the wait ends.
   Two projects also admit the same issue at different times.

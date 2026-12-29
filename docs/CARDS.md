@@ -423,6 +423,10 @@ If Galère reports a saved reply, let the scheduler collect it and check the new
 | Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card scratch directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
+**Retry by keyboard.** Press Enter on **Retry step**. When the button disappears, the card stays open with focus on **Close**. Press Escape once to return to the card row. If the retry removed the row from **Blocked or waiting**, focus returns to **Filter**.
+
+![After a retry, the focus ring surrounds Close in the upper right of the open card](images/card-retry-focus.png)
+
 **Choose where to restart.** Open **Restart card** and check the pipeline name. If you need a different pipeline, cancel and change it under **Edit** first. Leave **Starting step** at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm **Restart card**. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.
 
 ![Restart card with review selected as the starting step in the develop pipeline](images/restart-card.png)

@@ -35,7 +35,7 @@ import {
   names,
   paint,
   useApp,
-  useListFocus,
+  useFocusFallback,
   useQuery,
 } from './common'
 
@@ -934,7 +934,7 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project, run
   const stats = { ...data, disk, runningOnly }
   const [selected, select] = useState()
   const [group, showGroup] = useState()
-  const onTaskFocus = useListFocus(runningFilter)
+  const onTaskFocus = useFocusFallback(runningFilter)
   return (
     <>
       {list ? (
