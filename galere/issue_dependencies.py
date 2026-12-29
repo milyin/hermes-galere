@@ -70,36 +70,49 @@ def apply(row, cfg):
             row["waiting"].append(url)
 
 
-def _check(manager, url, merge, pulls, heads):
+def observe(manager, url, merge, pulls, heads):
+    """Distinguish a known wait from missing proof or a conflicting publication."""
     cfg, gh = manager.cfg, manager.gh
     repo = reference(cfg, url, "issues")[0]
     issue = gh.issue_record(url)
     if issue.get("state") != "closed":
         return dict(status="Issue open · waiting for completion or intake")
     if issue.get("state_reason") != "completed":
-        return dict(status="Issue closed without confirmed completion")
+        return dict(
+            status="Issue closed without confirmed completion",
+            problem="inconsistent" if issue.get("state_reason") else "retry",
+        )
     targets = {repo["name"]: repo["branch"]}
     if not merge:
         return dict(verified=True, targets=targets, status="Completed on GitHub")
     if not pulls:
-        return dict(status="Waiting for the Manager to identify the delivery PRs")
+        return dict(status="Waiting for the Manager to identify the delivery PRs", problem="inconsistent")
     commits = {}
     for link in pulls:
         repo = reference(cfg, link, "pull")[0]
         name, branch = repo["name"], repo["branch"]
         pull = gh.pull_record(link)
+        if "body" not in pull:
+            return dict(status="Missing delivery PR description", obstacle=link, problem="retry")
         if not linked(pull.get("body"), url):
-            return dict(status="Delivery PR does not reference this issue", obstacle=link)
-        if pull.get("merged") is not True or (pull.get("base") or {}).get("ref") != branch:
+            return dict(
+                status="Delivery PR does not reference this issue", obstacle=link, problem="inconsistent"
+            )
+        base = (pull.get("base") or {}).get("ref")
+        if not base:
+            return dict(status="Missing delivery base branch", obstacle=link, problem="retry")
+        if pull.get("merged") is not True or base != branch:
             return dict(status=f"Waiting for merge into {name} · {branch}", obstacle=link)
         commit = pull.get("merge_commit_sha")
         if not commit:
-            return dict(status="Waiting for a confirmed merge commit", obstacle=link)
+            return dict(status="Waiting for a confirmed merge commit", obstacle=link, problem="retry")
         if name not in heads:
             heads[name] = gh.target(repo)
         head = heads[name]
         if commit != head and not gh.advanced(name, commit, head):
-            return dict(status=f"Merge commit missing from {name} · {branch}", obstacle=link)
+            return dict(
+                status=f"Merge commit missing from {name} · {branch}", obstacle=link, problem="inconsistent"
+            )
         targets[name] = branch
         commits[link] = commit
     return dict(verified=True, targets=targets, commits=commits, status="Completed and merged")
@@ -124,7 +137,9 @@ def refresh(manager, card=None):
             request = url, merge, tuple(pulls)
             if request not in checks:
                 try:
-                    checks[request] = _check(manager, url, merge, pulls, heads)
+                    checks[request] = observe(manager, url, merge, pulls, heads)
+                    # Retry classification belongs to the scan, not the saved dependency.
+                    checks[request].pop("problem", None)
                 except Error:
                     checks[request] = dict(status="GitHub lookup failed · check links and access")
             updated[url] = dict(merge=merge, pulls=pulls, **checks[request])

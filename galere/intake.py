@@ -10,10 +10,10 @@ from .github import (
     Unavailable,
     actor,
     canonical,
-    deliveries,
     digest,
     labels,
     linked,
+    pull_links,
     reference,
 )
 from .manager import Manager, needs_authorization
@@ -22,6 +22,15 @@ from .store import Error
 
 class _MissingGrant(Error):
     """The Manager cannot observe this repository."""
+
+
+def _tags(issue):
+    tags = issue.get("labels")
+    if not isinstance(tags, list) or any(
+        not isinstance(tag, dict) or not isinstance(tag.get("name"), str) for tag in tags
+    ):
+        raise Unavailable("Missing or invalid issue labels.")
+    return labels(issue)
 
 
 class _Reads(GitHub):
@@ -59,14 +68,21 @@ class _Reads(GitHub):
 
     def issue_record(self, url):
         issue = super().issue_record(url)
-        if issue.get("state") not in {"open", "closed"} or not isinstance(issue.get("labels"), list):
-            raise Unavailable("Missing issue state or labels.")
+        if issue.get("state") not in {"open", "closed"}:
+            raise Unavailable("Missing issue state.")
+        _tags(issue)
+        if issue.get("closed_by") is not None and not isinstance(issue["closed_by"], dict):
+            raise Unavailable("Invalid closure record.")
         return issue
 
     def pull_record(self, url):
         pull = super().pull_record(url)
         if not isinstance(pull.get("merged"), bool):
             raise Unavailable("Missing delivery merge state.")
+        if pull.get("body") is not None and not isinstance(pull["body"], str):
+            raise Unavailable("Invalid delivery description.")
+        if pull.get("base") is not None and not isinstance(pull["base"], dict):
+            raise Unavailable("Invalid delivery base.")
         return pull
 
     def pages(self, repo, path):
@@ -92,6 +108,11 @@ def _problem(exc):
 
 def _publication(item):
     """Keep content and authorship, excluding volatile profile, reaction and transport fields."""
+    user = item.get("user")
+    if not isinstance(user, dict) or not isinstance(user.get("login"), str):
+        raise Unavailable("Invalid publication author.")
+    if item.get("body") is not None and not isinstance(item["body"], str):
+        raise Unavailable("Invalid publication body.")
     author = actor(item)
     if not author or not item.get("html_url"):
         raise Unavailable("Missing publication author or permalink.")
@@ -118,25 +139,29 @@ def _publication(item):
 
 def _discussion(manager, url, record):
     if (
-        not record.get("html_url")
+        not isinstance(record.get("html_url"), str)
         or record["html_url"].casefold() != url.casefold()
         or record["state"] not in {"open", "closed"}
     ):
         raise Error("The GitHub record does not match the requested source or delivery.")
-    comments = record["comments_log"]
-    if "comments" in record and len(comments) != record["comments"] + record.get("review_comments", 0):
-        raise Unavailable("The discussion changed while reading comments.")
-    return dict(
-        **_publication(record),
-        comments_log=[_publication(note) for note in comments],
-        operator_activity=manager._operator_activity(record),
-    )
+    result = _publication(record)
+    result["comments_log"] = [_publication(note) for note in record["comments_log"]]
+    if "reviews" in record:
+        result["reviews"] = [_publication(note) for note in record["reviews"]]
+    result["operator_activity"] = manager._operator_activity(result)
+    return result
 
 
-def _delivery(manager, original, row, url, heads):
-    pull = manager.gh.pull(url)
+def _delivery(manager, row, url, heads):
+    pull = manager.gh.pull(url, verify_counts=True)
     repo = reference(manager.cfg, url, "pull")[0]
     head, base = pull["head"], pull["base"]
+    if not isinstance(head, dict) or not isinstance(base, dict):
+        raise Unavailable("Missing delivery head or base.")
+    if head.get("repo") is not None and (
+        not isinstance(head["repo"], dict) or not isinstance(head["repo"].get("full_name"), str)
+    ):
+        raise Unavailable("Invalid delivery repository.")
     if not head["sha"] or not base["ref"]:
         raise Unavailable("Waiting for the delivery head and base.")
     if any(
@@ -146,7 +171,6 @@ def _delivery(manager, original, row, url, heads):
         raise Unavailable("Missing review state or approved revision.")
     result = dict(
         **_discussion(manager, url, pull),
-        reviews=[_publication(note) for note in pull["reviews"]],
         head=dict(sha=head["sha"], ref=head.get("ref"), repository=(head.get("repo") or {}).get("full_name")),
         base=dict(ref=base["ref"], sha=base.get("sha")),
         pushed_at=manager.gh.head_pushed_at(pull),
@@ -158,10 +182,12 @@ def _delivery(manager, original, row, url, heads):
     )
     if not linked(pull.get("body"), row["source"]):
         raise Error("The delivery does not reference its task.")
+    target = heads.get(repo["name"])
+    if not target:
+        raise Unavailable("Waiting for the configured delivery target.")
     if pull["merged"] and base["ref"] == repo["branch"]:
         commit = pull.get("merge_commit_sha")
-        target = heads.get(repo["name"])
-        if not commit or not target:
+        if not commit:
             raise Unavailable("Waiting for the merge commit and destination.")
         result["integrated"] = commit == target or manager.gh.advanced(repo["name"], commit, target)
     if (
@@ -170,13 +196,17 @@ def _delivery(manager, original, row, url, heads):
         and not (row["run"] or row["hold"])
     ):
         # The post-fetch head and branch checks must bypass the per-scan cache.
-        result["conflict"] = conflicts.check(original, row["id"], url, pull, remember=False)
+        result["conflict"] = conflicts.check(
+            manager, row["id"], url, pull, remember=False, fresh=manager.gh.origin
+        )
     return result
 
 
 def _source(manager, case, row, heads):
     url = case["source"]
     issue = manager.gh.issue(url)
+    if "comments" in issue and len(issue["comments_log"]) != issue["comments"]:
+        raise Unavailable("The discussion changed while reading comments.")
     tags = labels(issue)
     case["issue"] = dict(
         **_discussion(manager, url, issue),
@@ -193,6 +223,8 @@ def _source(manager, case, row, heads):
     elif row["phase"] == "report_decision":
         case["proposal"] = reports.current(manager, row, issue)
     elif cards.tracking(row):
+        if heads.keys() != roadmap.branches(manager.cfg).keys():
+            raise Unavailable("Waiting for all configured targets before checking the objective.")
         objective = roadmap.observe(manager, row, issue, heads, verify=True)
         if objective["report"]:
             objective["report"] = _publication(objective["report"])
@@ -204,22 +236,26 @@ def _source(manager, case, row, heads):
         case["objective"] = objective
 
 
-def _related(manager, original, case, row, heads):
+def _related(manager, case, row, heads):
     case.update(hold=row["hold"], run=row["run"], links=row["links"], acceptance=row["acceptance"])
     case["dependencies"] = row["dependencies"]
     case["require_closed"] = row["require_closed"]
     case["board_waiting"] = row["waiting"]
     case["pulls"] = {}
     case["prerequisites"] = {}
-    for link in deliveries(manager.cfg, row["links"]):
+    for link in pull_links(row["links"]):
         try:
-            case["pulls"][link] = _delivery(manager, original, row, link, heads)
+            link = canonical(manager.cfg, link, "pull")
+            if link not in case["pulls"] and link not in case["problems"]:
+                case["pulls"][link] = _delivery(manager, row, link, heads)
         except (Error, KeyError, TypeError) as exc:
             case["problems"][link] = _problem(exc)
     for link, edge in row["issue_dependencies"].items():
         try:
-            check = issue_dependencies._check(manager, link, edge["merge"], edge["pulls"], heads)
+            check = issue_dependencies.observe(manager, link, edge["merge"], edge["pulls"], heads)
             case["prerequisites"][link] = dict(merge=edge["merge"], pulls=edge["pulls"], **check)
+            if "problem" in check:
+                case["problems"][link] = dict(status=check["problem"], reason=check["status"])
         except (Error, KeyError, TypeError) as exc:
             case["problems"][link] = _problem(exc)
 
@@ -248,16 +284,17 @@ def _propose(case):
     return "inspect"
 
 
-def _snapshot(manager):
-    with manager.store.transaction(read=True) as tx:
-        project = tx.project(manager.project)
-        table = cards.board(tx, manager.project)
-    return project, {r["source"].casefold(): r for r in table.values() if r["source"]}
+def _tracked(tx, project):
+    table = cards.board(tx, project)
+    return {r["source"].casefold(): r for r in table.values() if r["source"]}
 
 
 def collect(manager):
     """Collect once with the scheduled Manager's existing App grants. Never reuse a previous scan."""
-    project, tracked = _snapshot(manager)
+    with manager.store.transaction(read=True) as tx:
+        project = tx.project(manager.project)
+        tracked = _tracked(tx, manager.project)
+        start = tx.one("SELECT COALESCE(MAX(seq), 0) AS seq FROM events")["seq"]
     scan = dict(
         project=manager.project,
         revision=project["revision"],
@@ -294,14 +331,19 @@ def collect(manager):
         except (Error, KeyError, TypeError) as exc:
             scan["problems"][name + "/target"] = _problem(exc)
         try:
-            for record in gh.open_issues(repo):
+            listed = gh.open_issues(repo)
+        except (Error, KeyError, TypeError) as exc:
+            scan["problems"][name + "/issues"] = _problem(exc)
+            continue
+        for record in listed:
+            try:
                 url = canonical(manager.cfg, record["html_url"], "issues")
                 if reference(manager.cfg, url)[0] != repo:
                     raise Error("The intake listing returned an issue from another repository.")
-                if record["state"] == "open" and manager.cfg["label"].casefold() in labels(record):
+                if record["state"] == "open" and manager.cfg["label"].casefold() in _tags(record):
                     sources[url.casefold()] = url
-        except (Error, KeyError, TypeError) as exc:
-            scan["problems"][name + "/issues"] = _problem(exc)
+            except (Error, KeyError, TypeError) as exc:
+                scan["problems"][name + "/issues"] = _problem(exc)
 
     for key, url in sorted(sources.items()):
         row = tracked.get(key)
@@ -315,7 +357,7 @@ def collect(manager):
         scan["cases"][url] = case
         try:
             if row and not row["closed"]:
-                _related(reader, manager, case, row, scan["heads"])
+                _related(reader, case, row, scan["heads"])
             _source(reader, case, row, scan["heads"])
         except (Error, KeyError, TypeError) as exc:
             case["problems"][url] = _problem(exc)
@@ -324,9 +366,21 @@ def collect(manager):
             scan["status"] = "partial"
     if scan["problems"]:
         scan["status"] = "partial"
-    current, latest = _snapshot(manager)
-    if current["paused"] or current["revision"] != project["revision"] or latest != tracked:
-        scan.update(status="stale", cases={}, heads={})
+    with manager.store.transaction(read=True) as tx:
+        current = tx.project(manager.project)
+        # A pause followed by resume leaves the revision and running flag unchanged.
+        interrupted = tx.one(
+            "SELECT 1 FROM events WHERE seq>? AND project=? AND kind='project.paused' LIMIT 1",
+            start,
+            manager.project,
+        )
+        if (
+            interrupted
+            or current["paused"]
+            or current["revision"] != project["revision"]
+            or _tracked(tx, manager.project) != tracked
+        ):
+            scan.update(status="stale", cases={}, heads={})
     return scan
 
 

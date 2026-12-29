@@ -335,3 +335,132 @@ def test_landing_evidence_is_tied_to_the_configured_destination(tmp_path):
     assert failure["status"] == "partial"
     assert intake.preview(failure) == {"demo/project/target": "retry", ISSUE: "retry"}
     assert lab.board()[card]["phase"] == "verify" and lab.forge.issues[ISSUE]["state"] == "open"
+
+
+def test_extra_conversation_comment_cannot_mask_a_missing_inline_hold(tmp_path):
+    lab = Lab(tmp_path)
+    deliver(lab)
+    lab.forge.approve()
+    pull = lab.forge.pulls[PR]
+    pull.update(comments=1, review_comments=1)
+    replay = Replay(lab)
+    conversation = replay.routes["demo/project/issues/2/comments"]
+    inline = replay.routes["demo/project/pulls/2/comments"]
+    conversation.append(item("other", PR + "#issuecomment-2", "Update"))
+    scan = replay.scan()
+    assert scan["status"] == "partial" and intake.preview(scan) == {ISSUE: "retry"}
+    assert PR not in scan["cases"][ISSUE]["pulls"]
+    conversation.pop()
+    inline.append(item("operator", PR + "#discussion_r1", "Hold"))
+    recovered = replay.scan()["cases"][ISSUE]["pulls"][PR]
+    assert recovered["comments_log"][-1]["body"] == "Hold"
+    assert recovered["reviews"][-1]["state"] == "APPROVED"
+    # Either counter on its own must be respected too.
+    del pull["comments"]
+    inline.clear()
+    assert intake.preview(replay.scan())[ISSUE] == "retry"
+    del pull["review_comments"]
+    pull["comments"] = 2
+    assert intake.preview(replay.scan())[ISSUE] == "retry"
+
+
+def test_unavailable_target_does_not_change_the_objective(tmp_path):
+    lab, parent, _, _ = test_planning.candidate(tmp_path)
+    test_planning.approve(lab, parent)
+    replay = Replay(lab)
+    replay.fail["demo/project/branches/main", 1] = 503
+    scan = replay.scan()
+    assert intake.preview(scan) == {"demo/project/target": "retry", ISSUE: "retry"}
+    assert "objective" not in scan["cases"][ISSUE]
+    assert replay.reads["demo/project/branches/main", 1] == 1
+    replay.fail.clear()
+    assert not replay.scan()["cases"][ISSUE]["objective"]["reason"]
+
+
+def test_unavailable_stack_comparison_retries_before_git_and_rechecks_after(tmp_path):
+    lab = Lab(tmp_path)
+    deliver(lab)
+    parent = "b" * 40
+    lab.forge.pulls[PR]["base"] = dict(ref="parent", sha=parent)
+    replay = Replay(lab)
+    comparison = f"demo/project/compare/{parent}...{HEAD}"
+    replay.fail[comparison, 1] = 404
+    with patch.object(conflicts, "_inspect", return_value=None) as inspect:
+        failed = replay.scan()
+        assert failed["status"] == "partial" and intake.preview(failed) == {ISSUE: "retry"}
+        inspect.assert_not_called()
+        assert replay.reads["demo/project/branches/main", 1] == 1
+        replay.fail.clear()
+        replay.routes[comparison] = dict(status="ahead")
+        assert intake.preview(replay.scan()) == {ISSUE: "inspect"}
+        inspect.assert_called_once()
+        assert replay.reads["demo/project/branches/main", 1] == replay.reads["demo/project/pulls/2", 1] == 2
+
+
+@pytest.mark.parametrize(
+    "change,action",
+    [
+        ({"body": ISSUE}, "inconsistent"),
+        ({"base": None}, "retry"),
+        ({"merge_commit_sha": None}, "retry"),
+        ({"merged": False}, "wait"),
+    ],
+)
+def test_prerequisite_evidence_is_not_always_a_wait(tmp_path, change, action):
+    lab = adoption(tmp_path)
+    lab.tool(
+        "intake", issue=ISSUE, dependencies=[PAST], require_closed=[PAST], merge_evidence={PAST: [DELIVERY]}
+    )
+    lab.forge.pulls[DELIVERY].update(change)
+    scan = Replay(lab).scan()
+    assert intake.preview(scan) == {ISSUE: action}
+    assert scan["cases"][ISSUE]["prerequisites"][PAST]["obstacle"] == DELIVERY
+
+
+def test_invalid_delivery_keeps_the_source_and_valid_delivery(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    issue = lab.forge.issues[ISSUE]
+    issue["labels"] = []
+    issue["comments_log"].append(item("operator", ISSUE + "#issuecomment-1", "Wait"))
+    lab.operator("card.edit", card=card, links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
+    replay = Replay(lab)
+    scan = replay.scan()
+    case = scan["cases"][ISSUE]
+    assert case["problems"][OTHER]["status"] == "inconsistent"
+    assert case["issue"]["comments_log"][0]["body"] == "Wait"
+    assert case["pulls"][PR]["head"]["sha"] == HEAD
+    assert replay.reads.total() == 8 and all(path.startswith("demo/project/") for path, _ in replay.reads)
+    replay.routes["demo/project/pulls/2"] = []
+    partial = replay.scan()["cases"][ISSUE]
+    assert partial["problems"][PR]["status"] == "retry"
+    assert partial["issue"] == case["issue"]
+
+
+def test_malformed_record_does_not_abort_other_reads(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.forge.open(ISSUE + "2")
+    replay = Replay(lab)
+    replay.listings["demo/project"].insert(
+        0, dict(html_url=ISSUE + "3", labels=[dict(name=None)], state="open")
+    )
+    replay.routes["demo/project/issues/1"] = []
+    scan = replay.scan()
+    assert scan["status"] == "partial"
+    assert intake.preview(scan) == {"demo/project/issues": "retry", ISSUE: "retry", ISSUE + "2": "intake"}
+
+
+def test_pause_then_resume_invalidates_only_the_interrupted_scan(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    replay = Replay(lab)
+
+    def pause_then_resume():
+        lab.service.projects.pause(lab.project, True)
+        lab.service.projects.pause(lab.project, False)
+
+    replay.interrupt = pause_then_resume
+    interrupted = replay.scan()
+    assert interrupted["status"] == "stale" and not interrupted["cases"]
+    assert intake.preview(replay.scan()) == {ISSUE: "intake"}
