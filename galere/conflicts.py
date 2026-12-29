@@ -34,7 +34,7 @@ def _inspect(manager, repo, base, head):
         ) from exc
 
 
-def check(manager, card, url, pull):
+def check(manager, card, url, pull, *, remember=True):
     """A GitHub hint can avoid work, but only Git can establish a source conflict."""
     repo = reference(manager.cfg, url, "pull")[0]
     branch = repo["branch"]
@@ -89,8 +89,9 @@ def check(manager, card, url, pull):
                 **conflict.details(manager.gh.grants.values()),
             ),
         )
-    with manager.store.transaction("supervisor") as tx:
-        tx.set_option(key, {**tx.option(key, {}), url: pair})
+    if remember:
+        with manager.store.transaction("supervisor") as tx:
+            tx.set_option(key, {**tx.option(key, {}), url: pair})
 
 
 def revise(manager, row, conflict):

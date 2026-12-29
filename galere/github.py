@@ -615,6 +615,8 @@ class GitHub:
         result = []
         for n in range(1, 101):
             page = self.api(repo, f"{path}{sep}per_page=100&page={n}")
+            if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
+                raise Unavailable("GitHub returned an incomplete page. Retry the lookup.")
             result.extend(page)
             if len(page) < 100:
                 return result
@@ -642,6 +644,11 @@ class GitHub:
     def advanced(self, repo, base, head):
         """Check that the reviewed commit is still integrated after the branch moved."""
         return self.comparison(repo, base, head).get("status") == "ahead"
+
+    def open_issues(self, repo):
+        label = quote(self.cfg["label"], safe="")
+        rows = self.pages(repo["name"], f"issues?state=open&labels={label}&sort=created&direction=asc")
+        return [row for row in rows if "pull_request" not in row]
 
     def issue_record(self, url):
         repo, _, number = reference(self.cfg, url, "issues")
