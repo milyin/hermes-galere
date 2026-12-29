@@ -2,14 +2,17 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock
 
 import pytest
 
-from galere import api, documents, forum, host, prompts, staff
+from galere import api, documents, forum, host, prompt_templates, prompts, staff
+from galere.config import settings
 from galere.scheduler import complete, slots
 from galere.store import Error
 
 from .fake import ISSUE, Lab, project
+from .test_cards import change
 
 
 def member(lab, role, scope=""):
@@ -623,8 +626,6 @@ def test_malformed_filters_and_references_are_refused_in_both_interfaces(tmp_pat
 
 
 def test_project_staff_prompts_match_chat_and_forum_and_keep_extra_guidance(tmp_path, monkeypatch):
-    from .test_cards import change
-
     lab = Lab(tmp_path)
     actor = member(lab, "ProjectManager", lab.project)
 
@@ -646,3 +647,148 @@ def test_project_staff_prompts_match_chat_and_forum_and_keep_extra_guidance(tmp_
     tech = member(lab, "Technician")
     monkeypatch.setattr(host, "installation", lambda: (lab.store, tech.profile))
     assert "Forum policy" not in staff.context()["context"]
+
+
+def install_overrides(lab, **edits):
+    path = lab.store.root / prompt_templates.STAFF_FILE
+    path.write_text(json.dumps(edits))
+
+
+def manager_text(version):
+    return dict(
+        staff_assignment=version + " scope {{name}} @{{operator}}",
+        staff_chat=version + " chat",
+        staff_summary=version + " summary",
+        staff_mention=version + " topic {{topic}}",
+        staff_project=version + " facts {{project}}",
+        github_commands=version + " commands {{commands}}",
+        github_query=version + " query {{label}}",
+        github_help_intake=version + " intake",
+        project_help_label=version + " label",
+    )
+
+
+@pytest.mark.parametrize("role,action", [("ProjectManager", "label"), ("GitHubManager", "intake")])
+def test_two_projects_chat_mention_and_help(tmp_path, monkeypatch, role, action):
+    lab = Lab(tmp_path)
+    monkeypatch.setattr(host, "configure_profile", Mock())
+
+    def customize(cfg, version):
+        cfg["base_prompts"].update({role: version + " policy", "forum": version + " Forum"})
+        cfg["staff"][role]["prompt"] = version + " addition"
+        cfg["prompt_templates"].update(manager_text(version))
+
+    change(lab, lambda cfg: customize(cfg, "First"))
+    second = project(name="Another", **documents.seed())
+    customize(second, "Second")
+    other = lab.service.projects.create(second, paused=False)
+    first = member(lab, role, lab.project).profile
+    second = member(lab, role, other).profile
+    install_overrides(lab, staff_chat="Service chat", help_cards="Shared before")
+    topic = lab.operator("forum.create", title="Question", body="Private request", mentions=[role])
+    lab.engine.tick()
+    ident = lab.active(role)["id"]
+    change(lab, lambda cfg: customize(cfg, "Revised"))
+    install_overrides(lab, staff_chat="Revised service", help_cards="Shared after")
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(ident)
+    commands = {"demo/project": "gh {{label}}"} if role == "GitHubManager" else None
+    text = prompts.staff(run, github_commands=commands)
+    for part in ("policy", "Forum", "addition", "topic " + topic, "summary", "facts"):
+        assert text.count("First " + part) == 1
+    assert "First query" not in text and "First chat" not in text and "Private request" not in text
+    assert "Second" not in text and "Revised" not in text
+    if commands:
+        assert "First commands demo/project  gh {{label}}" in text
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, first))
+    assert staff.context(user_message=text) is None
+    monkeypatch.setenv("GALERE_STAFF_RUN", ident)
+    assert staff.context() is None
+    help = lab.service.staff(first, "help", {})
+    assert help["first_read"] == {"action": "forum.read", "data": {"topic": topic}}
+    assert help["actions"][action] == "First " + action
+    assert help["actions"]["cards"] == "Shared before"
+    assert lab.service.staff(second, "help", {})["actions"][action] == "Second " + action
+    monkeypatch.delenv("GALERE_STAFF_RUN")
+    for profile, version, name in [(first, "Revised", "Test"), (second, "Second", "Another")]:
+        monkeypatch.setattr(host, "installation", lambda: (lab.store, profile))
+        chat = staff.context(user_message=text if profile == second else "New question")["context"]
+        for part in ("policy", "Forum", "addition", "chat", "scope " + name + " @operator"):
+            assert chat.count(version + " " + part) == 1
+        assert "summary" not in chat and "service" not in chat and "First" not in chat
+        actions = lab.service.staff(profile, "help", {})["actions"]
+        assert actions[action] == version + " " + action and actions["cards"] == "Shared after"
+        assert "prepare" not in actions
+
+
+@pytest.mark.parametrize("role", ["Technician", "RepairService"])
+def test_installation_chat_mention_and_registered_tool(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    profile = member(lab, role).profile
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, profile))
+
+    def edit(version):
+        install_overrides(
+            lab,
+            **{role: version + " role"},
+            staff_chat=version + " chat",
+            staff_summary=version + " summary",
+            staff_mention=version + " topic {{topic}}",
+            forum=version + " policy",
+            repair_postponed=version + " postponed",
+            technician_help_health=version + " diagnostics",
+            repair_help_health=version + " incidents",
+            tool_description=version + " tool",
+            tool_object=version + " invalid data",
+            tool_fields=version + " invalid fields",
+            tool_blocked=version + " blocked",
+            tool_scope=version + " scope {{role}}",
+        )
+        with lab.store.transaction() as tx:
+            cfg = settings(tx)
+            cfg["staff"][role]["prompt"] = version + " addition"
+            tx.set_option("settings", cfg)
+
+    edit("Old")
+    topic = lab.service.operator("forum.create", {"body": "@" + role + " investigate"})
+    lab.engine.tick()
+    run = lab.active(role)
+    edit("New")
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(run["id"])
+    assert run["config"]["staff_resource"] == "staff-v1.yaml"
+    text = prompts.staff(run)
+    for part in ("role", "policy", "addition", "topic " + topic, "summary"):
+        assert text.count("Old " + part) == 1
+    assert ("Old postponed" in text) == (role == "RepairService")
+    assert "New" not in text and "Old chat" not in text
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    assert staff.context() is None
+    for version in ("Old", "New"):
+        ctx = Mock()
+        staff.register_tool(ctx)
+        call = ctx.register_tool.call_args.kwargs
+        assert call["schema"]["description"] == version + " tool"
+        assert call["schema"]["parameters"]["properties"]["action"]["type"] == "string"
+        assert staff.restrict_tools(tool_name="write_file") == {
+            "action": "block",
+            "message": version + " blocked",
+        }
+        assert staff.restrict_tools(tool_name="terminal") is None
+        handler = call["handler"]
+        help = json.loads(handler({"action": "help"}))["result"]
+        assert help["actions"]["health"] == version + (
+            " diagnostics" if role == "Technician" else " incidents"
+        )
+        assert "intake" not in help["actions"]
+        assert json.loads(handler({"action": "help", "data": []}))["error"] == version + " invalid data"
+        assert json.loads(handler({"action": "forum.read"}))["error"] == "Forum topic not found."
+        action = "terminate" if role == "Technician" else "propose"
+        assert json.loads(handler({"action": action}))["error"] == version + " invalid fields"
+        assert json.loads(handler({"action": "intake"}))["error"] == version + " scope " + role
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    chat = staff.context()["context"]
+    assert all(chat.count("New " + name) == 1 for name in ("role", "policy", "addition", "chat"))
+    assert "Old" not in chat and "postponed" not in chat and "summary" not in chat

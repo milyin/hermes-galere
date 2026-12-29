@@ -756,8 +756,22 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
-        if not project and staff:
-            context["base_prompts"] = prompts.installation_instructions(name)
+        if staff:
+            agent["staff_resource"] = prompt_templates.STAFF_FILE
+            texts = prompt_templates.installation(self.store.root)
+            if project:
+                context["installation_templates"] = {key: texts[key] for key in prompt_templates.SHARED}
+            else:
+                context["base_prompts"] = prompts.installation_instructions(name, texts)
+                context["installation_templates"] = {
+                    key: text
+                    for key, text in texts.items()
+                    if key not in ("Technician", "RepairService", "forum")
+                }
+                if review:
+                    agent["cron_prompt"] = prompt_templates.installed(
+                        texts, "repair_review", repair=review, read_id=review, replaces=review
+                    )
         if project:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.

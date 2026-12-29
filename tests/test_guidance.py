@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from ruamel.yaml import YAML
 
-from galere import api, documents, host, keys, owner, protocol, scheduler, staff
+from galere import api, documents, host, keys, owner, prompt_templates, protocol, scheduler, staff
 from galere.config import Backup, BackupSource, InvalidFields, Project, Settings, schedule_preview
 from galere.github import Apps
 from galere.store import Error
@@ -452,7 +452,9 @@ def test_documented_configuration_matches_the_project_template():
     docs = Path(__file__).resolve().parents[1] / "docs"
     reference = (docs / "CONFIGURATION.md").read_text()
     setup = (docs / "SETUP.md").read_text()
-    example, merge, conditional, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
+    example, merge, conditional, review, workers, operation = re.findall(
+        r"```yaml\n(.*?)\n```", reference, re.S
+    )
     two_apps = re.search(r"```yaml\n(.*?)\n```", setup, re.S)[1]
     workflow = documents.installed("workflow")
     parsed = documents.parse({"project": example, "workflow": workflow})
@@ -470,7 +472,14 @@ def test_documented_configuration_matches_the_project_template():
     public["resources"][0].update(yaml.load(merge))
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
-    template.update(yaml.load(conditional))
+    template["prompt_templates"].update(yaml.load(conditional)["prompt_templates"])
+    override = yaml.load(review)
+    assert (
+        prompt_templates.installed(
+            override, "repair_review", repair="123", read_id="123", replaces="123"
+        ).count("123")
+        == 3
+    )
     examples = yaml.load(workers)["workers"]
     assert set(examples) - set(template["workers"]) == {"Librarian"}
     template["workers"]["Librarian"] = examples.pop("Librarian")

@@ -851,6 +851,11 @@ def pipeline_guide(w, folder):
     w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
         path=folder / "conditional-prompts.png"
     )
+    w.field("Template").select_option("staff_mention")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
+        path=folder / "staff-mention.png"
+    )
     w.root.locator(".gl-panel").filter(has_text="Each Worker has separate checkouts").screenshot(
         path=folder / "team.png"
     )

@@ -122,6 +122,33 @@ def _tree(value):
     raise Error("Use text, integers, true, false or null. Quote dates and decimal values used as text.")
 
 
+def prompt_resource(path):
+    """Apply the workflow size, secret, duplicate, anchor and tag checks to Staff resources."""
+    try:
+        text = checked(path.read_text(encoding="utf-8"))
+        result = _yaml().load(text)
+        if not isinstance(result, dict):
+            raise Error("Supply a mapping of named Staff prompts.")
+        values = _tree(result)
+        # Quoted YAML strings can encode characters as escapes.
+        for value in values.values():
+            checked(value)
+        return values
+    except Error as exc:
+        raise Error(f"{path.name} · {exc}") from None
+    except (
+        YAMLError,
+        ValueError,
+        RecursionError,
+        TypeError,
+        IndexError,
+        KeyError,
+        OverflowError,
+        AssertionError,
+    ):
+        raise Error(f"{path.name} · Invalid Staff prompt YAML.") from None
+
+
 def _load(name, text):
     label = file_name(name)
     checked(text)

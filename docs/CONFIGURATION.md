@@ -166,11 +166,11 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `2` | File format of `workflow.yaml`. [Version 1 remains readable](#upgrading-an-existing-workflow). |
+| `version` | Integer `3` | File format of `workflow.yaml`. [Versions 1 and 2 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
-| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required in version 2. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
+| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required from version 2 onward. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
 | `operations` | Map of up to 4,096 Worker operations | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
 | `choice_presets` | Map of up to 128 choices, empty | Starting text and required fields for new choices. Copies remain independent. |
 | `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
@@ -198,15 +198,48 @@ prompt_templates:
 
 A template accepts only the slots listed in Team. Use each exactly once. Write `\{{example}}` to show the literal placeholder in addition to the filled example. Single braces and JSON objects are ordinary text. Values are inserted once, so braces in runtime data stay literal. Expressions, attribute access and undeclared names fail validation. The separate `{{choices}}` slot in operation prompts still inserts the choices once.
 
+### Project managers
+
+To change how both managers answer a Forum request in one project, open **Workflow → Team → Conditional prompts** and select **staff mention**. Keep `{{topic}}` once. For example, add “Include a link to the test results when replying.” Save the workflow. A mention reserved before the save retains the earlier instructions. A later mention in this project includes your addition.
+
+[![Team with the manager mention instructions and topic slot](images/staff-mention.png)](images/staff-mention.png)
+
+| Where the wording appears | Entries in `prompt_templates` |
+| --- | --- |
+| Interactive chat | `staff_chat` and `staff_assignment` with the project name and operator |
+| Scheduled pass or Forum mention | `staff_project` with project facts and `staff_summary` with the opening and closing instructions |
+| Forum mention only | `staff_mention` with the topic ID. The manager reads the discussion through the tool. |
+| GitHub Manager with authorized reads | `github_commands` with the repository prefixes. Outside a mention, `github_query` also receives the encoded intake label. |
+| Role actions in tool help | `github_help_*` and `project_help_*` |
+
+Keep the role and general Forum policy in **Project base prompts**. Use **Team → Edit** for profile additions and **Schedules** for a job's own prompt. Each applies once. A direct chat uses the current project settings and receives no turn-specific GitHub commands.
+
+### Installation Staff and shared tools
+
+The active installation resource is [staff-v1.yaml](../galere/prompts/staff-v1.yaml). It supplies tool descriptions, common action help and follow-up guidance across profiles. Its separate chat, mention, summary and role-specific entries serve only Technician and Repair Service. The packaged defaults for `Technician`, `RepairService` and `forum` come from [Technician.md](../galere/prompts/Technician.md), [RepairService.md](../galere/prompts/RepairService.md) and [forum-v1.md](../galere/prompts/forum-v1.md). **Settings → Services** still adds instructions for an individual profile.
+
+To override a default, create `plugin-data/galere/staff-v1.yaml` in the default Hermes profile, beside the Galère database. Keep this file private and outside project Git. Copy just the keys you want to replace. For example, to request the test name in every automatic review, use this file.
+
+```yaml
+repair_review: |-
+  Reassess repair {{repair}} on this release. Read repairs with id {{read_id}}.
+  Repeat the original test. Give its name and result with assess (closed or postponed).
+  If it still fails, prepare with replaces={{replaces}} and propose a tested correction.
+```
+
+All three slots receive the same assigned ID. Keep each declared slot once. For YAML conflicts, `repair_merge` takes one `{{case}}` containing the untrusted files and marked conflicts. The only output is a draft. Review it and explicitly save to change the project. Tool permissions, the first read, review scope and the emergency stop remain enforced by Galère.
+
+Use plain YAML text values. Unknown keys, duplicates, blank instructions, invalid slots and detected credentials prevent a new reservation. Remove an entry to restore its packaged default. New turns read overrides at reservation and interactive context and help read them at use. Hermes registers tool descriptions at startup, so reopen or reload an existing profile to refresh those descriptions. The optional file survives package updates. Unspecified entries follow the installed build. A different resource filename denotes a new version. Review its slots and copy applicable edits to the new filename before using it. Galère never rewrites the override or includes it in project backups.
+
 ### Upgrading an existing workflow
 
-A version 1 workflow and its accepted template remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update) to see `prompt_templates.quiet_host`, merge the new version into the draft and inspect local edits. **Save changes** adopts the result for this project. For a version 1 file imported into a project whose base is already current, copy the new group from the installed template and change the workflow version to 2 in the same draft.
+Version 1 and 2 workflows and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge version 3 into the draft and inspect local edits. Version 2 added `prompt_templates.quiet_host`. Version 3 adds the manager entries. Earlier formats keep the [archived manager wording](../galere/prompts/0.9/managers.yaml) alongside their own base prompts. **Save changes** adopts the result for this project. For an older file imported into a project whose base is already current, copy the missing entries from the installed template and change the workflow version to 3 in the same draft.
 
-Before this format, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
+Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 
 A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. A scheduled GitHub Manager keeps the reserved role, profile additions and Forum text even if you edit them before the model runs. Opening a separate chat uses the current settings.
 
-Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts.
+Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts and the selected turn and tool guidance. The run configuration records the resource filename in `staff_resource`.
 
 ## Agents and jobs
 

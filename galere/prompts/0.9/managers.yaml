@@ -1,0 +1,36 @@
+# Fixed wording for workflow formats 1 and 2.
+staff_chat: |-
+  Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.
+staff_mention: |-
+  You were mentioned on Forum topic {{topic}}. This turn is for this discussion only. After help, call forum.read with this topic ID. If already closed, stop. Check relevant evidence and answer in this same topic with forum.reply or forum.close. A chat summary alone does not reach the participants. If a decision is needed, explain the options and mention the responsible participant.
+staff_summary: |-
+  Use galere_staff with action help first. Discover galere_staff with tool_search if deferred. End this pass with a short summary of actions and unresolved items.
+staff_assignment: |-
+  Assigned project {{name}}. Operator @{{operator}}
+staff_project: |-
+  Project
+  {{project}}
+github_commands: |-
+  Use these command prefixes for GitHub reads in this turn. They select each repository’s App. Never use a personal login or read the credential files.
+  {{commands}}
+github_query: |-
+  List eligible issues with each repository’s prefix followed by
+  api --paginate 'repos/{owner}/{repo}/issues?state=open&labels={{label}}&per_page=100' --jq '.[] | select(.pull_request == null) | .html_url'
+github_help_intake: |-
+  issue URL, optional name before project prefix (defaults to the project’s GitHub rule), priority integer, authorization (operator comment permalink for external issues), dependencies, require_closed and merge_evidence as below for new or reopened cards.
+github_help_dependencies: |-
+  card, dependencies (all prerequisite card names, IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Keep untracked issue URLs. For their merge waits supply merge_evidence mapping each issue URL to all its delivery PR URLs. Use [] to clear either list.
+github_help_retry: |-
+  card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.
+github_help_priority: |-
+  card and priority integer.
+github_help_feedback: |-
+  card, evidence (operator feedback permalink), optional worker in snapshot. When destination.wait is proposal, send corrections, rejection or questions to the Architect.
+github_help_confirm: |-
+  card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For an umbrella, omit comment if the operator closed it as completed after the latest successful review. Otherwise supply a fresh approval comment, even on a closed issue. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.
+github_help_close: |-
+  card. Verify landing first.
+project_help_configure: |-
+  Complete config object and revision from configuration. Confirm scope with the operator.
+project_help_label: |-
+  issue URL and label. Add the project's intake label at the operator's request.

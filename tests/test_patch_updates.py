@@ -7,7 +7,18 @@ from unittest.mock import Mock
 
 import pytest
 
-from galere import activation, diagnostics, host, patches, profiles, reassessment, repairs, updates
+from galere import (
+    activation,
+    diagnostics,
+    host,
+    patches,
+    profiles,
+    prompt_templates,
+    prompts,
+    reassessment,
+    repairs,
+    updates,
+)
 from galere.repairs import _git
 from galere.store import Error, Tx
 
@@ -349,8 +360,25 @@ def test_review_role_is_limited_to_its_assigned_repair(installed):
     app = installed
     key = app.apply()
     app.update(app.upstream())
+    policy = app.store.root / prompt_templates.STAFF_FILE
+    policy.write_text(
+        "repair_review: 'Verify {{repair}} read {{read_id}} replace {{replaces}}'\n"
+        "repair_help_assess: Record test evidence\nforum: Installation forum\n"
+    )
     app.lab.engine.review_repairs()
+    run = app.lab.active(ROLE)
+    app.patch.setenv("GALERE_STAFF_RUN", run["id"])
+    policy.write_text("repair_help_assess: Different version\n")
+    text = prompts.staff(run)
+    assert f"Verify {key} read {key} replace {key}" in text
+    assert "Installation forum" not in text
     help = app.call("help")
+    assert help["actions"]["assess"] == "Record test evidence"
+    assert key in help["actions"]["repairs"]
+    assert app.call("repairs", id=key)["id"] == key
+    for data in ({}, {"id": "other"}, {"status": "postponed"}):
+        with pytest.raises(Error, match="assigned repair"):
+            app.call("repairs", **data)
     assert help["first_read"] == dict(action="repairs", data={"id": key})
     assert set(help["actions"]) == reassessment.REVIEW_ACTIONS
     for action in ("state.apply", "upstream.publish", "forum.create", "retain", "documents", "configure"):
