@@ -1,4 +1,4 @@
-const GALERE_BUILD = "a2eee0c7e8f23ce9";
+const GALERE_BUILD = "dfa64010f20195b7";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2209,8 +2209,13 @@ function tokenUsage({ timeline, start, end, now }, bins = end - start < 3600 ? 3
 function cardReferences(cards, rank) {
   const refs = /* @__PURE__ */ new Map();
   const issues = /* @__PURE__ */ new Map();
+  const sources = /* @__PURE__ */ new Map();
   for (const row of cards) {
     const ref2 = { row, hidden: !rank.has(row.id) };
+    if (row.source) {
+      if (!sources.has(row.project)) sources.set(row.project, /* @__PURE__ */ new Map());
+      sources.get(row.project).set(row.source, ref2);
+    }
     const issue = row.source?.match(/^https:\/\/github\.com\/(.+)\/issues\/(\d+)$/);
     if (issue) {
       const [, repo, number2] = issue;
@@ -2222,11 +2227,19 @@ function cardReferences(cards, rank) {
     }
     refs.set(row.id, ref2);
   }
-  return refs;
+  return { refs, sources };
+}
+function branchRoot(roots, id2) {
+  while (roots.has(id2)) {
+    const parent = roots.get(id2);
+    if (roots.has(parent)) roots.set(id2, roots.get(parent));
+    id2 = parent;
+  }
+  return id2;
 }
 function cardTree(cards, visible) {
   const rank = new Map(visible.map((row, i) => [row.id, i]));
-  const refs = cardReferences(cards, rank);
+  const { refs, sources } = cardReferences(cards, rank);
   const nodes = /* @__PURE__ */ new Map();
   for (const row of visible) {
     const needs = row.dependencies.map((key) => refs.get(key)).filter(Boolean);
@@ -2234,6 +2247,9 @@ function cardTree(cards, visible) {
       row,
       label: refs.get(row.id).label,
       needs,
+      umbrellas: [],
+      sharedItems: [],
+      filteredItems: [],
       children: [],
       shared: [],
       filtered: [],
@@ -2241,19 +2257,45 @@ function cardTree(cards, visible) {
       guides: []
     });
   }
-  const roots = [];
+  const roots = /* @__PURE__ */ new Map();
+  function attach(parent, child) {
+    if (roots.has(child.row.id)) return false;
+    const root = branchRoot(roots, parent.row.id);
+    if (root === child.row.id) return false;
+    roots.set(child.row.id, root);
+    parent.children.push(child);
+    return true;
+  }
+  const plans = cards.filter((row) => row.plan?.children?.length);
+  const priority = (row) => row.closed || row.hold ? 0 : row.plan.priority;
+  const order = (row) => rank.get(row.id) ?? cards.length;
+  plans.sort((a, b) => priority(b) - priority(a) || order(a) - order(b));
+  for (const umbrella of plans) {
+    const parent = nodes.get(umbrella.id);
+    for (const [index, url] of umbrella.plan.children.entries()) {
+      const item = sources.get(umbrella.project)?.get(url);
+      if (!item) continue;
+      const child = nodes.get(item.row.id);
+      child?.umbrellas.push(refs.get(umbrella.id));
+      if (!parent) continue;
+      if (!child) parent.filteredItems.push(item);
+      else if (attach(parent, child)) child.planItem = { position: index + 1, umbrella };
+      else parent.sharedItems.push(item);
+    }
+  }
   for (const node of nodes.values()) {
     const parents = node.needs.filter((ref2) => !ref2.hidden).sort((a, b) => rank.get(a.row.id) - rank.get(b.row.id));
-    if (!parents.length) roots.push(node);
-    else nodes.get(parents[0].row.id).children.push(node);
-    for (const parent of parents.slice(1)) nodes.get(parent.row.id).shared.push(refs.get(node.row.id));
+    for (const ref2 of parents) {
+      const parent = nodes.get(ref2.row.id);
+      if (!attach(parent, node)) parent.shared.push(refs.get(node.row.id));
+    }
   }
   for (const ref2 of refs.values()) {
     if (!ref2.hidden) continue;
     for (const key of ref2.row.dependencies) nodes.get(key)?.filtered.push(ref2);
   }
   const result = [];
-  const stack = roots.reverse();
+  const stack = [...nodes.values()].filter((node) => !roots.has(node.row.id)).reverse();
   while (stack.length) {
     const node = stack.pop();
     result.push(node);
@@ -3510,32 +3552,58 @@ function TreeLines({ depth, guides }) {
   if (!depth) return null;
   return /* @__PURE__ */ React9.createElement("span", { "aria-hidden": "true", className: "gl-tree-lines" }, guides.map((level) => /* @__PURE__ */ React9.createElement("span", { key: level, style: { "--level": level } })), /* @__PURE__ */ React9.createElement("span", { className: guides.at(-1) === depth ? "gl-tree-join" : "gl-tree-elbow" }));
 }
-function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, span }) {
+function relationshipDescription(row, umbrellas, needs) {
+  const count2 = row.plan?.children?.length;
+  const names3 = (refs) => refs.map((ref2) => cardLabel(ref2.row)).join(", ");
+  return [
+    count2 && "Umbrella with " + count2 + (count2 === 1 ? " plan item" : " plan items"),
+    umbrellas.length && "In the plan for " + names3(umbrellas),
+    needs.length && "Depends on " + names3(needs)
+  ].filter(Boolean).join(". ") || void 0;
+}
+function CardReferences({
+  row,
+  depth,
+  guides,
+  umbrellas,
+  sharedItems,
+  filteredItems,
+  needs,
+  shared,
+  filtered,
+  hasChildren,
+  span
+}) {
   const { open } = useApp();
   const level = depth + 1;
   const lines = [
-    { relation: "Prerequisites", refs: needs.filter((ref2) => ref2.hidden) },
-    { relation: "Also needed by", refs: shared, visible: true },
-    { relation: "Dependents", refs: filtered }
+    { relation: "Umbrellas", link: "Umbrella for", refs: umbrellas.filter((ref2) => ref2.hidden), plan: true },
+    { relation: "Also includes", link: "Plan item of", refs: sharedItems, visible: true },
+    { relation: "Plan items", link: "Plan item of", refs: filteredItems, plan: true },
+    { relation: "Prerequisites", link: "Prerequisite for", refs: needs.filter((ref2) => ref2.hidden) },
+    { relation: "Also needed by", link: "Depends on", refs: shared, visible: true },
+    { relation: "Dependents", link: "Depends on", refs: filtered }
   ].filter(({ refs }) => refs.length);
-  function links(refs) {
-    return refs.map(({ row }, i) => /* @__PURE__ */ React9.createElement(React9.Fragment, { key: row.id }, i > 0 && ", ", /* @__PURE__ */ React9.createElement(
+  function links(refs, description2) {
+    return refs.map(({ row: row2 }, i) => /* @__PURE__ */ React9.createElement(React9.Fragment, { key: row2.id }, i > 0 && ", ", /* @__PURE__ */ React9.createElement(
       "button",
       {
         className: "gl-text-btn",
-        title: row.title,
-        "aria-label": "Open " + row.name + " \xB7 " + row.title,
-        onClick: () => open("card", { card: row.id })
+        title: row2.title,
+        "aria-label": "Open " + row2.name + " \xB7 " + row2.title,
+        "aria-description": description2,
+        onClick: () => open("card", { card: row2.id })
       },
-      row.name
+      row2.name
     )));
   }
-  function filteredLinks(refs) {
-    const active = refs.filter(({ row }) => !row.closed);
-    const closed2 = refs.filter(({ row }) => row.closed);
-    return /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Filtered ", active.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "open ", links(active)), active.length > 0 && closed2.length > 0 && ", ", closed2.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "closed ", links(closed2)));
+  function filteredLinks(refs, description2) {
+    const active = refs.filter(({ row: row2 }) => !row2.closed);
+    const closed2 = refs.filter(({ row: row2 }) => row2.closed);
+    return /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Filtered ", active.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "open ", links(active, description2 + " \xB7 Filtered open")), active.length > 0 && closed2.length > 0 && ", ", closed2.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "closed ", links(closed2, description2 + " \xB7 Filtered closed")));
   }
-  return lines.map(({ relation, refs, visible }, i) => {
+  return lines.map(({ relation, link, refs, visible, plan }, i) => {
+    const description2 = link + " " + row.name;
     const more = i < lines.length - 1 || hasChildren;
     return /* @__PURE__ */ React9.createElement(
       "tr",
@@ -3546,7 +3614,7 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
         title: relation,
         "aria-description": relation
       },
-      /* @__PURE__ */ React9.createElement("td", { colSpan: span }, /* @__PURE__ */ React9.createElement(TreeLines, { depth: level, guides: more ? [...guides, level] : guides }), /* @__PURE__ */ React9.createElement("p", null, visible ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, relation, " ", links(refs)) : filteredLinks(refs)))
+      /* @__PURE__ */ React9.createElement("td", { colSpan: span }, /* @__PURE__ */ React9.createElement(TreeLines, { depth: level, guides: more ? [...guides, level] : guides }), /* @__PURE__ */ React9.createElement("p", null, plan && /* @__PURE__ */ React9.createElement(React9.Fragment, null, relation, " \xB7 "), visible ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, relation, " ", links(refs, description2)) : filteredLinks(refs, description2)))
     );
   });
 }
@@ -3685,7 +3753,7 @@ function Cards() {
     Heading,
     {
       name: "Cards",
-      note: /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Open a card to check its ", /* @__PURE__ */ React9.createElement(Doc, { topic: "status" }, "workflow"), " or", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "conversation" }, "talk to a Worker"), ".", " ", tree ? "Each branch starts with a prerequisite." : "Higher priorities run first.")
+      note: /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Open a card to check its ", /* @__PURE__ */ React9.createElement(Doc, { topic: "status" }, "workflow"), " or", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "conversation" }, "talk to a Worker"), ".", " ", tree ? "Branches show plan items under umbrellas and dependents under prerequisites." : "Higher priorities run first.")
     },
     /* @__PURE__ */ React9.createElement("div", { className: "gl-switch", role: "group", "aria-label": "Cards view" }, /* @__PURE__ */ React9.createElement("button", { autoFocus: !!destination && !tree, "aria-pressed": !tree, onClick: () => update({ tree: false }) }, "List"), /* @__PURE__ */ React9.createElement("button", { autoFocus: !!destination && tree, "aria-pressed": tree, onClick: () => update({ tree: true }) }, "Tree")),
     /* @__PURE__ */ React9.createElement(
@@ -3769,17 +3837,17 @@ function Cards() {
       rowStyle: ({ depth }) => tree ? { "--depth": depth } : void 0,
       after: tree ? ({ children, ...entry }) => /* @__PURE__ */ React9.createElement(CardReferences, { ...entry, span, hasChildren: children.length > 0 }) : void 0,
       columns: [
-        { label: "Card", render: ({ row, label: label2, depth, needs, guides }) => /* @__PURE__ */ React9.createElement(React9.Fragment, null, tree && /* @__PURE__ */ React9.createElement(TreeLines, { depth, guides }), /* @__PURE__ */ React9.createElement(
+        { label: "Card", render: ({ row, label: label2, depth, needs, guides, umbrellas, planItem }) => /* @__PURE__ */ React9.createElement(React9.Fragment, null, tree && /* @__PURE__ */ React9.createElement(TreeLines, { depth, guides }), /* @__PURE__ */ React9.createElement(
           "button",
           {
             className: "gl-name",
             onClick: () => open("card", { card: row.id }),
             "aria-label": "Open card " + (label2 ? label2 + " " : "") + row.title,
-            "aria-description": needs?.length ? "Depends on " + needs.map((ref2) => cardLabel(ref2.row)).join(", ") : void 0
+            "aria-description": tree ? relationshipDescription(row, umbrellas, needs) : void 0
           },
           label2 && /* @__PURE__ */ React9.createElement("span", { className: "gl-issue-number" }, label2, " "),
           row.title
-        ), /* @__PURE__ */ React9.createElement("p", null, projectName(state, row.project), " \xB7 ", /* @__PURE__ */ React9.createElement(CardRef, { name: row.name }), " \xB7 Disk ", cardDisk(disk, row.id), isGoal(row) ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", !tree && row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")) },
+        ), /* @__PURE__ */ React9.createElement("p", null, projectName(state, row.project), " \xB7 ", /* @__PURE__ */ React9.createElement(CardRef, { name: row.name }), " \xB7 Disk ", cardDisk(disk, row.id), isGoal(row) ? " \xB7 Umbrella" : !tree && row.position ? " \xB7 Plan item " + row.position : "", planItem && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " \xB7 Plan item ", planItem.position, " of ", planItem.umbrella.name), tree && needs.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " \xB7 Depends on ", needs.map((ref2) => ref2.row.name).join(", ")), !tree && row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")) },
         ...columns.map((key) => ({
           key,
           label: columnTitle(key),

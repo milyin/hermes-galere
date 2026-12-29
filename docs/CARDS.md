@@ -103,14 +103,14 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this board on this device.
+Choose **Cards → Tree** to follow a plan or trace a prerequisite. An umbrella lists its cards in checklist order. A prerequisite branches down to the cards that depend on it. Choose **List** to return to priority order. Galère remembers the view on this device.
 
-![The rotation guide in #49 has a branch listing two filtered prerequisites, open PORT-53 and closed PORT-51](images/card-tree.png)
+![Umbrella PORT-54 contains PORT-42 and PORT-50. PORT-50 also depends on PORT-42. The filter hides plan item PORT-52.](images/card-tree.png)
 
-- When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
-- A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate **Filtered** rows one level below the card. Hover over a row to see which relationship it shows.
-- Each filtered row lists open cards first. In the example, **Filtered open PORT-53, closed PORT-51** lists two prerequisites of #49.
-- Select a card name in a slim row to open that card without changing the filter.
+- **Plan items** appear under their umbrella, including nested umbrellas. In the example, PORT-42 and PORT-50 are the first two items in PORT-54. If several visible plans include a card, the highest-priority active plan shows its full row. Other umbrellas link to it under **Also includes**.
+- **Depends on** identifies ordinary prerequisites. PORT-50 stays in its plan position, so PORT-42 links to it under **Also needed by**. Without a visible umbrella, a card appears under its first visible prerequisite in priority order, or starts a branch if there is none.
+- **Filtered** rows keep direct links to hidden cards. Here the search hides plan item PORT-52 and two prerequisites of PORT-49, open PORT-53 and closed PORT-51. If you hide an umbrella, look for **Umbrellas** under its visible members.
+- Press **Tab** to reach a reference and **Enter** to open the card. **Escape** returns focus to the reference with the filter intact.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
 

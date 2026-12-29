@@ -838,7 +838,6 @@ def gallery(w, folder):
     w.click("Done")
     w.has("Filtered open PORT-52")
     w.has("Filtered open PORT-53, closed PORT-51")
-    capture("card-tree")
     w.field("Search all cards").fill("PORT-51")
     expect(w.button("Open card #51 Remove expired keys")).to_be_visible()
     capture("card-search", 520)
@@ -890,6 +889,34 @@ def gallery(w, folder):
     w.click("Awaiting approval 2 · Portside")
     expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(2)
     capture("project-approvals", 500, width=1180)
+
+    # The second member also depends on the first. Keep both in plan order.
+    forge = w.home.service.github
+    source = "https://github.com/portside/example/issues/54"
+    forge.open(source, label="ready")
+    forge.label(source, "umbrella")
+    forge.issues[source]["title"] = "Roll out key rotation"
+    goal = Manager(w.home.store, project_id, forge).intake({"issue": source})
+    with w.home.store.transaction() as tx:
+        plan = dict(
+            priority=900,
+            url=source + "#issuecomment-1",
+            children=[tx.card(issues[n])["source"] for n in ("42", "50", "52")],
+        )
+        cards.record_plan(tx, tx.card(goal), plan, {})
+    w.click("Refresh")
+    w.click("Tree")
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.field("Search cards").fill("rotation")
+    w.click("Done")
+    w.has("Plan items · Filtered open PORT-52")
+    w.has("Also needed by PORT-50")
+    w.click("Columns")
+    w.field("Run").uncheck()
+    w.field("Last outcome").uncheck()
+    w.click("Done")
+    capture("card-tree")
     assert not w.failures
 
 

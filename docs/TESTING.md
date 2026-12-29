@@ -65,7 +65,7 @@ The [template upgrade test](../tests/test_documents.py) merges the supplied work
 
 The [discussion tests](../tests/test_reports.py) accept ordinary prose, including a quotation of an earlier proposal. They also exercise a held card from an older release, repeated corrections, concurrent planning, edited messages, stale consent, multiple umbrellas and lost closure responses. The process test for this route uses independent simulated GitHub identities. It checks every write and confirms that the same real CLI session handles review, revision and application. It runs once with a Codex Architect and once with a Copilot Architect.
 
-The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths. It follows a held report through release, proposal, operator approval and the verified plan link.
+The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings and navigation from an objective to its tasks. At 320 and 1280 pixels it checks Tree indentation, plan order, accessible descriptions and keyboard return from a filtered member. It follows a held report through release, proposal, operator approval and the verified plan link.
 
 ### Merge queues
 
