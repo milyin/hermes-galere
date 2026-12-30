@@ -443,6 +443,11 @@ def test_edited_prompt_gets_review_even_for_disjoint_lines(tmp_path, monkeypatch
     assert "Check our project checklist." in conflict[1] and "Our instructions refine" in conflict[2]
     assert "github:" not in conflict[2]
     run = lab.operator("request_merge", file="workflow", revision=rev, ours=ours, **result)
+    case = json.loads(prompts.staff(lab.active("RepairService")).splitlines()[-1])
+    assert case["merged"] == result["text"] and case["base"] != updated
+    assert "Check our project checklist." in case["ours"]["unified_diff_from_base"]
+    assert "Our instructions refine" in case["installed"]["unified_diff_from_base"]
+    assert len(encode(case)) <= 250_000
     lab.act("RepairService", raw=json.dumps({"resolutions": [conflict[2]], "reason": "Keep both changes."}))
     proposal = lab.service.read("merge_proposal", dict(run=run, project=lab.project, text=result["text"]))
     assert proposal["text"] == ours.replace("Project instructions refine", "Our instructions refine")

@@ -10,6 +10,7 @@ from .store import Error, encode
 
 ROLE = "RepairService"
 PREFIX = "merge-proposal-"
+CASE_LIMIT = 250_000
 
 
 def request(service, data):
@@ -29,7 +30,14 @@ def request(service, data):
     if merged != data.get("text") or not documents.CONFLICT.search(merged):
         raise Error("Request a proposal for a fresh merge with unresolved conflicts.")
     case = dict(file=label, base=bases[name], ours=ours, installed=template, merged=merged)
-    if len(encode(case)) > 250000:
+    size = len(encode(case))
+    if size > CASE_LIMIT and len(merged) + len(bases[name]) < CASE_LIMIT:
+        # Large workflows repeat almost the same text four times. Keep the exact
+        # base and conflict blocks, and describe each side relative to that base.
+        for side in ("ours", "installed"):
+            case[side] = {"unified_diff_from_base": documents.diff(bases[name], case[side], "base", side)}
+        size = len(encode(case))
+    if size > CASE_LIMIT:
         raise Error(
             "This merge is too large for a single Repair Service turn. Resolve the conflicts in YAML."
         )

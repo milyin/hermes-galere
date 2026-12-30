@@ -646,3 +646,56 @@ def test_failed_update_does_not_confirm_or_repeat_install(browser, monkeypatch, 
     result = client("/action", json=body).json()
     assert not result["ok"] and "private" not in result["error"]
     assert cli.call_count == 1
+
+
+@pytest.mark.parametrize("status", [404, 422, 201])
+def test_configure_renders_owner_access_evidence_with_profile_guidance(
+    tmp_path, discovery, monkeypatch, status
+):
+    from .test_cards import change
+    from .test_forum import install_overrides, member, registered_error
+
+    lab = Lab(tmp_path)
+    manager = member(lab, "ProjectManager", lab.project).profile
+    repair = member(lab, "RepairService").profile
+    apps, _, responses = discovery
+    responses["/app/installations/1/access_tokens"] = (
+        status,
+        dict(token="ey-fixture", repositories=[dict(full_name="demo/project")], permissions={}),
+    )
+    for path in (
+        "/repos/demo/project/branches/main",
+        "/users/operator",
+        "/repos/demo/project/labels/changed",
+        "/repos/demo/project/labels/umbrella",
+    ):
+        responses[path] = (404, {})
+    monkeypatch.setattr(host, "hermes", lambda store, cmd, flag, key, **kw: owner.apply(store, key))
+    monkeypatch.setattr("galere.service.Apps", lambda: apps)
+
+    def policy(version):
+        change(
+            lab,
+            lambda cfg: cfg["prompt_templates"].update(
+                github_installation=version + " lookup", github_permission_gap=version + " grant"
+            ),
+        )
+        install_overrides(lab, github_installation="Service lookup", github_permission_gap="Service grant")
+
+    policy("Saved")
+    lab.operator("forum.create", body="@ProjectManager check")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active("ProjectManager")["id"])
+    policy("Live")
+    current = lab.tool("configuration")
+    draft = dict(current, config=dict(current["config"], label="changed"))
+    for profile, version in ((manager, "Saved"), (manager, "Live"), (repair, "Service")):
+        message = registered_error(lab, profile)("configure", project=lab.project, **draft)
+        assert "demo/project" in message and "fixture" not in message
+        if status == 201:
+            assert "contents (write)" in message and message.endswith(version + " grant")
+        else:
+            assert f"GitHub returned {status}" in message and "unverified" in message
+            assert message.endswith(version + " lookup") and "grant" not in message
+        assert lab.tool("configuration") == current
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
