@@ -71,6 +71,12 @@ The [Staff tool](../galere/staff.py) selects action names from [code](../galere/
 
 The [Staff hook](../galere/staff.py) supplies current instructions to interactive chat. Galère marks a composed Staff message with its run ID and sets `GALERE_STAFF_RUN` in the one-shot Hermes process for calls without the original message. The hook skips additional instructions only for an outstanding Staff run matching the managed profile’s project and role. These identifiers do not grant permissions or select a profile.
 
+### Reviewing a local turn
+
+[Ollama components](../galere/ollama_prompts.py) take explicit inputs. Use a synthetic run with the selected template map, sample task and request ID. For projects, pass the output of `prompts.worker(run, "", directories, git_history=sample_commits)` as the user text. For standalone work use a sample task and the installation map in `context.installation_templates`. Pass sample earlier turns to `components(run, user, earlier=samples, backend=backend)` only when illustrating history. This renderer performs no transcript, checkout or model calls.
+
+Read `messages` in order. HTTP offers `tools` separately. CPU includes their definitions in the first system message while calls are allowed. Show a placeholder for each assistant call and tool result. For a routine, `followup` immediately follows the single tool result. For native tools, remove the tools after the last command, substitute `final_system` if supplied and append `followup`. Read-only turns have neither tools nor a follow-up. The [fixture comparisons](../tests/test_ollama.py) check these components against both backends. Keep real transcripts, grants and command output out of review.
+
 ## Built-in operations
 
 The supplied pipelines use two checks and three operator decisions. Each has fixed outcomes. Assign destinations in **Workflow → Pipelines**.
@@ -125,6 +131,7 @@ The core accepts an optional name, a short title, integer priority, pipeline nam
 | `card.track` | Convert a labeled open issue on an idle, unheld card without agreement. Preserve the history, archive the prior report link and clear the old approval request. Start a new umbrella generation. |
 | Valid step result | Follow the captured destination for that result. A Reviewer uses `accept` or `decline` in the supplied pipelines. The default Developer’s `report` hands the card to [report discussion](#report-discussions). |
 | Wait for resolution (normally `blocked`) | Save the reason. A `question` link opens a Forum topic with the source, the operator and the GitHub Manager. The Manager derives dependencies from issue and PR discussions. The Technician can add prerequisites from a blocked Worker’s reason and hand the wait to the scheduler in one transaction. |
+| `card.quiet_host` | The operator can [start a CPU wait](CARDS.md#wait-for-a-quiet-host) for the current blocked Worker result if its captured choice permits it and there is no linked question. Keep the saved work and continue at the same step. |
 | `card.retry`, `card.route` | Retry an interrupted step, request revision at a decision or ask for umbrella reassessment. Use restart to select a step. The Manager may release a Worker block. Operational stalls belong to the Technician. |
 | `card.take`, `say`, `discard`, `card.release` | Hold the card, queue or withdraw operator input for a session, then return it explicitly. An in-flight automatic answer is held. A conversation cannot advance the card. |
 | `card.park`, `card.unpark` | Keep the card and session association, stop work and delete checkouts. Unparking recreates checkouts on demand. |

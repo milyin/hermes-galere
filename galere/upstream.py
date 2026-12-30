@@ -69,7 +69,7 @@ def review(store, record, data):
     body = "\n\n".join(f"## {k.title()}\n\n{_field(data, k, 2000)}" for k in ("problem", "fix", "tests"))
     body += "\n\nGalère Repair Service"
     if "\n" in title or "\r" in title or "\0" in title + body or _private(title + body):
-        raise Error("Provide a single-line title and remove private data")
+        raise FollowUp("repair_title")
     with _record(store) as tx:
         branch, app = _target(tx, project)
         if branch != details["branch"]:
@@ -99,7 +99,7 @@ def review(store, record, data):
             f"Patch SHA-256 {digest}\n\n{title}\n\n{body}"
         )
         if forum._clean(text) != text or len(text) > 8000:
-            raise Error("Shorten the proposal and remove private data")
+            raise FollowUp("repair_shorten")
         topic = forum.automatic(
             tx,
             origin,
@@ -157,10 +157,10 @@ def _tree(path, proposal):
         else:
             size += int(_git(path, "cat-file", "-s", blob))
             if size > 2000000:
-                raise Error("Keep the changed files under 2 MB for publication")
+                raise FollowUp("repair_size")
             entry["content"] = _git(path, "cat-file", "blob", blob, raw=True).decode()
             if "\0" in entry["content"]:
-                raise Error("Publish only UTF-8 text files")
+                raise FollowUp("repair_encoding")
         entries.append(entry)
     return dict(base_tree=_git(path, "rev-parse", base + "^{tree}"), tree=entries)
 

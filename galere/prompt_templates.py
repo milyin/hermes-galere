@@ -18,7 +18,19 @@ def _help(*roles):
     return {help_key(action, role): () for role in roles for action in COMMANDS[role]}
 
 
-GITHUB_FOLLOW_UPS = (
+SCOPED_FOLLOW_UPS = (
+    "project_merge_again",
+    "github_check_missing",
+    "github_permission_gap",
+    "github_branch",
+    "github_login",
+    "github_label",
+    "github_umbrella_label",
+    "github_repository",
+    "github_grant",
+    "github_verify_access",
+    "github_lookup",
+    "project_reload",
     "github_import",
     "github_registration",
     "github_slug",
@@ -33,9 +45,16 @@ GITHUB_FOLLOW_UPS = (
     "github_timeout",
 )
 MANAGER_FOLLOW_UPS = (
+    "github_targets",
+    "github_child",
+    "github_assessment",
+    "github_merge_history",
+    "github_discussion",
+    "github_reopen",
+    "github_umbrella_decision",
     "github_merge_evidence",
     "github_pr_list",
-    *GITHUB_FOLLOW_UPS,
+    *SCOPED_FOLLOW_UPS,
     "github_verify",
     "github_conflict",
     "github_latest_approval",
@@ -130,14 +149,92 @@ CORRECTIONS = {
     "reply_interrupted": (),
     "reply_lost": (),
 }
+WORKER = {
+    "app_access": (),
+    "checkouts": ("resources",),
+    "operator": ("operator", "label"),
+    "attribution": ("signature",),
+    "git_history": ("history",),
+    "dialogue": (),
+    "role_prompt": ("goal",),
+    "operation_prompt": ("operation",),
+    "private_evidence": ("choices", "folder"),
+    "restart_review": ("links",),
+    "conflict_review": ("choices", "comparison"),
+    "fresh_review": (),
+    "quiet_resume": ("limits",),
+    "planning_context": ("planning",),
+    "held_issues": ("issues",),
+    "assessment": ("outcomes",),
+    "assessment_exceptions": (),
+    "plan_header": ("marker",),
+    "verification": ("targets",),
+    "verify_exceptions": (),
+    "memory": ("memory",),
+    "named_links": ("links",),
+    "dependencies": ("sources",),
+    "agreement": ("evidence",),
+    "current_step": ("pipeline", "step", "definition"),
+    "choices": ("choices",),
+    "choice": ("name", "description"),
+    "required_fields": ("fields",),
+    "scheduled_ready": (),
+    "scheduled_blocked": (),
+    "reply": ("statuses", "contract", "links", "memory", "example"),
+    "card_links": (),
+    "scheduled_links": (),
+    "discussion_memory": (),
+    "optional_memory": (),
+    "example_link": (),
+    "example_reason": (),
+    "role_developer": (),
+    "role_reviewer": (),
+    "role_architect": (),
+    "role_custom": (),
+    "new_operation": ("choices",),
+    "new_ready": (),
+    "new_blocked": (),
+}
+OLLAMA = {
+    "ollama_system": (),
+    "ollama_shell": (),
+    "ollama_read_only": (),
+    "ollama_shell_reply": (),
+    "ollama_read_only_reply": (),
+    "ollama_dialogue": (),
+    "ollama_history": ("history", "current"),
+    "ollama_task": ("task",),
+    "ollama_plan": ("request",),
+    "ollama_reply": ("request",),
+    "ollama_after_tool": ("reply", "task"),
+    "ollama_tool": (),
+    "ollama_cpu_tools": ("tools",),
+    "ollama_limit": (),
+}
 WORKFLOWS = {
     1: {},
     2: {"quiet_host": ("example",)},
     3: {"quiet_host": ("example",), **CORRECTIONS},
-    4: {"quiet_host": ("example",), **CORRECTIONS, **MANAGERS},
+    4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
+    5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
+    6: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA, "reply_draft_delivery": ()},
+    7: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA, **MANAGERS},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
+LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
+OLLAMA_FILE = "ollama-v1.md"
 SHARED_FOLLOW_UPS = (
+    "forum_address",
+    "forum_run",
+    "forum_repair",
+    "forum_message",
+    "forum_url",
+    "forum_limit",
+    "forum_filter",
+    "tool_require_closed",
+    "tool_priority",
+    "tool_pipeline",
+    "tool_step",
     "forum_closed",
     "forum_stale",
     "forum_members",
@@ -163,6 +260,17 @@ SHARED = {
     **{help_key(action): () for action in COMMON},
 }
 REPAIR_FOLLOW_UPS = (
+    "repair_state_participant",
+    "repair_state_small",
+    "repair_state_paused",
+    "repair_source",
+    "repair_install",
+    "repair_patch",
+    "repair_title",
+    "repair_shorten",
+    "repair_size",
+    "repair_encoding",
+    "repair_reload",
     "repair_rebuild",
     "repair_release",
     "repair_changed",
@@ -207,7 +315,7 @@ REPAIR_FOLLOW_UPS = (
 )
 INSTALLATION = {
     **dict.fromkeys(REPAIR_FOLLOW_UPS, ()),
-    **dict.fromkeys(GITHUB_FOLLOW_UPS, ()),
+    **dict.fromkeys(SCOPED_FOLLOW_UPS, ()),
     "repair_retry_replacement": ("replaces",),
     **SHARED,
     **STAFF,
@@ -279,8 +387,26 @@ def validate(texts, schema=None):
     elif not isinstance(texts, dict) or texts.keys() != schema.keys():
         raise Error("Supply exactly these prompt templates · " + ", ".join(schema))
     for name, slots in schema.items():
-        render(texts, name, dict.fromkeys(slots, ""), schema=schema)
+        value = render(texts, name, dict.fromkeys(slots, ""), schema=schema)
+        if name == "example_link" and any(ord(c) < 32 for c in value):
+            raise Error(f"{name} · Use a single line without control characters.")
+        limit = LIMITS.get(name, 32000)
+        if len(value) > limit:
+            raise Error(f"{name} · Limit the text to {limit:,} characters.")
     return texts
+
+
+@lru_cache
+def _old_ollama():
+    texts = YAML(typ="safe", pure=True).load(ROOT / "0.9/ollama.yaml")
+    return validate(texts, OLLAMA)
+
+
+def ollama_text(context, name, **values):
+    texts = context.get("prompt_templates", {})
+    if "ollama_system" not in texts:
+        texts = _old_ollama()
+    return render(texts, name, values)
 
 
 def _resource(path):
@@ -367,6 +493,29 @@ def reserved_installation(context):
     return _resource(ROOT / "staff-v1.yaml")
 
 
+def local_instructions(root):
+    """Select the installation override at reservation. Never consult a project."""
+    from .logs import redact
+    from .safe_text import public
+
+    try:
+        text = (root / OLLAMA_FILE).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        text = (ROOT / OLLAMA_FILE).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        raise Error(f"Cannot read {OLLAMA_FILE}. Check permissions and UTF-8 encoding.") from None
+    validate({"ollama": public(text)}, {"ollama": ()})
+    return {"ollama": redact(text)}
+
+
+def local_system(context):
+    texts = context.get("installation_templates")
+    if texts is None:
+        # Standalone reservations before capture used the fixed 0.9 wording.
+        texts = {"ollama": (ROOT / "ollama-v1.md").read_text(encoding="utf-8").strip()}
+    return render(texts, "ollama", schema={"ollama": ()})
+
+
 def legacy_installation(role):
     """Reservations made before base_prompts stored neither installation resource."""
     return {
@@ -415,7 +564,7 @@ def failure(exc):
     """Carry typed refusals across Manager and owner RPC. Keep error for older clients."""
     response = {"error": str(exc)[:500]}
     if isinstance(exc, FollowUp):
-        response.update(follow_up=exc.key, fact=exc.fact[:500])
+        response.update(follow_up=exc.key, fact=exc.fact)
     return response
 
 
@@ -424,6 +573,20 @@ def refusal(response):
     if key in MANAGER_FOLLOW_UPS + SHARED_FOLLOW_UPS + REPAIR_FOLLOW_UPS:
         return FollowUp(key, response["fact"])
     return Error(response["error"])
+
+
+@lru_cache(maxsize=1)
+def _archived_worker():
+    """Fixed wording supplied by code in workflow formats 1–3."""
+    archive = ROOT / "0.9" / "worker.yaml"
+    return validate(YAML(typ="safe", pure=True).load(archive), WORKER)
+
+
+def worker(texts):
+    """Keep earlier project edits and never fill historical gaps from the live workflow."""
+    if not texts or texts.keys() <= WORKFLOWS[3].keys():
+        return {**_archived_worker(), **(texts or {})}
+    return texts
 
 
 @lru_cache(maxsize=1)

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from galere import cards, prompts, protocol, roadmap, runtime, workspace
+from galere import cards, documents, prompts, protocol, roadmap, runtime, workspace
 from galere.config import Project
 from galere.github import Unavailable
 from galere.manager import Manager
@@ -61,8 +61,8 @@ def publish(lab, **kw):
     return note
 
 
-def candidate(tmp_path, *, extra=""):
-    lab = Lab(tmp_path, schedules=PLAN_JOB)
+def candidate(tmp_path, *, extra="", **config):
+    lab = Lab(tmp_path, schedules=PLAN_JOB, **config)
     parent = objective(lab)
     lab.forge.open(CHILD)
     lab.forge.issues[CHILD]["state"] = "closed"
@@ -815,10 +815,13 @@ def advance_client(lab, revision, *extra):
 
 
 def test_open_goal_waits_for_explicit_approval_across_unrelated_advances(tmp_path):
-    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED)
-    assert "Unrelated path:" in next(
-        e["prompt"] for e in lab.trace if e.get("worker") == "Architect" and "prompt" in e
-    )
+    texts = documents.seed()["prompt_templates"]
+    texts["assessment_exceptions"] = "Declare exclusions. " + texts["assessment_exceptions"]
+    texts["verify_exceptions"] = "Audit exclusions. " + texts["verify_exceptions"]
+    lab, parent, _, _ = candidate(tmp_path, extra=UNRELATED, prompt_templates=texts)
+    request = next(e["prompt"] for e in lab.trace if e.get("worker") == "Architect" and "prompt" in e)
+    assert "Declare exclusions." in request and "Unrelated path:" in request
+    assert "Audit exclusions." in lab.trace[-1]["prompt"]
     assert "Check every Unrelated path" in lab.trace[-1]["prompt"]
     assert "docs/clients.md#L40-L90" in lab.trace[-1]["prompt"]
     lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
@@ -1148,6 +1151,21 @@ def test_scheduled_verify_cannot_bypass_card_assessment(tmp_path):
     lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
     # The card and source are closed even if a stale checkbox is unchecked.
     assert lab.active("Reviewer")["card"] == parent
+
+
+def test_reactive_planning_keeps_evidence_while_waiting_for_codex_quota(tmp_path):
+    lab = Lab(tmp_path, schedules=PLAN_JOB)
+    lab.operator("settings", settings=dict(codex_allowance_percent=100))
+    objective(lab)
+    window = dict(remaining=50, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    lab.engine.plan_changes()
+    assert not lab.pending
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM occurrences WHERE job='plan'")
+    lab.t += 60
+    lab.engine.plan_changes()
+    assert lab.active("Architect")["config"]["trigger"] == "idle"
 
 
 def test_reactive_planning_leaves_last_global_slot_for_queued_message(tmp_path):

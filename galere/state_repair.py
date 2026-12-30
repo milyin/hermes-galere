@@ -61,7 +61,7 @@ def _read(tx, kind, key):
             topic,
         )
         if not membership or (membership["origin"] or "").startswith("state-repair-"):
-            raise Error("Choose a participating topic outside the repair review")
+            raise FollowUp("repair_state_participant")
         project = membership["project"]
     if kind == "messages":
         project = tx.card(card)["project"]
@@ -105,7 +105,7 @@ def _validate(tx, row, view, changes):
         if not valid or value == old:
             raise Error("Supply a changed value of the correct type for " + field)
     if kind == "projects" and changes.get("paused", 0) not in (0, 1):
-        raise Error("Use 0 or 1 for paused")
+        raise FollowUp("repair_state_paused")
     if kind == "schedules" and "expression" in changes:
         from .config import schedule_preview
 
@@ -178,7 +178,7 @@ def _propose(tx, data):
     )
     body = _review_text(tx, view, change)
     if len(body) > 7200 or logs.redact(body) != body:
-        raise Error("Keep the repair small and free of private data")
+        raise FollowUp("repair_state_small")
     origin = "state-repair-" + _digest(change)
     existing = tx.one("SELECT id FROM forum_topics WHERE origin=? AND closed IS NULL", origin)
     if existing:

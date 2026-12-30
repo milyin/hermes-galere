@@ -33,7 +33,9 @@ def changed_destinations(w, folder=None):
         with home.store.transaction("GitHubManager") as tx:
             card = queued_delivery(tx, project, number + 10, urls, dependencies=[parent])
         w.click("Refresh")
-        w.nav("Projects")
+        w.project_list()
+        expect(w.button(f"Dependencies · {name} · 1")).to_be_visible()
+        expect(w.button(f"Ready to start · {name} · 1")).to_be_visible()
         w.click(f"Merging · {name} · 1")
         expect(w.field("Project")).to_have_value(project)
         expect(w.root.locator(".gl-queue-list li")).to_have_count(len(urls))
@@ -49,7 +51,7 @@ def changed_destinations(w, folder=None):
             assert {url: record["target"] for url, record in pulls.items()} == urls
         w.click("Refresh")
         for overview in (False, True):
-            w.nav("Projects")
+            w.project_list()
             if overview:
                 w.click(name)
                 w.click(f"Merging {remaining}")
@@ -66,7 +68,7 @@ def changed_destinations(w, folder=None):
 
     # Both projects now share main. Only Combined owns a card visible there.
     w.page.set_viewport_size(dict(width=1280, height=860))
-    w.nav("Projects")
+    w.project_list()
     w.click("Filter")
     w.field("Search projects").fill("demo/project")
     w.click("Done")
@@ -197,7 +199,7 @@ def scenarios(w, folder=None):
             w.page.set_viewport_size(dict(width=width, height=height))
             expected = ["portside/example", "portside/" + private]
             for opener in (title, log):
-                w.nav("Projects")
+                w.project_list()
                 w.page.mouse.move(1, 1)
                 if opener is title:
                     w.button(f"Merging · {name} · {count}").press("Enter")
@@ -207,11 +209,11 @@ def scenarios(w, folder=None):
                         has=w.page.get_by_role("button", name=name, exact=True)
                     )
                     labels = table.locator("th").all_text_contents()[1:-1]
-                    counts = row.locator("button[aria-label]").all_text_contents()
-                    assert len(labels) == len(counts) == 5
+                    counts = row.locator(".gl-metric-count").all_text_contents()
+                    assert len(labels) == len(counts) == 6
                     w.button(name).press("Enter")
                     expect(breadcrumb).to_have_text(name)
-                    expect(w.root.locator(".gl-metrics button > span:first-child")).to_have_text(labels)
+                    expect(w.root.locator(".gl-metrics .gl-metric-count > span")).to_have_text(labels)
                     expect(w.root.locator(".gl-metrics strong")).to_have_text(counts)
                     w.button(f"Merging {count}").press("Enter")
                 expect(w.root.locator("nav [aria-current]")).to_have_text("Merge Queues")

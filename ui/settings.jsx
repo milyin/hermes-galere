@@ -376,6 +376,16 @@ function Project({ cfg, patch, errors }) {
               note="Galère adds the prefix and a dash. Duplicate names get _1, _2 and so on."
             />
           </div>
+          <Check
+            checked={!!cfg.mergeability_analysis}
+            onChange={(mergeability_analysis) => patch({ mergeability_analysis })}
+          >
+            Analyze recurring merge conflicts
+          </Check>
+          <p>
+            The GitHub Manager can open an unlabeled issue in the affected repository when repeated
+            returns to the Developer suggest a change to file layout or generation.
+          </p>
           <Input
             label="Project scratch directory"
             {...bind('project_scratch_directory')}
@@ -1056,6 +1066,12 @@ const limits = {
     null,
     'Wait when any CPU sensor reaches this temperature. Without readings, this check is skipped.',
   ],
+  codex_allowance_percent: [
+    'Codex quota allowance (%)',
+    0,
+    null,
+    'At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped.',
+  ],
   retries: [
     'Resend attempts',
     0,
@@ -1067,7 +1083,7 @@ const limits = {
     'Misses before repair',
     2,
     null,
-    'Skipped or failed jobs across services. Paused jobs are excluded.',
+    'Skipped or failed jobs across services. Pauses and Codex quota waits are excluded.',
   ],
   miss_minutes: [
     'Count misses over (minutes)',
@@ -1165,7 +1181,8 @@ function Limits() {
           <h4>Before starting work</h4>
           <p>Set a resource threshold to zero to disable that check. See Stats for machine readings.</p>
         </div>
-        {fields('global_slots', 'memory_mib', 'disk_mib', 'cpu_percent', 'cpu_temperature_c')}
+        {fields('global_slots', 'memory_mib', 'disk_mib')}
+        {fields('cpu_percent', 'cpu_temperature_c', 'codex_allowance_percent')}
         <h4>Recovery</h4>
         {fields('retries', 'run_minutes', 'miss_limit', 'miss_minutes')}
         {value.run_minutes > 55 && (

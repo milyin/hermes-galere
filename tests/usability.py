@@ -316,7 +316,8 @@ class Walk:
             tabs = self.root.get_by_role("tablist", name="Project pages")
             if not tabs.count():
                 self.nav("Projects")
-                self.root.locator(".gl-projects .gl-name").first.click()
+                if not self.root.locator(".gl-project-selector").input_value():
+                    self.root.locator(".gl-projects .gl-name").first.click()
             tabs.get_by_role("tab", name="Settings" if name == "Project" else name, exact=True).click()
             return
         if name == "Runs":
@@ -324,6 +325,11 @@ class Walk:
             self.tab("Runs and skips")
             return
         self.root.locator("nav").get_by_role("button", name=re.compile("^" + re.escape(name) + r"\b")).click()
+
+    def project_list(self):
+        self.nav("Projects")
+        self.root.locator(".gl-project-selector").select_option("")
+        self.root.get_by_role("table", name="Projects").wait_for()
 
     def field(self, name):
         return self.root.get_by_label(name, exact=True).filter(visible=True).last
@@ -1376,10 +1382,10 @@ def cards_and_sessions(w):
     activity = w.root.locator(".gl-event button").filter(has_text="Propose documentation").first
     assert drag_text(activity, "documentation") == "documentation"
     expect(w.root.get_by_role("dialog")).to_have_count(0)
-    w.click("Blocked or waiting 1")
+    w.click("Tasks 1")
     expect(w.button("Open card Collect notes")).not_to_be_visible()
     w.click("Filter")
-    expect(w.button("Blocked or waiting")).to_have_attribute("aria-pressed", "true")
+    expect(w.button("Tasks")).to_have_attribute("aria-pressed", "true")
     w.click("Restore defaults")
     w.close()
     w.audit("cards")
@@ -1595,7 +1601,7 @@ def narrow(w):
             w.click("New card")
             w.audit("edit-phone")
             w.close()
-    w.nav("Projects")
+    w.project_list()
     w.click("Add project")
     w.field("Repository").fill("demo/project")
     w.field("Operator account").fill("operator")
@@ -1737,7 +1743,7 @@ def recovery(w):
     w.nav("System")
     w.has("Install GitHub CLI (gh)")
     expect(w.button("Connect a project")).to_be_disabled()
-    w.nav("Projects")
+    w.project_list()
     w.click("Add project")
     w.dialog("Connect a project").get_by_text("Install GitHub CLI (gh)").wait_for()
     expect(w.field("Repository")).not_to_be_visible()
@@ -1867,12 +1873,12 @@ def backup_and_restore(w, folder):
         w.audit("restored")
         w.nav("Project")
         w.field("Project name").fill("Separate the restored project")
-        w.nav("Projects")
+        w.click("All projects")
         w.dialog("Discard changes").wait_for()
         w.click("Cancel")
         expect(current).to_contain_text(restored[:7])
         expect(w.field("Project name")).to_have_value("Separate the restored project")
-        w.nav("Projects")
+        w.click("All projects")
         w.click("Discard changes")
         names = w.root.locator(".gl-projects .gl-name")
         expect(names).to_have_count(2)

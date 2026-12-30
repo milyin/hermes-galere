@@ -235,7 +235,7 @@ def prepare(store, data):
             details["base_revision"] = head()
             details["baseline"] = _installed(candidate)
         else:
-            raise Error("Choose galere or hermes-agent as the repair source")
+            raise FollowUp("repair_source")
         with _record(store) as tx:
             if "replaces" in data:
                 if source != "galere":
@@ -314,7 +314,7 @@ def repair(store, action, data):
             ):
                 raise FollowUp("repair_candidate", "Galère changed since this investigation.")
             if type(data.get("install", False)) is not bool:
-                raise Error("Use true or false for install.")
+                raise FollowUp("repair_install")
             automatic = bool(details.get("replaces") or data.get("install"))
             if automatic and details.get("repository"):
                 raise Error("A Hermes Agent patch cannot be installed by Galère.")
@@ -334,7 +334,7 @@ def repair(store, action, data):
             _git(path, "add", "-A")
             patch = _git(path, "diff", "--cached", "--no-ext-diff", "--no-textconv", details["baseline"])
             if not patch or len(patch) > 2000000 or "Binary files " in patch or "mode 120000" in patch:
-                raise Error("Provide a non-empty, reviewable text patch")
+                raise FollowUp("repair_patch")
             public(patch)
             if _git(path, "diff", "--cached", "--name-only"):
                 _commit(path, record["title"])

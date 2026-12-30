@@ -328,6 +328,20 @@ def test_discovery_failure_gives_a_next_step(discovery, endpoint, status, payloa
     assert "arbitrary remote" not in str(exc.value)
 
 
+@pytest.mark.parametrize("status", [404, 422])
+def test_failed_exchange_leaves_installation_unverified(discovery, status):
+    apps, calls, responses = discovery
+    responses["/app/installations/1/access_tokens"] = (status, {})
+    (report,) = apps.verify(Project.parse(project()))
+    assert not report["ready"]
+    checks = report["checks"]
+    assert checks["app"]["status"] == "unknown"
+    message = checks["app"]["message"]
+    assert "unverified" in message and "Find installation" in message and "Verify access" in message
+    assert {row["status"] for key, row in checks.items() if key != "app"} == {"blocked"}
+    assert calls == [("GET", "/app"), ("POST", "/app/installations/1/access_tokens")]
+
+
 @pytest.mark.parametrize(
     "status,expected", [(200, "present"), (404, "missing"), (403, "unknown"), (500, "unknown")]
 )
@@ -358,6 +372,7 @@ def test_verify_distinguishes_label_from_access(status, expected):
         )
         (group,) = apps.verify(cfg)
         assert group["label_status"] == expected
+        assert group["checks"]["app"]["status"] == group["checks"]["permissions"]["status"] == "ready"
         assert group["ready"] == (status == 200)
         assert len(requests) == 4
         users[0] = 404

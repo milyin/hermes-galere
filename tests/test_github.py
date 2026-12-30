@@ -115,6 +115,36 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
         apps.token(cfg["apps"]["default"], ["demo/project", "other/red"])
 
 
+def test_installation_can_cover_a_repository_outside_the_project():
+    private = json.dumps({1: key()[1]})
+    calls = []
+
+    def github(req):
+        calls.append(req.url.path)
+        if req.url.path == "/app":
+            return httpx.Response(200, json=dict(id=1, slug="example"))
+        if req.url.path == "/repos/demo/workspace/installation":
+            return httpx.Response(200, json=dict(app_id=1, id=1))
+        assert req.url.path == "/app/installations/1/access_tokens"
+        assert json.loads(req.content) == {"repositories": ["project"]}
+        return httpx.Response(201, json=dict(token="fixture", repositories=[dict(full_name="demo/project")]))
+
+    cfg = Project.parse(project())
+    with httpx.Client(transport=httpx.MockTransport(github)) as client:
+        apps = Apps(lambda: private, client)
+        for role in ("Architect", "GitHubManager"):
+            grants = apps.grants(cfg, role)
+            assert list(grants) == ["demo/project"]
+            with pytest.raises(Error, match="demo/workspace.*Project resources") as exc:
+                GitHub(cfg, grants, client).issue("https://github.com/demo/workspace/issues/1")
+            assert "unverified" in str(exc.value) and "Find installation" in str(exc.value)
+        assert calls == ["/app", "/app/installations/1/access_tokens"]
+        # Only the operator's separate lookup checks the workspace.
+        assert apps.discover(1, "demo/workspace") == cfg["apps"]["default"]
+        assert list(apps.grants(cfg, "Architect")) == ["demo/project"]
+        assert calls[2:] == ["/app", "/repos/demo/workspace/installation"]
+
+
 @pytest.mark.parametrize("status", ["ahead", "behind", "diverged", "missing", "pending"])
 def test_reviewed_commit_must_remain_in_target_history(status):
     base, head = "1" * 40, "2" * 40
@@ -251,6 +281,7 @@ def test_scoped_app_on_local_https_origin(tmp_path, monkeypatch):
             assert api.issued == 1 and not api.unexpected
             api.permissions = dict(contents="read", issues="write", pull_requests="read")
             check = Apps(lambda: json.dumps({1: api.app_secret()}), http).verify(cfg)
+            assert check[0]["checks"]["permissions"]["status"] == "missing"
             assert check[0]["warning"] == "Check permissions for contents (write), pull requests (write)"
             assert "fixture-grant" not in json.dumps(check)
 

@@ -91,10 +91,14 @@ def step_contract(state, *, external=False):
     return choices
 
 
-def schedule():
+def schedule(templates=None):
+    texts = prompt_templates.worker(templates)
     return {
-        "ready": {"description": "The assignment is complete."},
-        "blocked": {"description": "Cannot proceed. Explain what is missing.", "require": ["reason"]},
+        "ready": {"description": prompt_templates.render(texts, "scheduled_ready")},
+        "blocked": {
+            "description": prompt_templates.render(texts, "scheduled_blocked"),
+            "require": ["reason"],
+        },
     }
 
 
@@ -112,6 +116,20 @@ class ReplySchema(GenerateJsonSchema):
     def chain_schema(self, schema):
         # Both validators constrain the same value without transforming it.
         return {"allOf": [self.generate_inner(step) for step in schema["steps"]]}
+
+
+def example_links(run, status, sample):
+    """Build the example from the selected publication without changing the turn's evidence."""
+    existing = run["context"]["links"]
+    output = steps.publication(run["config"], status)
+    if output == "report":
+        return {key: value for key, value in existing.items() if re.fullmatch(NO_DELIVERY, key)}
+    if output == "proposal":
+        if sample == existing.get("proposal"):
+            # A project may use the previous comment itself as its example.
+            sample = f"{existing['task']}#{run['request']}"
+        return {**existing, "proposal": sample}
+    return dict(existing)
 
 
 def _links(run, status, fields):
@@ -162,6 +180,15 @@ def _quiet_host():
 
 def quiet_host_schema():
     return ReplySchema().generate(_quiet_host())
+
+
+def quiet_host_limits(value):
+    """Apply the same strict limits to operator requests and Worker replies."""
+    try:
+        SchemaValidator(_quiet_host()).validate_python(value, strict=True)
+        return value
+    except ValidationError:
+        raise Error("Check the quiet host limits and any selected CPU IDs.") from None
 
 
 def _envelope(run):
@@ -357,8 +384,10 @@ def _example(cfg, state, choices, data):
     }
     result = {"schema": schema(run), "contract": run["context"]["contract"], "links": existing}
     if "choices" in state:
-        result["role_prompt"] = steps.role_prompt(cfg["workers"][state["worker"]])
-        result["prompt"] = steps.render(state["prompt"], result["contract"], cfg.get("prompt_templates", {}))
+        texts = prompt_templates.worker(cfg.get("prompt_templates"))
+        result["role_prompt"] = steps.role_prompt(cfg["workers"][state["worker"]], texts)
+        result["prompt"] = steps.render(state["prompt"], result["contract"], texts)
+        result["instructions"] = operation_instructions(texts, result["role_prompt"], result["prompt"])
     if "reply" in data:
         try:
             reply = decode(data["reply"], run)
@@ -372,3 +401,12 @@ def _example(cfg, state, choices, data):
                 correction=correction(cfg.get("prompt_templates"), choices, failure_facts(exc)),
             )
     return result
+
+
+def operation_instructions(texts, goal, operation):
+    return "\n\n".join(
+        (
+            prompt_templates.render(texts, "role_prompt", {"goal": goal}),
+            prompt_templates.render(texts, "operation_prompt", {"operation": operation}),
+        )
+    )

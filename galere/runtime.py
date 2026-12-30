@@ -558,7 +558,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             gh = GitHub(run["context"]["project"], grants, apps.client)
             manager = Manager(store, run["project"], gh, run["context"]["project"], apps=apps)
             if "forum" not in run["context"]:
-                manager.reconcile()
+                manager.reconcile(check)
                 check()
             with channel.serve(store, run, manager):
                 raw = _staff(store, run, log, check, github_commands=manager_commands(*auth))
@@ -709,6 +709,9 @@ def _quotas(store):
     with store.transaction(read=True) as tx:
         configured = tx.one("""
             SELECT 1 FROM projects p, json_each(p.config, '$.workers') w
+            WHERE p.removed IS NULL AND json_extract(w.value, '$.harness')='codex'
+            UNION ALL
+            SELECT 1 FROM workflows f JOIN projects p ON p.id=f.project, json_each(f.payload, '$.workers') w
             WHERE p.removed IS NULL AND json_extract(w.value, '$.harness')='codex' LIMIT 1
         """)
     if not configured:
@@ -729,6 +732,7 @@ def pulse(store):
             with store.transaction() as tx:
                 if not tx.option("cron", {}).get("enabled"):
                     return
+                pace_codex = settings(tx)["codex_allowance_percent"]
                 checked_at = tx.at
                 tx.set_option("pulse", checked_at)
             with diagnostics.operation(store, "pulse", {}):
@@ -742,6 +746,9 @@ def pulse(store):
                     diagnostics.step("Installation in progress. Resume dispatch on the next check")
                     return
                 profiles.refresh_idle(store)
+                if pace_codex:
+                    diagnostics.step("Record machine and quota readings before admission")
+                    scheduler.sample(quotas=_quotas(store))
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.timers(checked_at=checked_at)
                 scheduler.health()
@@ -750,9 +757,10 @@ def pulse(store):
                 scheduler.review_repairs()
                 diagnostics.step("Dispatch eligible work and prune old logs")
                 scheduler.dispatch()
-                # Account polling may need the network. Start eligible work first.
-                diagnostics.step("Record machine and quota readings")
-                scheduler.sample(quotas=_quotas(store))
+                if not pace_codex:
+                    # Avoid delaying starts for optional network telemetry.
+                    diagnostics.step("Record machine and quota readings")
+                    scheduler.sample(quotas=_quotas(store))
                 logs.prune(store)
             with store.transaction(read=True) as tx:
                 candidates = tx.all(

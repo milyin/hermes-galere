@@ -233,7 +233,7 @@ github_permissions: |-
 github_rate_limit: |-
   Wait for the GitHub rate limit to reset before retrying.
 github_installation: |-
-  Check the installation ID and grant this App access to the selected repositories.
+  Check the repository names and installation ID with GitHub access → Find installation, then Verify access.
 github_throttled: |-
   Wait before retrying this request.
 github_connection: |-
@@ -247,4 +247,72 @@ github_registration: |-
 github_slug: |-
   Use that slug or check the App ID.
 github_scope: |-
-  Check which repositories the installation can access.
+  Check GitHub access → Find installation, then Verify access.
+github_repository: |-
+  If required, add it under Project resources with its destination branch and App. Use GitHub access → Find installation, then Verify access on the draft.
+github_grant: |-
+  Check the assigned App under GitHub access → Verify access.
+github_verify_access: |-
+  Run GitHub access → Verify access.
+github_lookup: |-
+  Retry the lookup.
+project_reload: |-
+  Reload before saving.
+repair_reload: |-
+  Reload before continuing.
+project_merge_again: |-
+  Merge again before saving.
+github_check_missing: |-
+  Verify access again.
+github_permission_gap: |-
+  Ask the operator to grant the missing permissions.
+github_branch: |-
+  Check the branch name and the App’s Contents access.
+github_login: |-
+  Check the operator’s personal account name.
+github_label: |-
+  Create the intake label or select an existing label.
+github_umbrella_label: |-
+  Create the umbrella label so the Architect can maintain project plans.
+forum_address: |-
+  Address at least one other participant with @ or select a recipient.
+forum_run: |-
+  Choose a run for this project and card.
+forum_repair: |-
+  Choose a repair for this project.
+forum_message: |-
+  Choose a message from this topic.
+forum_url: |-
+  Supply an HTTP or HTTPS link without credentials.
+forum_limit: |-
+  Choose between 1 and 100 entries per page.
+forum_filter: |-
+  Choose open, closed or all topics.
+tool_require_closed: |-
+  Select require_closed for issues with merge evidence
+tool_priority: |-
+  Choose an integer priority from -9999 to 9999
+tool_pipeline: |-
+  Select an existing pipeline
+tool_step: |-
+  Choose a step in this card's pipeline
+repair_state_participant: |-
+  Choose a participating topic outside the repair review
+repair_state_small: |-
+  Keep the repair small and free of private data
+repair_state_paused: |-
+  Use 0 or 1 for paused
+repair_source: |-
+  Choose galere or hermes-agent as the repair source
+repair_install: |-
+  Use true or false for install.
+repair_patch: |-
+  Provide a non-empty, reviewable text patch
+repair_title: |-
+  Provide a single-line title and remove private data
+repair_shorten: |-
+  Shorten the proposal and remove private data
+repair_size: |-
+  Keep the changed files under 2 MB for publication
+repair_encoding: |-
+  Publish only UTF-8 text files

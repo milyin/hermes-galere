@@ -23,11 +23,16 @@ from .github import (
     signed,
     signed_by,
 )
+from .prompt_templates import FollowUp
 from .store import Error, encode
 
 
 class Reassess(Error):
     """New evidence superseded the plan. A retry of the same review would be stale."""
+
+
+class ReassessmentRequired(FollowUp, Reassess):
+    """Preserve the stale-review signal while the caller selects guidance."""
 
 
 def pipeline(cfg):
@@ -224,9 +229,9 @@ def obstacle(manager, plan, heads, *, completed=False, scoped_review=False):
     reviewed = plan["targets"]
     # Older assessments only recorded repository names and commit IDs.
     if plan.get("branches") and plan["branches"] != branches(manager.cfg):
-        return "The target branches changed. Reassess the current targets."
+        return ReassessmentRequired("github_targets", "The target branches changed.")
     if reviewed.keys() != heads.keys():
-        return "The target repositories changed. Reassess the current targets."
+        return ReassessmentRequired("github_targets", "The target repositories changed.")
     for name, sha in reviewed.items():
         head = heads[name]
         if sha == head:
@@ -238,12 +243,12 @@ def obstacle(manager, plan, heads, *, completed=False, scoped_review=False):
             manager.gh, name, sha, head, plan.get("unrelated", {}).get(name)
         ):
             continue
-        return "The integrated revision changed. Reassess the current targets."
+        return ReassessmentRequired("github_targets", "The integrated revision changed.")
     for link, status in outcomes(manager, plan).items():
         if status == "deleted":
             continue
         if status != "closed" or manager.gh.issue_record(link)["state"] != "closed":
-            return "A required task is still open. Reassess " + link
+            return ReassessmentRequired("github_child", f"A required task is still open. {link}")
     return ""
 
 
@@ -289,7 +294,7 @@ def assessment(manager, run, result, original=None):
     if reason := obstacle(manager, plan, heads):
         if "lookup failed" in plan.get("external", {}).values():
             raise Unavailable("Waiting for the subtask lookup.")
-        plan.update(candidate=None, status="tracking", target_result="incomplete", target_reason=reason)
+        plan.update(candidate=None, status="tracking", target_result="incomplete", target_reason=str(reason))
     return plan
 
 
@@ -297,6 +302,8 @@ def check(manager, row, issue, expected, *, completed=False):
     """Revalidate the plan and all its evidence before approval and again before closure."""
     try:
         latest = current(manager, row, issue)
+    except FollowUp as exc:
+        raise ReassessmentRequired(exc.key, exc.fact) from exc
     except Error as exc:
         raise Reassess(str(exc)) from exc
     if (
@@ -304,7 +311,7 @@ def check(manager, row, issue, expected, *, completed=False):
         or latest["candidate"] != expected.get("candidate")
         or latest["url"] != row["links"].get("plan")
     ):
-        raise Reassess("The current plan needs a fresh Architect assessment and independent review.")
+        raise ReassessmentRequired("github_assessment", "The current plan no longer matches the review.")
     if reason := obstacle(
         manager,
         latest,
@@ -312,7 +319,7 @@ def check(manager, row, issue, expected, *, completed=False):
         completed=completed,
         scoped_review=_scoped_review(row, issue, manager.operator),
     ):
-        raise Reassess(reason)
+        raise reason
     latest["assessed_at"] = expected["assessed_at"]
     return latest
 
@@ -405,7 +412,8 @@ def _completed(row, observed, operator):
     return bool(accepted.get("comment"))
 
 
-def _sync(manager, row, issue, heads):
+def observe(manager, row, issue, heads, *, verify=False):
+    """Read the current plan and closure without applying changes to the card."""
     old = row.get("plan", {})
     reason = ""
     report = observed = None
@@ -415,8 +423,8 @@ def _sync(manager, row, issue, heads):
         # A malformed replacement cannot silently discharge the previous list.
         plan = dict(old, candidate=None, status="tracking") if old else {}
         reason = str(exc)
+    states = outcomes(manager, plan, verify=verify) if plan else {}
     if plan:
-        outcomes(manager, plan)
         if old.get("revision") == plan["revision"] and old.get("assessed_at"):
             plan["assessed_at"] = old["assessed_at"]
         if not old.get("candidate") and row["phase"] == "tracking":
@@ -440,6 +448,14 @@ def _sync(manager, row, issue, heads):
                 )
     elif old and not reason:
         reason = "The signed plan is missing. Publish a current assessment."
+    return dict(plan=plan, subtasks=states, report=report, closure=observed, reason=str(reason))
+
+
+def _sync(manager, row, issue, heads):
+    old = row.get("plan", {})
+    observation = observe(manager, row, issue, heads)
+    plan, reason = observation["plan"], observation["reason"]
+    report, observed = observation["report"], observation["closure"]
     with manager.store.transaction("GitHubManager") as tx:
         fresh = tx.card(row["id"], manager.project)
         manager.check_settings(tx, fresh)

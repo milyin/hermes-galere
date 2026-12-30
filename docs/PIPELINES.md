@@ -85,7 +85,7 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 
 Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Settings → Services → Installation Staff**.
 
-- **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal.
+- **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Choose **Use default role prompt** to follow the [project’s default for the role](CONFIGURATION.md#conditional-prompts).
 - **Harness** selects how a Worker runs. Choose [Codex](SETUP.md#how-codex-runs), [GitHub Copilot](SETUP.md#how-copilot-runs) or [Ollama](SETUP.md#how-ollama-runs) independently for each Worker.
 - **Model** accepts a model ID available to that account. Leave it empty for the default. Choose a supported **Reasoning** effort. Higher effort may increase cost and run time.
 - For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).

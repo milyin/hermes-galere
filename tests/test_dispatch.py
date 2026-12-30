@@ -746,18 +746,47 @@ def fake_load(monkeypatch, read):
     monkeypatch.setattr("galere.scheduler.logical_cpu_load", lambda: dict(enumerate(read())))
 
 
-def test_quiet_host_wait_rechecks_load_after_reboot_and_continues_partial_delivery(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_quiet_host_wait_rechecks_load_after_reboot_and_continues_partial_delivery(
+    tmp_path, monkeypatch, legacy
+):
     lab = Lab(tmp_path, slots=1)
+    if legacy:
+        templates = lab.tool("configuration")["config"]["prompt_templates"]
+        change(lab, lambda cfg: cfg.pop("prompt_templates"))
     card = intake(lab)
     first = lab.active("Developer")
-    assert '"quiet_host"' in lab.trace[-1]["prompt"]
+    assert ('"quiet_host"' in lab.trace[-1]["prompt"]) is not legacy
+    measurements = workspace.directory(lab.store, first) / "measurements.csv"
+    measurements.parent.mkdir(parents=True, exist_ok=True)
+    measurements.write_text("partial results")
     lab.forge.publish(first)
     refs = dict(task=ISSUE, delivery=PR)
     reason = "8 of 32 pairs accepted. Continue at the next block."
     samples = []
 
     fake_load(monkeypatch, lambda: samples.pop(0))
-    lab.act("Developer", "blocked", links=refs, reason=reason, quiet_host=QUIET)
+    if legacy:
+        lab.act("Developer", "blocked", links=refs, reason=reason)
+        blocked = lab.board()[card]
+        change(lab, lambda cfg: cfg.update(prompt_templates=templates))
+        lab.boot()
+        lab.t += 120
+        lab.engine.dispatch()
+        assert lab.board()[card]["stop"] == "blocked" and not lab.pending
+        detail = lab.service.read("detail", {"card": card})
+        assert detail["quiet_host_run"] == first["id"]
+        lab.operator("card.quiet_host", card=card, run=detail["quiet_host_run"], limits=QUIET)
+        waiting = lab.board()[card]
+        for field in ("snapshot", "generation", "links", "reason", "acceptance", "dependencies"):
+            assert waiting[field] == blocked[field]
+        marks = lab.service.read("stats", {})["timeline"]
+        assert [(m["event"], m["initiator"]) for m in marks if m["kind"] == "status"] == [
+            ("pipeline.transition", "Developer"),
+            ("host.wait", "operator"),
+        ]
+    else:
+        lab.act("Developer", "blocked", links=refs, reason=reason, quiet_host=QUIET)
     lab.boot()
     row = lab.board()[card]
     assert not row["eligible"] and row["stop"] == "quiet_host" and row["links"] == refs
@@ -779,8 +808,17 @@ def test_quiet_host_wait_rechecks_load_after_reboot_and_continues_partial_delive
     assert not samples
     assert resumed["session"] == first["session"] and resumed["request"] != first["request"]
     assert resumed["context"]["links"] == refs and resumed["context"]["reason"] == reason
+    assert resumed["context"]["prompt_templates"] == first["context"]["prompt_templates"]
+    assert reason in lab.trace[-1]["prompt"]
+    assert (workspace.directory(lab.store, resumed) / measurements.name).read_text() == "partial results"
     assert resumed["config"]["graph_revision"] == first["config"]["graph_revision"]
     assert "Keep all original measurement and acceptance criteria" in lab.trace[-1]["prompt"]
+    assert (
+        prompt_templates.render(
+            prompt_templates.worker(first["context"]["prompt_templates"]), "quiet_resume", {"limits": QUIET}
+        )
+        in lab.trace[-1]["prompt"]
+    )
     lab.engine.tick(timers=False)
     assert len([e for e in lab.trace if e["operation"] == "worker.request"]) == 2
     lab.act("Developer", links=refs)
@@ -790,6 +828,74 @@ def test_quiet_host_wait_rechecks_load_after_reboot_and_continues_partial_delive
         assert [
             r["kind"] for r in tx.all("SELECT kind FROM events WHERE kind LIKE 'host.%' ORDER BY seq")
         ] == ["host.wait", "host.resumed"]
+
+
+def test_operator_quiet_wait_rejects_stale_requests_holds_and_questions(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.dispatch()
+    first = lab.act("Developer", "blocked", reason="Busy CPUs")
+    request = dict(card=card, run=first["id"], limits=QUIET)
+    with pytest.raises(Error, match="outside"):
+        lab.tool("quiet_host", **request)
+    lab.operator("card.take", card=card)
+    with pytest.raises(Error, match="controls"):
+        lab.operator("card.quiet_host", **request)
+    lab.operator("card.release", card=card)
+    lab.operator("card.retry", card=card)
+    lab.engine.dispatch()
+    with pytest.raises(Error, match="current turn"):
+        lab.operator("card.quiet_host", **request)
+    lab.act("Developer", "blocked", reason="Another block")
+    with pytest.raises(Error, match="Refresh"):
+        lab.operator("card.quiet_host", **request)
+    question = {"task": "work:X", "question": ISSUE + "#issuecomment-1"}
+    lab.operator("card.retry", card=card)
+    lab.engine.dispatch()
+    last = lab.act("Developer", "blocked", reason="Change the CPU limit?", links=question)
+    assert lab.service.read("detail", {"card": card})["quiet_host_run"] is None
+    with pytest.raises(Error, match="question"):
+        lab.operator("card.quiet_host", card=card, run=last["id"], limits=QUIET)
+    lab.t += 120
+    lab.engine.dispatch()
+    row = lab.board()[card]
+    assert not lab.pending and row["stop"] == "blocked" and row["links"] == question
+    (topic,) = lab.tool("forum.list", card=card)["rows"]
+    assert lab.tool("forum.read", topic=topic["id"])["url"] == question["question"]
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.option("quiet-host-" + card)
+        assert not tx.one("SELECT 1 FROM events WHERE kind='host.wait'")
+
+
+def test_operator_quiet_wait_checks_actual_choice_and_strict_limits(tmp_path):
+    def custom(cfg):
+        choices = cfg["steps"]["develop"]["choices"]
+        routes = cfg["pipelines"]["develop"]["states"]["develop"]["on"]
+        choices["pause"] = choices.pop("blocked")
+        routes["pause"] = routes.pop("blocked")
+        choices["escalate"] = dict(prompt="Explain.", require=["reason", "links.evidence"])
+        routes["escalate"] = {"wait": "resolution"}
+
+    lab = Lab(tmp_path)
+    change(lab, custom)
+    card = lab.create()
+    lab.engine.dispatch()
+    run = lab.act("Developer", "escalate", reason="Need help", links={"task": "work:X", "evidence": "work:Y"})
+    assert lab.service.read("detail", {"card": card})["quiet_host_run"] is None
+    with pytest.raises(Error, match="Refresh"):
+        lab.operator("card.quiet_host", card=card, run=run["id"], limits=QUIET)
+    lab.operator("card.retry", card=card)
+    lab.engine.dispatch()
+    run = lab.act("Developer", "pause", reason="Busy CPUs")
+    request = dict(card=card, run=run["id"])
+    for bad in (None, {}, {"max_busy_cpus": True}, dict(QUIET, after=0), dict(QUIET, per_cpu={"ids": []})):
+        with pytest.raises(Error, match="limits"):
+            lab.operator("card.quiet_host", **request, limits=bad)
+    assert lab.board()[card]["stop"] == "blocked"
+    lab.operator("card.quiet_host", **request, limits={"max_busy_cpus": 0.5})
+    with pytest.raises(Error, match="Refresh"):
+        lab.operator("card.quiet_host", **request, limits=QUIET)
+    assert lab.board()[card]["quiet_host"]["limits"] == {"max_busy_cpus": 0.5}
 
 
 def test_quiet_check_yields_to_other_work_and_revalidates_holds_and_capacity(tmp_path, monkeypatch):
@@ -1099,6 +1205,30 @@ def test_interrupted_quiet_run_rechecks_after_operator_release(tmp_path, monkeyp
     assert not samples
 
 
+def test_repository_scope_guidance_for_planning_and_manager_turns(tmp_path, monkeypatch):
+    lab = Lab(
+        tmp_path,
+        schedules={
+            "plan": {"agent": "Architect", "assignment": "plan", "cron": "0 8 * * *"},
+            "intake": {"agent": "GitHubManager", "cron": "*/10 * * * *"},
+        },
+    )
+    with lab.store.transaction() as tx:
+        plan = lab.engine._reserve(tx, lab.project, "Architect", job="plan")
+        manager = lab.engine._reserve(tx, lab.project, "GitHubManager", job="intake")
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
+    for message in (
+        prompts.worker(plan, "", plan["context"]["project"]["resources"]),
+        prompts.staff(manager, github_commands={"demo/project": "gh"}),
+        staff.context()["context"],
+    ):
+        assert "project resources" in message and "destination branch" in message
+        assert "gh api installation/repositories" in message and "unverified" in message
+        assert "Find installation" in message and "Verify access" in message
+        assert "intake label" in message and "umbrella label" in message
+        assert "grant change only for a verified permission or repository access gap" in message
+
+
 def test_schedule_and_staff_take_reservation_text(tmp_path, monkeypatch):
     lab = Lab(
         tmp_path,
@@ -1186,3 +1316,37 @@ def test_scheduled_github_query_uses_literal_reserved_values(tmp_path):
     text = prompts.staff(run, github_commands={"demo/project": "gh {{commands}}"})
     assert "Saved query one%2Ftwo" in text and "Saved commands demo/project  gh {{commands}}" in text
     assert text.count("Scan once") == 1 and "New query" not in text and "Saved topic" not in text
+
+
+@pytest.mark.parametrize("assignment", ["routine", "plan"])
+def test_worker_reservation_pins_blank_goal_and_scheduled_contract(tmp_path, assignment):
+    cfg = Project.parse(
+        project(schedules={"job": {"agent": "Architect", "assignment": assignment, "cron": "0 9 * * *"}})
+    )
+    cfg["workers"]["Architect"]["prompt"] = ""
+    cfg["prompt_templates"].update(
+        role_architect="Reserved goal",
+        scheduled_ready="Reserved success",
+        scheduled_blocked="Reserved obstacle",
+        scheduled_links="Reserved summary",
+        planning_context="Reserved plans {{planning}}",
+        plan_header="Reserved header {{marker}}",
+    )
+    lab = Lab(tmp_path, **cfg)
+    with lab.store.transaction() as tx:
+        run = lab.engine._reserve(tx, lab.project, "Architect", job="job")
+
+    def update(cfg):
+        for key, text in cfg["prompt_templates"].items():
+            cfg["prompt_templates"][key] = text.replace("Reserved", "Future")
+
+    change(lab, update)
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(run["id"])
+    text = prompts.worker(run, "", [])
+    assert "Reserved goal" in text and "Reserved summary" in text and "Future" not in text
+    assert '"ready":{"description":"Reserved success"}' in text
+    assert '"blocked":{"description":"Reserved obstacle","require":["reason"]}' in text
+    assert ("Reserved plans " in text) == (assignment == "plan")
+    assert ("Reserved header Galère plan / build" in text) == (assignment == "plan")

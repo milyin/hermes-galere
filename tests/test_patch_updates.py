@@ -530,7 +530,7 @@ def test_registered_repair_recovery_uses_original_replacement(installed, failure
     app.update(app.upstream())
     policy = app.store.root / prompt_templates.STAFF_FILE
     policy.write_text(
-        "repair_rebuild: Reserved rebuild\n"
+        "repair_rebuild: Reserved rebuild " + "check " * 76 + "done\n"
         "repair_release: Reserved release\n"
         "repair_changed: Reserved changed\n"
         "repair_retry_replacement: Prepare another with replaces={{replaces}}\n"
@@ -568,7 +568,9 @@ def test_registered_repair_recovery_uses_original_replacement(installed, failure
             during.setattr(patches, "_stage", changed)
         error = call("propose", id=failed, **EVIDENCE)["error"]
     assert "Reserved " + failure in error and "New policy" not in error
-    assert "Prepare another with replaces=" + original in error
+    if failure == "rebuild":
+        assert "Reserved rebuild " + "check " * 76 + "done" in error
+    assert error.endswith("Prepare another with replaces=" + original)
     assert failed in error and "retained" in error
     assert {
         "rebuild": "failed verification",

@@ -9,6 +9,7 @@ import subprocess
 
 from . import cards, diagnostics, documents, host, ollama_shell, runs, staff_models
 from .config import App, BackupSource, Project
+from .prompt_templates import FollowUp
 from .safe_text import public
 from .scheduler import set_jobs
 from .store import Error, encode
@@ -139,7 +140,7 @@ class History:
             if creating or name in merged:
                 text = documents.installed(name)
                 if name in merged and merged[name] != documents.digest(text):
-                    raise Error("Galère’s template changed. Merge again before saving.")
+                    raise FollowUp("project_merge_again", "Galère’s template changed.")
                 updates[self._file(name, True)] = text
         names = [path.relative_to(self.path).as_posix() for path in updates]
         old = {path: path.read_bytes() if path.exists() else None for path in updates}
@@ -290,7 +291,7 @@ class Projects:
             with self.store.transaction(read=True) as tx:
                 saved = tx.project(project)
                 if saved["revision"] != revision:
-                    raise Error("Settings changed while you were editing. Reload before saving.")
+                    raise FollowUp("project_reload", "Settings changed while you were editing.")
                 old = saved["config"]["pipelines"]
                 new = cfg["pipelines"]
                 if rename_pipeline is not None:

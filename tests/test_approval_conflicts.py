@@ -67,7 +67,8 @@ def test_destination_advance_turns_generated_conflict_into_mixed_rework(tmp_path
     assert lab.board()[card]["phase"] == "approval"
     repo.base = repo.commit({"src.txt": "left"})
     repo.git("-C", "src", "push", repo.url, "main")
-    pull["base"]["sha"] = lab.forge.targets[SECOND] = repo.tip()
+    # The PR still advertises the previously checked destination.
+    lab.forge.targets[SECOND] = repo.tip()
     lab.reconcile_sources()
     lab.reconcile_sources()
     row = lab.board()[card]
@@ -142,12 +143,44 @@ def test_dirty_hint_alone_preserves_normal_approval(tmp_path, monkeypatch, path)
     assert lab.active("Merge queue")["context"]["evidence"]["pulls"][PR]["head"] == repo.head
 
 
-@pytest.mark.parametrize("race", ["head", "target", "hold", "access"])
+@pytest.mark.parametrize("path", ["output.txt", "src.txt"])
+@pytest.mark.parametrize("refresh", [False, True])
+def test_confirm_with_lagging_pr_base(tmp_path, monkeypatch, path, refresh):
+    repo = Repo(tmp_path / "repo", conflict=path)
+    lab, card, pull = review(tmp_path, monkeypatch, repo)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve(head=repo.head)
+    pull.update(mergeable=False, mergeable_state="dirty")
+    pull["base"]["sha"] = repo.git("-C", "src", "rev-parse", "main^")
+    original = Candidate.inspect
+
+    def inspect(candidate, base, head):
+        if refresh:
+            pull["base"]["sha"] = repo.base
+        return original(candidate, base, head)
+
+    monkeypatch.setattr(Candidate, "inspect", inspect)
+    if path == "src.txt":
+        with pytest.raises(InvalidAgreement, match="Source conflicts in src.txt"):
+            lab.tool("confirm", card=card)
+        row = lab.board()[card]
+        assert row["node"] == "develop" and not row["acceptance"]
+        assert repo.base in row["reason"]
+    else:
+        lab.tool("confirm", card=card)
+        assert lab.board()[card]["node"] == "merge"
+        with lab.store.transaction(read=True) as tx:
+            assert tx.option("checked-merge-" + card, {})[PR] == ["main", repo.base, repo.head]
+
+
+@pytest.mark.parametrize("race", ["head", "target", "body", "retarget", "parent", "hold", "access"])
 def test_do_not_act_on_obsolete_or_incomplete_conflict_evidence(tmp_path, monkeypatch, race):
     repo = Repo(tmp_path / "repo", conflict="src.txt")
     lab, card, pull = review(tmp_path, monkeypatch, repo)
     lab.act("Reviewer", "accept")
     pull.update(mergeable=False)
+    if race == "parent":
+        pull["base"]["ref"] = "parent"
     original = Candidate.inspect
 
     def change(*args):
@@ -155,6 +188,12 @@ def test_do_not_act_on_obsolete_or_incomplete_conflict_evidence(tmp_path, monkey
             pull["head"]["sha"] = "c" * 40
         elif race == "target":
             lab.forge.targets[REPO] = "d" * 40
+        elif race == "body":
+            pull["body"] = "Different task"
+        elif race == "retarget":
+            pull["base"]["ref"] = "release"
+        elif race == "parent":
+            pull["base"]["sha"] = "e" * 40
         elif race == "hold":
             lab.operator("card.park", card=card)
         return original(*args)
@@ -316,6 +355,14 @@ def manager_turn(lab, monkeypatch, *keys):
 @pytest.mark.parametrize("reserved", [True, False])
 def test_manager_socket_conflict_guidance_and_worker_correction(tmp_path, monkeypatch, reserved):
     repo = Repo(tmp_path / "repo", conflict="src.txt")
+    if reserved:
+        paths = [f"configuration_section_{i:02d}_defaults.yaml" for i in range(1, 12)]
+        for branch in ("feature", "main"):
+            repo.git("-C", "src", "switch", branch)
+            sha = repo.commit(dict.fromkeys(paths, branch))
+            if branch == "feature":
+                repo.head = sha
+            repo.git("-C", "src", "push", repo.url, branch)
     lab, card, pull = review(tmp_path, monkeypatch, repo)
     lab.act("Reviewer", "accept")
     pull.update(mergeable=False)
@@ -342,6 +389,8 @@ def test_manager_socket_conflict_guidance_and_worker_correction(tmp_path, monkey
         version + " github_conflict",
     ):
         assert fact in conflict
+    if reserved:
+        assert len(conflict) > 500 and paths[-1] in conflict
     assert "Update the delivery branch" not in conflict and "fixture-grant" not in conflict
     assert lab.board()[card]["node"] == "develop" and not pending(lab, card)
     lab.engine.dispatch()
@@ -382,4 +431,56 @@ def test_manager_socket_refusals_keep_status_and_reserved_guidance(tmp_path, mon
                 error("intake", issue=ISSUE + "0")
                 == "GitHub rate limit reached. " + version + " github_throttled"
             )
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+def test_scheduled_repository_guidance_preserves_scope(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")})
+    lab.service.github = None
+
+    def policy(cfg):
+        cfg["base_prompts"]["GitHubManager"] = "Edited manager plan"
+        cfg["prompt_templates"].update(github_repository="Edit resources.", github_grant="Check run scope.")
+
+    for minute in (1, 2):
+        lab.t = minute * 60
+        lab.engine.tick()
+        run = lab.active("GitHubManager")
+        if minute == 1:
+            change(lab, policy)
+        monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+        error = registered_error(lab, lab.profile)
+        manager = Manager(lab.store, lab.project, lab.forge)
+        client = Mock()
+        manager.gh = GitHub(manager.cfg, {}, client=client)
+        with channel.serve(lab.store, run, manager):
+            absent = error("intake", issue="https://github.com/demo/workspace/issues/1")
+            missing = error("intake", issue=ISSUE)
+        assert "demo/workspace is outside this project. Installation access is unverified." in absent
+        assert "no scoped grant for demo/project. Installation access is unverified." in missing
+        assert ("Find installation" in absent) == (minute == 1)
+        assert ("Edit resources." in absent) == (minute == 2)
+        assert ("Check run scope." in missing) == (minute == 2)
+        assert not lab.board()
+        client.request.assert_not_called()
+        lab.act("GitHubManager")
+
+
+@pytest.mark.parametrize("key", ["github_targets", "github_child"])
+def test_manager_socket_reassessment_keeps_evidence(tmp_path, monkeypatch, key):
+    from . import test_planning as planning
+
+    lab, card, _, _ = planning.candidate(tmp_path)
+    planning.approve(lab, card)
+    run, error = manager_turn(lab, monkeypatch, key)
+    if key == "github_targets":
+        lab.forge.targets[REPO] = "2" * 40
+        fact = "The integrated revision changed."
+    else:
+        lab.forge.issues[planning.CHILD]["state"] = "open"
+        fact = "A required task is still open. " + planning.CHILD
+    with channel.serve(lab.store, run, Manager(lab.store, lab.project, lab.forge)):
+        for version in ("Reserved", "Interactive"):
+            assert error("confirm", card=card, comment=planning.DECISION) == f"{fact} {version} {key}"
+            assert not lab.board()[card]["acceptance"]
             monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

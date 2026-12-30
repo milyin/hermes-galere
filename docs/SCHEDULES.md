@@ -37,7 +37,7 @@ A **slot** lets one Worker run at a time. Card turns, replies to queued messages
 - **Projects → project name → Settings → General → Worker slots** limits one project. The default is one.
 - **Settings → System → Global Worker slots** limits the total across all projects and [one-off Ollama tasks](SETUP.md#how-ollama-runs) on this installation. Zero disables the shared limit. Enter a positive whole number and choose **Save installation settings** to set a shared limit.
 
-Both limits apply. Suppose each project has two slots and the global limit is three. If one project is using two slots, a second project can use one. **Overview → Worker slots** shows project usage and, when enabled, the installation total. Lowering a limit lets active turns finish. New project Workers need room under both limits.
+Both limits apply. Suppose each project has two slots and the global limit is three. If one project is using two slots, a second project can use one. **Overview → Processing → Stats · Worker slots** shows project usage and, when enabled, the installation total. Lowering a limit lets active turns finish. New project Workers need room under both limits.
 
 Card priorities apply within each project. The scheduler checks projects in creation order, so a busy project can keep using all the shared slots. Set that project’s limit below the global limit to leave room for other projects.
 
@@ -63,15 +63,21 @@ The scheduler draws again after every start, so actual counts can vary. The size
 
 To pause new starts when a CPU gets hot, set [**CPU temperature limit (°C)**](images/machine-limits.png) under **Before starting work**. Galère compares the hottest CPU sensor with this limit at each launch check. Work can start again when all available readings fall below the limit. The check is off by default (zero) and skipped when no CPU reading is available.
 
+To spread Codex use over time, set [**Codex quota allowance (%)**](images/machine-limits.png) under **Before starting work**. Zero turns pacing off (the default). Enter a positive whole number and choose **Save installation settings**. Galère multiplies the allowance by the fraction of each account window that has elapsed. New Codex turns can start only while usage is **below** that threshold in every measured window.
+
+For example, after one day of a seven-day window, suppose you have used 10%. An allowance of 100% permits about 14.29% by then, so the weekly check passes. At 50% the threshold is about 7.14%, so the Worker waits. Values above 100% let you use quota earlier. They do not increase the provider’s quota.
+
+The gateway polls once per scheduler check. Between checks, **Run now** and card starts use the latest reading and the current time. A missing reading, unknown duration or missing or expired reset time skips that window’s check. Active turns can finish, and several starts can share a reading, so usage can exceed the line. Waiting cards keep their place without occupying slots. Scheduled occurrences and **Run now** requests are skipped. Other harnesses and Staff can still start.
+
 A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, local checkouts and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
-Galère counts scheduled failures and skips across services, excluding skips due to pause. By default six misses in 60 minutes trigger a [Repair Service](TEAM.md#repair-service) incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.
+Galère counts scheduled failures and skips across services, excluding pauses and Codex quota waits. By default six misses in 60 minutes trigger a [Repair Service](TEAM.md#repair-service) incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.
 
 ## Activity and Stats
 
 ### Find a run
 
-Open **Stats**. The project selector applies to every tab and starts at **All projects**. A link from a project opens that project’s history. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
+Open **Stats** to inspect the project selected in the [WebApp header](WEBAPP.md#what-belongs-to-a-project). The selection applies to all six tabs. Choose **All projects** to compare projects and see installation activity. A link from a project opens that project’s history. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
 
 - Choose **Filter** and use **Find runs** to search the history for a card name, title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching tabs keeps the run filters and page for each project selection. **Filter → Clear** returns to the complete list.
 - Use **Trigger → Repair reassessment** for automatic post-update tests. The [repair notebook](SETUP.md#review-a-local-repair) records the decision even when the run log expires.
@@ -85,7 +91,7 @@ Open **Stats**. The project selector applies to every tab and starts at **All pr
 
 The interval controls apply to **Timeline**, **Events**, **Usage** and **Replies**. **Runs and skips** and **Event journal** have their own history controls. Choose an interval and an earlier time window. Use **Now** to return to the current interval.
 
-To follow live work, choose **Worker slots** in **Projects** or on the project’s **Overview**. This opens [**Timeline** with the project and **Tasks** expanded](images/running-cards.png). **Running tasks only** beside the interval keeps each card with a running turn visible once, including its earlier activity in that interval. The slot figure shows occupied slots against the project limit. A reservation or a scheduled Worker can occupy a slot without a running card. Verification retries have already released their slot and stay out of the filtered tasks. The checkbox leaves scheduled runs, slot tracks and charts unchanged.
+To follow live work, choose **Stats · Worker slots** under **Processing** in **Projects** or on the project’s **Overview**. This opens [**Timeline** with the project and **Tasks** expanded](images/running-cards.png). **Running tasks only** beside the interval keeps each card with a running turn visible once, including its earlier activity in that interval. The slot figure shows occupied slots against the project limit. A reservation or a scheduled Worker can occupy a slot without a running card. Verification retries have already released their slot and stay out of the filtered tasks. The checkbox leaves scheduled runs, slot tracks and charts unchanged.
 
 With the filter on, a finished task disappears on the next refresh. If its row had keyboard focus, focus moves to **Running tasks only**. If you’re inspecting a run, the dialog stays open. Press **Escape** to return to the same lane or, if it disappeared, to the checkbox. Press **Space** on the checkbox to see the finished task again in the same project and interval.
 
@@ -111,7 +117,7 @@ With the filter on, a finished task disappears on the next refresh. If its row h
   - **Machine health** shows the current CPU usage and temperature limits and the minimum available memory and free disk space from [Settings → System](#machine-limits). Each dashed red line starts with its limit in %, °C or MiB. The same limits appear over earlier readings. Setting a limit to zero hides both the line and its label.
   - **Free disk** shows available space in MiB below the CPU chart. If card checkouts use another device, the chart labels distinguish **Hermes free disk** from **Scratch disk free space**. Projects sharing a device share one chart in **All projects**. A settings change can leave cards on more than one device.
   - **CPU temperature** appears when the interval includes CPU readings. Each line tracks one sensor in °C. Point to a time or use the arrow keys to see each reading and the maximum across sensors at that time. A gap means the sensor had no reading. All sensors share one dashed red line when the temperature limit is enabled.
-  - **Codex quota remaining** shows the percentage left in each reported account window. The gateway checks once per scheduler pulse when any project uses Codex. The quota is shared across projects and can include use outside Galère. A gap means there was no reading. Providers without account limits may never supply one.
+  - **Codex quota remaining** shows the percentage left in each reported account window. With [pacing enabled](#machine-limits), [**Codex quota used**](images/stats.png) plots usage as a solid line and the amount allowed so far as a dashed red line. The current allowance applies to past readings too. Point to a time or use the arrow keys to compare both values. A dash in the legend means the window timing was unavailable. In this [five-minute polling example](images/quota-polling.png), both lines follow six consecutive readings, then start again after a reset. Later gaps mark missed readings. Older samples without a recorded interval use the current polling interval. Quota is shared across projects and can include activity outside Galère.
 - **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text. Choose [**Filter**](images/event-filter.png) to search by agent, card name, card ID, status change or reason. Search for `Status change` to see just the marks. **Clear** brings back all events in the interval. Choose **Done** before you **Inspect** an event. If a launch was refused for low scratch disk space, [inspect the event](images/scratch-refusal.png) to compare the free space with the configured minimum.
 - [**Replies**](images/reply-errors.png) lists each rejected Worker reply, the card name for card runs, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Stats → Event journal**.
 - [**Usage**](images/agent-usage.png) shows each agent’s share of runs, working time, tokens, cost, rework and resends. Each pie shows a total and lists each contributing agent’s value and percentage. A metric appears only if its total is positive.
@@ -132,7 +138,7 @@ While Galère checks a saved reply, **Events**, **Inspect** and [**View session*
 
 [![Four short Forum turns contribute 801 project tokens and 357 installation tokens. A standalone Ollama run adds 42 for 1,200 overall.](images/token-lanes.png)](images/token-lanes.png)
 
-[![Stats timeline for a simulated Galère project, with status changes, Worker runs and machine readings](images/stats.png)](images/stats.png)
+[![Stats timeline for a simulated Galère project, with status changes, Worker runs, Codex usage and allowance lines, and machine readings](images/stats.png)](images/stats.png)
 
 ## Diagnostic log
 

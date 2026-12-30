@@ -74,7 +74,7 @@ def _url(value):
             return text
     except ValueError:
         pass
-    raise Error("Supply an HTTP or HTTPS link without credentials.")
+    raise FollowUp("forum_url")
 
 
 def _clean(value):
@@ -244,7 +244,7 @@ def _limit(data, default):
     limit = data.get("limit", default)
     before = data.get("before")
     if type(limit) is not int or not 1 <= limit <= 100:
-        raise Error("Choose between 1 and 100 entries per page.")
+        raise FollowUp("forum_limit")
     if before is not None and (type(before) is not int or not 0 < before <= 2**63 - 1):
         raise FollowUp("forum_cursor")
     return limit, before
@@ -255,7 +255,7 @@ def listing(tx, data, actor=OPERATOR, scope="", *, attention=False):
     clauses, params = [], [actor]
     status = data.get("status", "open")
     if status not in ("open", "closed", "all"):
-        raise Error("Choose open, closed or all topics.")
+        raise FollowUp("forum_filter")
     if attention:
         clauses.append("(t.closed IS NULL OR t.latest>m.seen)")
     elif status != "all":
@@ -401,7 +401,7 @@ def _seen(tx, row, actor, through):
         or not (0 < through <= row["latest"])
         or not tx.one("SELECT 1 FROM forum_posts WHERE topic=? AND seq=?", row["id"], through)
     ):
-        raise Error("Choose a message from this topic.")
+        raise FollowUp("forum_message")
     tx.execute(
         "UPDATE forum_members SET seen=max(seen,?) WHERE topic=? AND member=?", through, row["id"], actor
     )
@@ -432,12 +432,12 @@ def _create(tx, data, actor, scope):
     if run:
         ref = tx.run(run)
         if ref["project"] != project or (card and ref["card"] != card):
-            raise Error("Choose a run for this project and card.")
+            raise FollowUp("forum_run")
     if repair and not tx.one("SELECT 1 FROM repairs WHERE id=? AND project=?", repair, project):
-        raise Error("Choose a repair for this project.")
+        raise FollowUp("forum_repair")
     mentions = _handles(actor, project, data, body)
     if not mentions:
-        raise Error("Address at least one other participant with @ or select a recipient.")
+        raise FollowUp("forum_address")
     url = _url(data.get("url"))
     # Scheduled passes can discover the same unanswered question repeatedly.
     # An identical request is idempotent. Distinct messages are never overwritten.

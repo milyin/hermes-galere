@@ -921,3 +921,33 @@ def test_repair_follow_ups_include_owner_refusals(tmp_path, monkeypatch):
         assert error("state.apply", topic="unknown", extra="no") == version + " state"
         assert error("upstream.publish", topic="unknown") == version + " upstream"
         monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_stale_settings_follow_ups_use_callers_scope(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    profile = member(lab, role, lab.project if role == "ProjectManager" else "").profile
+
+    def customize(version):
+        install_overrides(lab, project_reload=version + " installation", repair_reload=version + " files")
+        change(lab, lambda cfg: cfg["prompt_templates"].update(project_reload=version + " project"))
+
+    customize("Saved")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active(role)["id"])
+    stale = lab.tool("configuration")
+    customize("Live")
+    current = lab.tool("configuration")
+    error = registered_error(lab, profile)
+    for version in ("Saved", "Live"):
+        scope = " project" if profile["project"] else " installation"
+        assert error("configure", project=lab.project, **stale) == (
+            "Settings changed while you were editing. " + version + scope
+        )
+        if role == "RepairService":
+            assert error(
+                "documents", project=lab.project, op="merge", file="workflow", revision=stale["revision"]
+            ) == ("Configuration changed while you were editing. " + version + " files")
+        assert lab.tool("configuration") == current
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

@@ -130,6 +130,8 @@ Check the last task with `hermes galere-local --status` or `--status --json`. It
 
 `hermes galere-local --list --http-only` verifies that the local service answers. An [optional Linux CPU runner](../contrib/ollama-cpu/README.md) can use the installed Qwen weights directly when loopback is unavailable. It is installed separately, stays local and reports `backend: cpu`. Use `--http-only` to exclude it. A failure during generation never triggers a second backend.
 
+See [Ollama instructions](CONFIGURATION.md#ollama-instructions) to change the standalone system prompt or edit a project’s system, tool and final reply instructions.
+
 **Project Workers** use the normal GitHub App, checkouts, slots and validation rules. [Select Ollama in Team](PIPELINES.md#choose-a-model-and-instructions). Read-only Workers can analyze the supplied instructions, links and recent commit subjects. They cannot follow links or publish. Enable **Allow shell commands** only for trusted projects and tools. A shell-enabled routine can run one script and report what it observed. Card sessions can make up to 12 tool turns. Commands run under the gateway account with its file and network access and the Worker's scoped App identity. A command can incur external charges, as can other Workers and Staff. Leave shell access off for text processing.
 
 For a small machine, start with one Worker slot. Watch `ollama ps` during a run to see CPU and GPU placement. Shorten long assignments if the model reaches its context limit.
@@ -360,6 +362,14 @@ Open **Projects → project name → Settings → General → Project resources*
 
 Each Worker gets a separate checkout for each repository in the [card scratch directory](CARDS.md#sessions-and-card-scratch-directories). Its prompt lists the resource types, destination branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
 
+**A task needs another repository.** Suppose a Worker sees only `acme/widget` and also needs `acme/workspace`. Each `gh` configuration covers only the project repositories assigned to that App for the role. Even `gh api installation/repositories` can omit a repository the installation already covers.
+
+1. Check **General → Project resources**. If the workspace is missing, add it to the draft with its destination branch and App.
+2. Under **GitHub access**, enter `acme/workspace` as the App’s **Lookup repository** and choose **Find installation**. Check the returned installation ID before saving, especially if other repositories share the alias.
+3. Run [**Verify access**](#review-the-connection) on the draft. If the App and permissions are ready but a label is missing, [create the missing label](#enter-repository-details). Check the destination branch, intake label and `umbrella` separately. An unverified result leaves access unresolved. Change the installation only for a confirmed gap.
+
+For existing projects, [review the workflow update](CONFIGURATION.md#upgrading-an-existing-workflow) to adopt the GitHub Manager and Worker guidance in `base_prompts.GitHubManager` and `prompt_templates.app_access`. Started cards keep their captured instructions.
+
 To assign a separate identity to the Reviewer, open **Projects → project name → Settings → GitHub access → Add App**.
 
 1. Choose a local alias such as `review`. Register a separate App or choose an existing one, enter its numeric **App ID** and select **Add to draft**.
@@ -565,7 +575,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Stats → Runs and skips** and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments and outstanding dependencies. The issue URL must be present in each PR body. |
 | A run stalled | Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it. |
-| Project is active but no Worker starts | Check **Overview → Worker slots** for [project and global usage](SCHEDULES.md#worker-slots) and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
+| Project is active but no Worker starts | Check **Overview → Processing → Stats · Worker slots** for [project and global usage](SCHEDULES.md#worker-slots) and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
 | Staff have not answered a Forum message | Check the selected recipients and the status beside each mention. [Check delivery](FORUM.md#what-happens-after-a-mention) and open the linked run log. |
 | Frequent missed runs | Check **Stats → Runs and skips** for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold. |
 

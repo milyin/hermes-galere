@@ -1,6 +1,6 @@
-const GALERE_BUILD = "819fadcec1c2d35b";
+const GALERE_BUILD = "36f3c54c22e08c15";
 // main.jsx
-import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
 
 // common.jsx
@@ -181,7 +181,8 @@ function skipReason(reason) {
     workspace_disk: "Free space on the project scratch disk was below the installation minimum.",
     workspace_unavailable: "Check the project scratch directory, mount and write permissions on the gateway.",
     cpu: "CPU usage reached the installation limit.",
-    cpu_temperature: "CPU temperature reached the installation limit."
+    cpu_temperature: "CPU temperature reached the installation limit.",
+    codex_quota: "Codex usage reached the current allowance. Check Shared statistics in Stats."
   };
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason;
 }
@@ -488,6 +489,8 @@ function revealFocus(event) {
 }
 function Sheet({ name, heading, close, children, footer, wide = false, inspecting = false, quiet = false }) {
   const ref2 = useRef();
+  const closeButton = useRef();
+  const onSheetFocus = useFocusFallback(closeButton);
   const { pending, recovery } = useApp();
   useLayoutEffect(() => {
     const previous = document.activeElement;
@@ -552,9 +555,10 @@ function Sheet({ name, heading, close, children, footer, wide = false, inspectin
         "aria-modal": "true",
         "aria-label": name,
         ref: ref2,
+        onFocus: onSheetFocus,
         tabIndex: -1
       },
-      /* @__PURE__ */ React.createElement("div", { className: "gl-sheet-top" }, /* @__PURE__ */ React.createElement("h2", null, heading || name), inspecting ? /* @__PURE__ */ React.createElement("button", { type: "button", className: "gl-btn ghost", "aria-label": "Close log", onClick: close }, /* @__PURE__ */ React.createElement(Icon, { name: "close" })) : /* @__PURE__ */ React.createElement(Button, { tone: "ghost", "aria-label": "Close", icon: "close", onClick: close })),
+      /* @__PURE__ */ React.createElement("div", { className: "gl-sheet-top" }, /* @__PURE__ */ React.createElement("h2", null, heading || name), inspecting ? /* @__PURE__ */ React.createElement("button", { ref: closeButton, type: "button", className: "gl-btn ghost", "aria-label": "Close log", onClick: close }, /* @__PURE__ */ React.createElement(Icon, { name: "close" })) : /* @__PURE__ */ React.createElement(Button, { ref: closeButton, tone: "ghost", "aria-label": "Close", icon: "close", onClick: close })),
       !inspecting && /* @__PURE__ */ React.createElement(Message, { quiet }),
       /* @__PURE__ */ React.createElement("div", { className: "gl-sheet-body", tabIndex: recovery ? 0 : void 0, onFocus: revealFocus }, children),
       footer && /* @__PURE__ */ React.createElement("footer", null, footer)
@@ -574,7 +578,7 @@ function EditSheet({ name, dirty, close, save, action, disabled, wide, children 
     children
   );
 }
-function useListFocus(fallback) {
+function useFocusFallback(fallback) {
   const focused = useRef();
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected) return;
@@ -1867,21 +1871,59 @@ import React6, { useLayoutEffect as useLayoutEffect3, useRef as useRef4, useStat
 
 // card-board.mjs
 var currentCard = (r) => !r.closed && r.hold !== "parked";
-var blockedCard = (r) => currentCard(r) && !r.hold && (r.stop === "blocked" || r.stop === "quiet_host" || r.waiting.length > 0 || r.run_state === "verifying");
-var needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait;
+function dependency(r) {
+  const subtasks = r.destination?.operation === "subtasks" && r.unfinished.length > 0;
+  if (subtasks || r.waiting.length) return r.plan ? "umbrella" : "task";
+}
+function intervention(r) {
+  if (r.hold === "controlled") return r.hold;
+  if (r.stop) return r.stop;
+  if (r.run_state === "verifying") return "verifying";
+  const { wait, operation } = r.destination || {};
+  if (operation === "merge" && !r.in_project_queue) return "outsideQueue";
+  if (r.run) return;
+  if (wait) return "Decisions";
+  if (operation === "close") return "close";
+  if ((operation === "subtasks" || operation === "prerequisites") && !dependency(r)) return "checks";
+}
+function split(label2, classify, labels) {
+  return {
+    label: label2,
+    shortcut: label2,
+    match: (r) => currentCard(r) && !!classify(r),
+    parts: Object.entries(labels).map(([shortcut, name]) => ({
+      label: name,
+      shortcut,
+      match: (r) => currentCard(r) && classify(r) === shortcut
+    }))
+  };
+}
+var processing = (r) => currentCard(r) && r.run && r.run_purpose !== "merge" && r.run_state !== "verifying";
 var metrics = [
   { label: "Open cards", match: currentCard, shortcut: "Current" },
-  { label: "Worker slots", slots: true },
-  { label: "Awaiting approval", match: needsApproval, shortcut: "Decisions" },
-  { label: "Blocked or waiting", match: blockedCard, shortcut: "Blocked or waiting" },
-  { label: "Merging", match: (r) => r.in_project_queue }
+  { label: "Processing", match: processing, shortcut: "Processing", slots: true },
+  { label: "Ready to start", match: (r) => currentCard(r) && r.eligible, shortcut: "Ready to start" },
+  { ...split("Dependencies", dependency, { task: "Tasks", umbrella: "Umbrellas" }), showEmpty: true },
+  // The queue also shows parked cards with a hold reason.
+  { label: "Merging", match: (r) => r.in_project_queue },
+  split("Blocked or waiting", intervention, {
+    blocked: "Blocked",
+    stalled: "Stalled",
+    invalid: "Invalid pipeline",
+    Decisions: "Awaiting approval",
+    controlled: "Operator control",
+    quiet_host: "Waiting for quiet host",
+    verifying: "Verifying reply",
+    close: "Awaiting closure",
+    outsideQueue: "Outside project queue",
+    checks: "Pending checks"
+  })
 ];
 var priorityOrder = (a, b) => b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id);
-var shortcuts = metrics.filter((metric) => metric.shortcut);
+var shortcuts = metrics.flatMap((m) => m.shortcut ? [m, ...m.parts || []] : []);
 var defaultFilters = { scope: ["open"], hold: "unparked" };
 var allFilters = { scope: ["open", "closed"] };
 var byFact = {
-  project: (r) => r.project,
   pipeline: (r) => r.active_pipeline,
   step: (r) => r.node,
   worker: (r) => r.destination?.worker,
@@ -1937,15 +1979,15 @@ function matchesFacts(row, filters, matchesWait) {
     return !value || value === (read(row) || "-");
   });
 }
-function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
-  const filters = shortcut?.key === "All" ? allFilters : shortcut ? { ...defaultFilters, project: shortcut.project } : saved;
+function cardBoard(cards, saved, { project, shortcut, query = "", boardQuery = "" } = {}) {
+  const filters = shortcut?.key === "All" ? allFilters : shortcut ? defaultFilters : saved;
   const special = shortcuts.find((metric) => metric.shortcut === shortcut?.key)?.match;
   const matchesWait = waitingFor(cards, filters.prerequisite);
   const customFilters = filters.scope.join() !== "open" || filters.hold !== "unparked" || Object.keys(filters).some((k) => !["scope", "hold"].includes(k) && filters[k]);
   const searching = !!boardQuery.trim();
   const term = searching ? boardQuery : query;
   const rows = cards.filter(
-    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters, matchesWait)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
+    (r) => (searching || (!project || r.project === project) && (!special || special(r)) && matchesFacts(r, filters, matchesWait)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
   ).sort(priorityOrder);
   return { rows, filters, searching, active: !!(query || special || customFilters) };
 }
@@ -1953,23 +1995,46 @@ function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
 // projects.jsx
 function Metric({ metric, project, cards, compact: compact2 }) {
   const { state, go } = useApp();
-  const { label: label2, match, shortcut, slots } = metric;
+  const { label: label2, match, shortcut, slots, parts } = metric;
   const limit = state.settings.global_slots;
-  const count2 = slots ? project.used + " / " + (project.slots ?? project.config.slots) : cards.filter(match).length;
-  const visit = () => {
-    if (shortcut) go("Cards", { project: project.id, key: shortcut });
-    else if (slots) go("Stats", { project: project.id, running: true });
-    else go("Merge Queues", { project: project.id }, project.id);
-  };
-  return compact2 ? /* @__PURE__ */ React6.createElement(
+  const rows = cards.filter(match);
+  const owner = compact2 && projectName(state, project.id);
+  const detail = (title2, count2) => compact2 ? title2 + " " + count2 + " \xB7 " + owner : void 0;
+  const showCards = (key) => go("Cards", { project: project.id, key });
+  const usage = slots && project.used + " / " + (project.slots ?? project.config.slots);
+  return /* @__PURE__ */ React6.createElement("div", { className: "gl-metric" }, /* @__PURE__ */ React6.createElement(
+    "button",
+    {
+      className: "gl-metric-count",
+      "aria-label": compact2 ? label2 + " \xB7 " + owner + " \xB7 " + rows.length : void 0,
+      onClick: () => shortcut ? showCards(shortcut) : go("Merge Queues", { project: project.id })
+    },
+    !compact2 && /* @__PURE__ */ React6.createElement("span", null, label2),
+    /* @__PURE__ */ React6.createElement("strong", null, rows.length)
+  ), slots && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
     "button",
     {
       className: "gl-text-btn",
-      "aria-label": label2 + " \xB7 " + projectName(state, project.id) + " \xB7 " + count2,
-      onClick: visit
+      "aria-label": detail("Stats \xB7 Worker slots", usage),
+      onClick: () => go("Stats", { project: project.id, running: true })
     },
-    count2
-  ) : /* @__PURE__ */ React6.createElement("button", { onClick: visit }, /* @__PURE__ */ React6.createElement("span", null, label2), /* @__PURE__ */ React6.createElement("strong", null, count2), slots && limit > 0 && /* @__PURE__ */ React6.createElement("span", null, "Global \xB7 ", state.global_used, " / ", limit));
+    /* @__PURE__ */ React6.createElement("span", null, "Stats \xB7 Worker slots ", /* @__PURE__ */ React6.createElement("span", { className: "gl-slot-usage" }, usage))
+  ), !compact2 && limit > 0 && /* @__PURE__ */ React6.createElement("span", null, "Global \xB7 ", state.global_used, " / ", limit)), parts?.map((part) => {
+    const count2 = rows.filter(part.match).length;
+    if (!count2 && !metric.showEmpty) return null;
+    return /* @__PURE__ */ React6.createElement(
+      "button",
+      {
+        key: part.shortcut,
+        className: "gl-text-btn",
+        "aria-label": detail(part.label, count2),
+        onClick: () => showCards(part.shortcut)
+      },
+      part.label,
+      " ",
+      count2
+    );
+  }));
 }
 function Resources({ items }) {
   return items.map(({ name, branch }, index) => /* @__PURE__ */ React6.createElement(React6.Fragment, { key: name }, index > 0 && " / ", /* @__PURE__ */ React6.createElement(Link, { url: "https://github.com/" + name }, name), " \xB7 ", branch));
@@ -2019,7 +2084,7 @@ function Projects() {
   const { state, go, open } = useApp();
   const [filters, change] = useState5({});
   const filterButton = useRef4();
-  const onListFocus = useListFocus(filterButton);
+  const onListFocus = useFocusFallback(filterButton);
   const rows = state.projects.filter(
     (p) => (!filters.status || filters.status === (p.paused ? "paused" : "enabled")) && matchesSearch(filters.query || "", p.name, ...state.boards[p.id].resources.flatMap((r) => [r.name, r.branch]))
   );
@@ -2147,8 +2212,13 @@ function tokenUsage({ timeline, start, end, now }, bins = end - start < 3600 ? 3
 function cardReferences(cards, rank) {
   const refs = /* @__PURE__ */ new Map();
   const issues = /* @__PURE__ */ new Map();
+  const sources = /* @__PURE__ */ new Map();
   for (const row of cards) {
     const ref2 = { row, hidden: !rank.has(row.id) };
+    if (row.source) {
+      if (!sources.has(row.project)) sources.set(row.project, /* @__PURE__ */ new Map());
+      sources.get(row.project).set(row.source, ref2);
+    }
     const issue = row.source?.match(/^https:\/\/github\.com\/(.+)\/issues\/(\d+)$/);
     if (issue) {
       const [, repo, number2] = issue;
@@ -2160,11 +2230,19 @@ function cardReferences(cards, rank) {
     }
     refs.set(row.id, ref2);
   }
-  return refs;
+  return { refs, sources };
+}
+function branchRoot(roots, id2) {
+  while (roots.has(id2)) {
+    const parent = roots.get(id2);
+    if (roots.has(parent)) roots.set(id2, roots.get(parent));
+    id2 = parent;
+  }
+  return id2;
 }
 function cardTree(cards, visible) {
   const rank = new Map(visible.map((row, i) => [row.id, i]));
-  const refs = cardReferences(cards, rank);
+  const { refs, sources } = cardReferences(cards, rank);
   const nodes = /* @__PURE__ */ new Map();
   for (const row of visible) {
     const needs = row.dependencies.map((key) => refs.get(key)).filter(Boolean);
@@ -2172,6 +2250,9 @@ function cardTree(cards, visible) {
       row,
       label: refs.get(row.id).label,
       needs,
+      umbrellas: [],
+      sharedItems: [],
+      filteredItems: [],
       children: [],
       shared: [],
       filtered: [],
@@ -2179,19 +2260,45 @@ function cardTree(cards, visible) {
       guides: []
     });
   }
-  const roots = [];
+  const roots = /* @__PURE__ */ new Map();
+  function attach(parent, child) {
+    if (roots.has(child.row.id)) return false;
+    const root = branchRoot(roots, parent.row.id);
+    if (root === child.row.id) return false;
+    roots.set(child.row.id, root);
+    parent.children.push(child);
+    return true;
+  }
+  const plans = cards.filter((row) => row.plan?.children?.length);
+  const priority = (row) => row.closed || row.hold ? 0 : row.plan.priority;
+  const order = (row) => rank.get(row.id) ?? cards.length;
+  plans.sort((a, b) => priority(b) - priority(a) || order(a) - order(b));
+  for (const umbrella of plans) {
+    const parent = nodes.get(umbrella.id);
+    for (const [index, url] of umbrella.plan.children.entries()) {
+      const item = sources.get(umbrella.project)?.get(url);
+      if (!item) continue;
+      const child = nodes.get(item.row.id);
+      child?.umbrellas.push(refs.get(umbrella.id));
+      if (!parent) continue;
+      if (!child) parent.filteredItems.push(item);
+      else if (attach(parent, child)) child.planItem = { position: index + 1, umbrella };
+      else parent.sharedItems.push(item);
+    }
+  }
   for (const node of nodes.values()) {
     const parents = node.needs.filter((ref2) => !ref2.hidden).sort((a, b) => rank.get(a.row.id) - rank.get(b.row.id));
-    if (!parents.length) roots.push(node);
-    else nodes.get(parents[0].row.id).children.push(node);
-    for (const parent of parents.slice(1)) nodes.get(parent.row.id).shared.push(refs.get(node.row.id));
+    for (const ref2 of parents) {
+      const parent = nodes.get(ref2.row.id);
+      if (!attach(parent, node)) parent.shared.push(refs.get(node.row.id));
+    }
   }
   for (const ref2 of refs.values()) {
     if (!ref2.hidden) continue;
     for (const key of ref2.row.dependencies) nodes.get(key)?.filtered.push(ref2);
   }
   const result = [];
-  const stack = roots.reverse();
+  const stack = [...nodes.values()].filter((node) => !roots.has(node.row.id)).reverse();
   while (stack.length) {
     const node = stack.pop();
     result.push(node);
@@ -2243,7 +2350,7 @@ function Topics({ rows, compact: compact2 = false, choose }) {
   )) : /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("span", { className: "gl-topic-count" }, r.posts, " ", /* @__PURE__ */ React7.createElement("span", null, r.posts === 1 ? "post" : "posts")), /* @__PURE__ */ React7.createElement("div", { className: "gl-topic-when" }, /* @__PURE__ */ React7.createElement("span", null, byName(r.author)), /* @__PURE__ */ React7.createElement("time", { dateTime: new Date(r.at * 1e3).toISOString() }, format(r.at, true))))));
 }
 function Inbox({ params, change, choose, create, pages: pages3, page }) {
-  const { state, project } = useApp();
+  const { state, project, destination } = useApp();
   const before = pages3.at(-1);
   const data = useQuery(
     "forum.list",
@@ -2252,6 +2359,7 @@ function Inbox({ params, change, choose, create, pages: pages3, page }) {
     params.query ? 200 : 0
   );
   const link = params.card || params.repair;
+  const cardName = params.card && (state.cards.find((c) => c.id === params.card)?.name || data?.rows[0]?.card_name || destination.cardName);
   const audience = params.unread ? "unread" : params.mine ? "mine" : "all";
   const filtered = link || params.project !== void 0 || params.query || params.status !== "open" || audience !== "all";
   return /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Heading, { name: "Forum" }, /* @__PURE__ */ React7.createElement(Doc, { topic: "forum" }, "How mentions work"), /* @__PURE__ */ React7.createElement(
@@ -2307,7 +2415,7 @@ function Inbox({ params, change, choose, create, pages: pages3, page }) {
       onClick: () => create({ project: params.project ?? project?.id ?? "", card: params.card, repair: params.repair })
     },
     "New topic"
-  )), link && /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, params.card && /* @__PURE__ */ React7.createElement(Tag, null, "Card ", /* @__PURE__ */ React7.createElement(CardRef, { name: state.cards.find((c) => c.id === params.card)?.name })), params.repair && /* @__PURE__ */ React7.createElement(Tag, null, "Repair ", id(params.repair))), /* @__PURE__ */ React7.createElement(Panel, null, !data ? /* @__PURE__ */ React7.createElement(Empty, null, "Loading topics\u2026") : data.rows.length ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("div", { className: "gl-topic-row gl-topic-head", "aria-hidden": "true" }, /* @__PURE__ */ React7.createElement("span", null, "Topic"), /* @__PURE__ */ React7.createElement("span", null, "Posts"), /* @__PURE__ */ React7.createElement("span", null, "Last post")), /* @__PURE__ */ React7.createElement(Topics, { rows: data.rows, choose })) : /* @__PURE__ */ React7.createElement(Empty, null, filtered || before ? "No topics match these filters." : /* @__PURE__ */ React7.createElement(React7.Fragment, null, "No open topics. Choose New topic to ask Staff about a card, a run or your installation."))), /* @__PURE__ */ React7.createElement(ListPages, { noun: "topics", pages: pages3, move: page, next: data?.before }));
+  )), link && /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, params.card && /* @__PURE__ */ React7.createElement(Tag, null, "Card ", /* @__PURE__ */ React7.createElement(CardRef, { name: cardName })), params.repair && /* @__PURE__ */ React7.createElement(Tag, null, "Repair ", id(params.repair))), /* @__PURE__ */ React7.createElement(Panel, null, !data ? /* @__PURE__ */ React7.createElement(Empty, null, "Loading topics\u2026") : data.rows.length ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("div", { className: "gl-topic-row gl-topic-head", "aria-hidden": "true" }, /* @__PURE__ */ React7.createElement("span", null, "Topic"), /* @__PURE__ */ React7.createElement("span", null, "Posts"), /* @__PURE__ */ React7.createElement("span", null, "Last post")), /* @__PURE__ */ React7.createElement(Topics, { rows: data.rows, choose })) : /* @__PURE__ */ React7.createElement(Empty, null, filtered || before ? "No topics match these filters." : /* @__PURE__ */ React7.createElement(React7.Fragment, null, "No open topics. Choose New topic to ask Staff about a card, a run or your installation."))), /* @__PURE__ */ React7.createElement(ListPages, { noun: "topics", pages: pages3, move: page, next: data?.before }));
 }
 function delayReason(state, project, member) {
   const local = member.endsWith("Manager");
@@ -2323,6 +2431,8 @@ function delayReason(state, project, member) {
   return "";
 }
 function CardPicker({ cards, card, locked, choose }) {
+  const { destination } = useApp();
+  const linkedName = card === destination.card && destination.cardName;
   return /* @__PURE__ */ React7.createElement(
     Input,
     {
@@ -2333,7 +2443,7 @@ function CardPicker({ cards, card, locked, choose }) {
       options: [
         ["", cards ? "No linked card" : "Loading cards\u2026"],
         ...(cards || []).map((c) => [c.id, cardLabel(c)]),
-        ...card && !cards?.some((c) => c.id === card) ? [[card, "Linked card"]] : []
+        ...card && !cards?.some((c) => c.id === card) ? [[card, linkedName || "Linked card"]] : []
       ]
     }
   );
@@ -2681,12 +2791,11 @@ function Forum() {
   const [params, filter] = useState6(() => {
     if (destination?.filters) return destination.filters;
     const { card, repair } = destination || {};
-    const which = card ? state.cards.find((c) => c.id === card) : state.repairs.find((r) => r.id === repair);
     return {
       status: card || repair || state.forum.closed_unread ? "all" : "open",
       card,
       repair,
-      project: which?.project
+      project: card ? destination.project : state.repairs.find((r) => r.id === repair)?.project
     };
   });
   const [pages3, page] = useState6([]);
@@ -3448,32 +3557,58 @@ function TreeLines({ depth, guides }) {
   if (!depth) return null;
   return /* @__PURE__ */ React9.createElement("span", { "aria-hidden": "true", className: "gl-tree-lines" }, guides.map((level) => /* @__PURE__ */ React9.createElement("span", { key: level, style: { "--level": level } })), /* @__PURE__ */ React9.createElement("span", { className: guides.at(-1) === depth ? "gl-tree-join" : "gl-tree-elbow" }));
 }
-function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, span }) {
+function relationshipDescription(row, umbrellas, needs) {
+  const count2 = row.plan?.children?.length;
+  const names3 = (refs) => refs.map((ref2) => cardLabel(ref2.row)).join(", ");
+  return [
+    count2 && "Umbrella with " + count2 + (count2 === 1 ? " plan item" : " plan items"),
+    umbrellas.length && "In the plan for " + names3(umbrellas),
+    needs.length && "Depends on " + names3(needs)
+  ].filter(Boolean).join(". ") || void 0;
+}
+function CardReferences({
+  row,
+  depth,
+  guides,
+  umbrellas,
+  sharedItems,
+  filteredItems,
+  needs,
+  shared,
+  filtered,
+  hasChildren,
+  span
+}) {
   const { open } = useApp();
   const level = depth + 1;
   const lines = [
-    { relation: "Prerequisites", refs: needs.filter((ref2) => ref2.hidden) },
-    { relation: "Also needed by", refs: shared, visible: true },
-    { relation: "Dependents", refs: filtered }
+    { relation: "Umbrellas", link: "Umbrella for", refs: umbrellas.filter((ref2) => ref2.hidden), plan: true },
+    { relation: "Also includes", link: "Plan item of", refs: sharedItems, visible: true },
+    { relation: "Plan items", link: "Plan item of", refs: filteredItems, plan: true },
+    { relation: "Prerequisites", link: "Prerequisite for", refs: needs.filter((ref2) => ref2.hidden) },
+    { relation: "Also needed by", link: "Depends on", refs: shared, visible: true },
+    { relation: "Dependents", link: "Depends on", refs: filtered }
   ].filter(({ refs }) => refs.length);
-  function links(refs) {
-    return refs.map(({ row }, i) => /* @__PURE__ */ React9.createElement(React9.Fragment, { key: row.id }, i > 0 && ", ", /* @__PURE__ */ React9.createElement(
+  function links(refs, description2) {
+    return refs.map(({ row: row2 }, i) => /* @__PURE__ */ React9.createElement(React9.Fragment, { key: row2.id }, i > 0 && ", ", /* @__PURE__ */ React9.createElement(
       "button",
       {
         className: "gl-text-btn",
-        title: row.title,
-        "aria-label": "Open " + row.name + " \xB7 " + row.title,
-        onClick: () => open("card", { card: row.id })
+        title: row2.title,
+        "aria-label": "Open " + row2.name + " \xB7 " + row2.title,
+        "aria-description": description2,
+        onClick: () => open("card", { card: row2.id })
       },
-      row.name
+      row2.name
     )));
   }
-  function filteredLinks(refs) {
-    const active = refs.filter(({ row }) => !row.closed);
-    const closed2 = refs.filter(({ row }) => row.closed);
-    return /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Filtered ", active.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "open ", links(active)), active.length > 0 && closed2.length > 0 && ", ", closed2.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "closed ", links(closed2)));
+  function filteredLinks(refs, description2) {
+    const active = refs.filter(({ row: row2 }) => !row2.closed);
+    const closed2 = refs.filter(({ row: row2 }) => row2.closed);
+    return /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Filtered ", active.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "open ", links(active, description2 + " \xB7 Filtered open")), active.length > 0 && closed2.length > 0 && ", ", closed2.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, "closed ", links(closed2, description2 + " \xB7 Filtered closed")));
   }
-  return lines.map(({ relation, refs, visible }, i) => {
+  return lines.map(({ relation, link, refs, visible, plan }, i) => {
+    const description2 = link + " " + row.name;
     const more = i < lines.length - 1 || hasChildren;
     return /* @__PURE__ */ React9.createElement(
       "tr",
@@ -3484,12 +3619,12 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
         title: relation,
         "aria-description": relation
       },
-      /* @__PURE__ */ React9.createElement("td", { colSpan: span }, /* @__PURE__ */ React9.createElement(TreeLines, { depth: level, guides: more ? [...guides, level] : guides }), /* @__PURE__ */ React9.createElement("p", null, visible ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, relation, " ", links(refs)) : filteredLinks(refs)))
+      /* @__PURE__ */ React9.createElement("td", { colSpan: span }, /* @__PURE__ */ React9.createElement(TreeLines, { depth: level, guides: more ? [...guides, level] : guides }), /* @__PURE__ */ React9.createElement("p", null, plan && /* @__PURE__ */ React9.createElement(React9.Fragment, null, relation, " \xB7 "), visible ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, relation, " ", links(refs, description2)) : filteredLinks(refs, description2)))
     );
   });
 }
 function FactFilters({ filters, change, cards }) {
-  const { state } = useApp();
+  const { state, projectScope } = useApp();
   const boards = Object.values(state.boards);
   const names3 = (key) => boards.flatMap((b) => b[key]);
   function choices2(key, names4 = [], describe2 = (v) => v) {
@@ -3498,7 +3633,7 @@ function FactFilters({ filters, change, cards }) {
   }
   const check = (v) => state.catalog.checks[v]?.title || v;
   const pipelines = state.projects.flatMap((p) => p.pipelines);
-  const prerequisites = prerequisiteOptions(cards, filters);
+  const prerequisites = prerequisiteOptions(cards, { ...filters, project: projectScope });
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
     prerequisites.set(filters.prerequisite, null);
   return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
@@ -3509,7 +3644,6 @@ function FactFilters({ filters, change, cards }) {
       change: (scope) => change({ ...filters, scope })
     }
   ), /* @__PURE__ */ React9.createElement("div", { className: "gl-list-options gl-card-filters" }, /* @__PURE__ */ React9.createElement(FilterFields, { values: filters, change, fields: [
-    { key: "project", label: "Project", options: [["", "All projects"], ...projectOptions(state)] },
     { key: "pipeline", label: "Pipeline", options: [
       ["", "All pipelines"],
       ...choices2("pipeline", pipelines)
@@ -3571,7 +3705,7 @@ function FactFilters({ filters, change, cards }) {
   ] })));
 }
 function Cards() {
-  const { state, open, destination, ctx, cardQuery, setCardQuery } = useApp();
+  const { state, open, projectScope, destination, ctx, cardQuery, setCardQuery } = useApp();
   const cards = state.allCards;
   const disk = useQuery("workspace_usage", { project: "" }, 6e4);
   const [boardQuery, setBoardQuery] = useState7("");
@@ -3581,10 +3715,8 @@ function Cards() {
   const storageKey = "cardFacts.all";
   const [view, setView] = useState7(() => {
     const saved = ctx.storage.get(storageKey, defaultView);
-    const owner = saved.filters.project;
-    if (owner && !state.projects.some((p) => p.id === owner))
-      return { ...saved, filters: { ...saved.filters, project: "" } };
-    return saved;
+    const { project, ...filters2 } = saved.filters;
+    return { ...saved, filters: filters2 };
   });
   const [shortcut, choose] = useState7(destination);
   const query = shortcut ? shortcut.query || "" : cardQuery;
@@ -3592,8 +3724,14 @@ function Cards() {
     if (shortcut) choose({ ...shortcut, query: value });
     else setCardQuery(value);
   }
-  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
-  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton);
+  const visibleShortcuts = shortcuts.filter((m) => metrics.includes(m) || m.shortcut === "Decisions" || m.shortcut === destination?.key);
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, {
+    project: projectScope,
+    shortcut,
+    query,
+    boardQuery
+  });
+  const onListFocus = useFocusFallback(searching ? toolbarSearch : filterButton);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
   function applyToolbarSearch(value, target = toolbarSearch) {
     target.current.focus();
@@ -3610,7 +3748,7 @@ function Cards() {
     update({ filters: filters2 });
   }
   const newCard = () => {
-    const project = state.projects.length === 1 ? state.project.id : filters.project;
+    const project = state.projects.length === 1 ? state.project.id : projectScope;
     if (project && state.boards[project]) open("edit", { project });
     else open("chooseProject");
   };
@@ -3622,7 +3760,7 @@ function Cards() {
     Heading,
     {
       name: "Cards",
-      note: /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Open a card to check its ", /* @__PURE__ */ React9.createElement(Doc, { topic: "status" }, "workflow"), " or", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "conversation" }, "talk to a Worker"), ".", " ", tree ? "Each branch starts with a prerequisite." : "Higher priorities run first.")
+      note: /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Open a card to check its ", /* @__PURE__ */ React9.createElement(Doc, { topic: "status" }, "workflow"), " or", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "conversation" }, "talk to a Worker"), ".", " ", tree ? "Branches show plan items under umbrellas and dependents under prerequisites." : "Higher priorities run first.")
     },
     /* @__PURE__ */ React9.createElement("div", { className: "gl-switch", role: "group", "aria-label": "Cards view" }, /* @__PURE__ */ React9.createElement("button", { autoFocus: !!destination && !tree, "aria-pressed": !tree, onClick: () => update({ tree: false }) }, "List"), /* @__PURE__ */ React9.createElement("button", { autoFocus: !!destination && tree, "aria-pressed": tree, onClick: () => update({ tree: true }) }, "Tree")),
     /* @__PURE__ */ React9.createElement(
@@ -3660,12 +3798,12 @@ function Cards() {
           onChange: search
         }
       ),
-      /* @__PURE__ */ React9.createElement("div", { className: "gl-row gl-list-shortcuts" }, shortcuts.map(({ shortcut: key, label: name }) => /* @__PURE__ */ React9.createElement(
+      /* @__PURE__ */ React9.createElement("div", { className: "gl-row gl-list-shortcuts" }, visibleShortcuts.map(({ shortcut: key, label: name }) => /* @__PURE__ */ React9.createElement(
         Button,
         {
           key,
           "aria-pressed": shortcut?.key === key,
-          onClick: () => choose(shortcut?.key === key ? null : { key, project: filters.project, query })
+          onClick: () => choose(shortcut?.key === key ? null : { key, query })
         },
         name
       ))),
@@ -3706,17 +3844,17 @@ function Cards() {
       rowStyle: ({ depth }) => tree ? { "--depth": depth } : void 0,
       after: tree ? ({ children, ...entry }) => /* @__PURE__ */ React9.createElement(CardReferences, { ...entry, span, hasChildren: children.length > 0 }) : void 0,
       columns: [
-        { label: "Card", render: ({ row, label: label2, depth, needs, guides }) => /* @__PURE__ */ React9.createElement(React9.Fragment, null, tree && /* @__PURE__ */ React9.createElement(TreeLines, { depth, guides }), /* @__PURE__ */ React9.createElement(
+        { label: "Card", render: ({ row, label: label2, depth, needs, guides, umbrellas, planItem }) => /* @__PURE__ */ React9.createElement(React9.Fragment, null, tree && /* @__PURE__ */ React9.createElement(TreeLines, { depth, guides }), /* @__PURE__ */ React9.createElement(
           "button",
           {
             className: "gl-name",
             onClick: () => open("card", { card: row.id }),
             "aria-label": "Open card " + (label2 ? label2 + " " : "") + row.title,
-            "aria-description": needs?.length ? "Depends on " + needs.map((ref2) => cardLabel(ref2.row)).join(", ") : void 0
+            "aria-description": tree ? relationshipDescription(row, umbrellas, needs) : void 0
           },
           label2 && /* @__PURE__ */ React9.createElement("span", { className: "gl-issue-number" }, label2, " "),
           row.title
-        ), /* @__PURE__ */ React9.createElement("p", null, projectName(state, row.project), " \xB7 ", /* @__PURE__ */ React9.createElement(CardRef, { name: row.name }), " \xB7 Disk ", cardDisk(disk, row.id), isGoal(row) ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", !tree && row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")) },
+        ), /* @__PURE__ */ React9.createElement("p", null, projectName(state, row.project), " \xB7 ", /* @__PURE__ */ React9.createElement(CardRef, { name: row.name }), " \xB7 Disk ", cardDisk(disk, row.id), isGoal(row) ? " \xB7 Umbrella" : !tree && row.position ? " \xB7 Plan item " + row.position : "", planItem && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " \xB7 Plan item ", planItem.position, " of ", planItem.umbrella.name), tree && needs.length > 0 && /* @__PURE__ */ React9.createElement(React9.Fragment, null, " \xB7 Depends on ", needs.map((ref2) => ref2.row.name).join(", ")), !tree && row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")) },
         ...columns.map((key) => ({
           key,
           label: columnTitle(key),
@@ -3884,7 +4022,7 @@ function CardEditor({ row }) {
     }
     act(row ? "card.edit" : "card.create", { project: project.id, card: row?.id, ...fields }, (created) => {
       close();
-      if (!row) open("card", { card: created });
+      if (!row) open("card", { card: created, project: project.id });
     });
   };
   const pipelines = Object.keys(project.config.pipelines).filter(
@@ -4089,6 +4227,65 @@ function NextAction({ row, queued, terminal }) {
   }
   return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React9.createElement("h4", null, "What happens next"), /* @__PURE__ */ React9.createElement("div", null, advice(), " ", (wait === "delivery" || wait === "objective" || integrating || operation === "close") && /* @__PURE__ */ React9.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), (row.stop || row.hold === "parked" || row.closed) && /* @__PURE__ */ React9.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.waiting.length > 0 && /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "How dependencies work"), operation === "subtasks" && /* @__PURE__ */ React9.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React9.createElement(Doc, { topic: "reports" }, "How report decisions work")), wait === "objective" && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.source }, "Open umbrella issue"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read latest review"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.plan }, "Read plan")), report && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React9.createElement(Link, { url: row.links.proposal }, wait === "proposal" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React9.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React9.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && (wait || operation || row.hold || row.stop || row.run) && !row.closed && /* @__PURE__ */ React9.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React9.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 System."), row.reason && /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
+function QuietHost({ row, run }) {
+  const { act, close } = useApp();
+  const [busy, setBusy] = useState7("");
+  const [pinned, setPinned] = useState7(false);
+  const [cpus, setCpus] = useState7("");
+  const [peak, setPeak] = useState7("");
+  const ids = cpus.split(",").map((part) => part.trim());
+  const validIds = ids.length <= 64 && ids.every((id2) => /^\d+$/.test(id2) && Number(id2) <= 65535);
+  const validBusy = busy > 0 && busy <= 65536;
+  const validPeak = peak !== "" && peak >= 0 && peak < 100;
+  const submit = () => {
+    const limits2 = { max_busy_cpus: busy };
+    if (pinned) limits2.per_cpu = { ids: ids.map(Number), max_percent: peak };
+    act("card.quiet_host", { project: row.project, card: row.id, run, limits: limits2 }, close);
+  };
+  return /* @__PURE__ */ React9.createElement(
+    Sheet,
+    {
+      name: "Wait for a quiet host",
+      close,
+      footer: /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Button, { onClick: close }, "Cancel"), /* @__PURE__ */ React9.createElement(Button, { tone: "primary", disabled: !validBusy || pinned && (!validIds || !validPeak), onClick: submit }, "Start waiting"))
+    },
+    /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, cardLabel(row)), /* @__PURE__ */ React9.createElement("p", null, row.reason), /* @__PURE__ */ React9.createElement("p", null, "Use this only when CPU load is the sole blocker. After a quiet two-second sample, Gal\xE8re resumes the same session with its saved work. The original benchmark rules still apply."), /* @__PURE__ */ React9.createElement(
+      Input,
+      {
+        label: "Maximum busy CPUs",
+        note: "Use the total across the host. For example, 1 means 12.5% overall on eight logical CPUs.",
+        type: "number",
+        step: "any",
+        min: 0,
+        max: 65536,
+        value: busy,
+        onChange: setBusy,
+        error: busy !== "" && !validBusy && "Enter a value above 0 and at most 65536."
+      }
+    ), /* @__PURE__ */ React9.createElement(Check, { checked: pinned, onChange: setPinned }, "Also check individual CPUs"), pinned && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
+      Input,
+      {
+        label: "Logical CPU IDs",
+        note: "Enter up to 64 IDs separated by commas.",
+        value: cpus,
+        onChange: setCpus,
+        error: cpus && !validIds && "Use up to 64 whole numbers from 0 to 65535."
+      }
+    ), /* @__PURE__ */ React9.createElement(
+      Input,
+      {
+        label: "Maximum use per selected CPU (%)",
+        type: "number",
+        step: "any",
+        min: 0,
+        max: 100,
+        value: peak,
+        onChange: setPeak,
+        error: peak !== "" && !validPeak && "Enter a percentage from 0 up to but excluding 100."
+      }
+    )))
+  );
+}
 function RestartCard({ row, restart }) {
   const { act, close } = useApp();
   const [step, setStep] = useState7("");
@@ -4125,6 +4322,7 @@ function CardSheet({ card, target }) {
   const disk = useQuery("workspace_usage", { card }, 15e3);
   if (!data) return /* @__PURE__ */ React9.createElement(Sheet, { name: "Loading card", close });
   const row = data.card;
+  const forumLink = { card, project: row.project, cardName: row.name };
   const saved = data.saved_workspaces || [];
   const evidence = data.saved_evidence || [];
   const send = (action, extra = {}, done) => act("card." + action, { project: row.project, card, ...extra }, done);
@@ -4211,7 +4409,7 @@ function CardSheet({ card, target }) {
         onClick: () => send("release")
       },
       "Return to workflow"
-    ) : !held && !row.closed && data.sessions.length > 0 && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("take") }, "Take control"), !held && !row.run && row.stop && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("retry") }, "Retry step"), !held && !row.source && !row.stop && row.destination?.wait === "delivery" && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
+    ) : !held && !row.closed && data.sessions.length > 0 && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("take") }, "Take control"), !held && !row.run && row.stop && /* @__PURE__ */ React9.createElement(Button, { onClick: () => send("retry") }, "Retry step"), data.quiet_host_run && /* @__PURE__ */ React9.createElement(Button, { onClick: () => open("quietHost", { row, run: data.quiet_host_run }) }, "Wait for a quiet host"), !held && !row.source && !row.stop && row.destination?.wait === "delivery" && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
       Button,
       {
         onClick: () => ask(
@@ -4264,13 +4462,13 @@ function CardSheet({ card, target }) {
           {
             tone: "small",
             icon: "plus",
-            onClick: () => go("Forum", { create: true, card, project: row.project })
+            onClick: () => go("Forum", { ...forumLink, create: true })
           },
           "New topic"
         )
       },
       /* @__PURE__ */ React9.createElement(Topics, { rows: data.topics.rows, compact: true }),
-      data.topics.before && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Forum", { card }) }, "All topics for this card"))
+      data.topics.before && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Forum", forumLink) }, "All topics for this card"))
     ),
     /* @__PURE__ */ React9.createElement("div", { ref: sessions, tabIndex: -1, "aria-label": "Sessions and runs", role: "region" }, /* @__PURE__ */ React9.createElement(
       Panel,
@@ -4402,6 +4600,7 @@ function Session({ run, card, info }) {
         to: "Technician",
         run: meta.id,
         card: row?.id,
+        cardName: row?.name,
         project: meta.project
       })
     },
@@ -4579,6 +4778,9 @@ var titles = {
   floor_mib: "Available memory floor (MiB)",
   disk_floor_mib: "Free disk floor (MiB)",
   ceiling: "CPU ceiling (%)",
+  quota_window: "Codex window",
+  used_percent: "Quota used (%)",
+  threshold_percent: "Allowed so far (%)",
   cpu_percent: "CPU usage (%)",
   hottest_cpu_c: "Hottest CPU sensor (\xB0C)",
   temperature_limit_c: "CPU temperature limit (\xB0C)",
@@ -4587,6 +4789,7 @@ var titles = {
   available_mib: "Available memory (MiB)"
 };
 function reasonLabel(reason) {
+  if (reason === "codex_quota") return "Codex quota allowance reached";
   if (reason === "workspace_disk") return "Low free space on the project scratch disk";
   if (reason === "workspace_unavailable") return "Project scratch directory unavailable";
   return reason === "cpu" ? "CPU" : String(reason);
@@ -4621,7 +4824,6 @@ function taskHint(card, report, disk) {
 function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe: describe2, lines }) {
   const [selected, select] = useState9();
   const span = stats.end - stats.start;
-  const gap = 180;
   const x = (at2) => (at2 - stats.start) * 1e3 / span;
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value));
   const height = 46;
@@ -4630,16 +4832,16 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
   const limitY = y(threshold);
   const paths = React11.useMemo(() => {
     if (areas) return areas;
-    return (lines || [{ color }]).map(({ name, color: color2 }) => {
+    return (lines || [{ color }]).map(({ name, color: color2, dashed }) => {
       let d = "";
       let previous;
-      for (const [at2, value, gapBefore, channels] of points) {
+      for (const [at2, value, gapBefore, channels, maxGap = 180] of points) {
         const v = name ? channels[name] : value;
         if (v == null) {
           previous = void 0;
           continue;
         }
-        if (previous == null || gapBefore || at2 - previous > gap) d += "M" + x(at2) + " " + y(v) + "h0.3";
+        if (previous == null || gapBefore || at2 - previous > maxGap) d += "M" + x(at2) + " " + y(v) + "h0.3";
         else d += "L" + x(at2) + " " + y(v);
         previous = at2;
       }
@@ -4651,6 +4853,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
           fill: "none",
           stroke: color2,
           strokeWidth: "1.8",
+          strokeDasharray: dashed ? "5 3" : void 0,
           vectorEffect: "non-scaling-stroke",
           strokeLinejoin: "round",
           strokeLinecap: "round"
@@ -4676,7 +4879,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     }
     select(best);
   };
-  return /* @__PURE__ */ React11.createElement("div", { className: "gl-axis-row" }, /* @__PURE__ */ React11.createElement("div", null, /* @__PURE__ */ React11.createElement("b", null, caption), /* @__PURE__ */ React11.createElement("p", null, lines ? "Max " + reading : reading)), /* @__PURE__ */ React11.createElement(
+  return /* @__PURE__ */ React11.createElement("div", { className: "gl-axis-row" }, /* @__PURE__ */ React11.createElement("div", null, /* @__PURE__ */ React11.createElement("b", null, caption), /* @__PURE__ */ React11.createElement("p", null, lines && !describe2 ? "Max " + reading : reading)), /* @__PURE__ */ React11.createElement(
     "div",
     {
       className: lines ? "gl-track gl-sensor-track" : "gl-track",
@@ -4871,12 +5074,13 @@ function TokenChart({ stats, color }) {
     }
   );
 }
-function QuotaCharts({ stats }) {
+function QuotaCharts({ stats, allowance, pollMinutes }) {
   const samples = stats.samples;
   if (!samples.some((s) => s.quotas?.codex)) return null;
-  return /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("div", { className: "gl-group" }, "Codex quota remaining \xB7 shared"), ["primary", "secondary"].map((key) => {
+  return /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("div", { className: "gl-group" }, allowance ? "Codex quota used \xB7 shared \xB7 " + count(allowance) + "% allowance" : "Codex quota remaining \xB7 shared"), ["primary", "secondary"].map((key) => {
     const points = [];
-    let minutes;
+    let minutes, reset;
+    let max = 100;
     let missing = false;
     for (const sample of samples) {
       const window2 = sample.quotas?.codex?.[key];
@@ -4884,12 +5088,19 @@ function QuotaCharts({ stats }) {
         missing = true;
         continue;
       }
-      points.push([sample.at, window2.remaining, missing || minutes !== window2.minutes]);
+      const gap = missing || minutes !== window2.minutes || reset !== window2.resets_at;
+      const values = { Used: 100 - window2.remaining, "Allowed so far": window2.threshold };
+      const cadence = sample.poll_seconds ?? (pollMinutes || 1) * 60;
+      points.push([sample.at, window2.remaining, gap, values, cadence + 15]);
+      max = Math.max(max, window2.threshold ?? 0);
+      reset = window2.resets_at;
       minutes = window2.minutes;
       missing = false;
     }
     if (!points.length && key === "secondary") return null;
     const duration2 = minutes && interval(minutes * 60);
+    const color = key === "primary" ? "var(--gl-blue)" : "var(--gl-green)";
+    const paced = allowance > 0 && points.length > 0;
     return /* @__PURE__ */ React11.createElement(
       Chart,
       {
@@ -4898,8 +5109,13 @@ function QuotaCharts({ stats }) {
         points,
         caption: "Codex " + key + (duration2 ? " \xB7 " + duration2 : ""),
         unit: "%",
-        color: key === "primary" ? "var(--gl-blue)" : "var(--gl-green)",
-        max: 100
+        color,
+        max,
+        lines: paced ? [
+          { name: "Used", color },
+          { name: "Allowed so far", color: "var(--gl-red)", dashed: true }
+        ] : void 0,
+        describe: paced ? (i) => count(points.at(i)[1]) + " % remaining" : void 0
       }
     );
   }));
@@ -5139,7 +5355,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
       name: "Timeline",
       sub: "Select a block or mark for details. Focus a lane and press Enter to inspect its events."
     },
-    /* @__PURE__ */ React11.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React11.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React11.createElement("p", null, "Select a project name on the left to fold or expand it. Within each project, use Tasks for cards, Runs for scheduled jobs and Stats for Worker slots. Press Enter or Space to toggle a heading. Use Shared statistics to hide or show token estimates, remaining quota and machine health together. Folding leaves token totals unchanged."), /* @__PURE__ */ React11.createElement("p", null, "Thin lines on a task mark status changes. Inspect one to see what changed and who initiated it. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. Overlapping Workers appear on separate tracks. Folding Tasks or Runs keeps their runs in Stats. Staff use no slots."), /* @__PURE__ */ React11.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the card name to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card scratch directory across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React11.createElement("p", null, "Lane counts include whole overlapping runs. Press Enter on a lane to inspect each turn. A question mark flags an incomplete or uncertain count in a short block. Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React11.createElement("p", null, "Machine charts show the latest value in the interval. Dashed red lines start with the current limits from Settings \u2192 System, even in earlier intervals. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values. When CPU sensors are available, the temperature chart shows each sensor and reports the hottest reading at the selected time."))),
+    /* @__PURE__ */ React11.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React11.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React11.createElement("p", null, "Select a project name on the left to fold or expand it. Within each project, use Tasks for cards, Runs for scheduled jobs and Stats for Worker slots. Press Enter or Space to toggle a heading. Use Shared statistics to hide or show token estimates, remaining quota and machine health together. Folding leaves token totals unchanged."), /* @__PURE__ */ React11.createElement("p", null, "Thin lines on a task mark status changes. Inspect one to see what changed and who initiated it. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. Overlapping Workers appear on separate tracks. Folding Tasks or Runs keeps their runs in Stats. Staff use no slots."), /* @__PURE__ */ React11.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the card name to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card scratch directory across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React11.createElement("p", null, "Lane counts include whole overlapping runs. Press Enter on a lane to inspect each turn. A question mark flags an incomplete or uncertain count in a short block. Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window. With an allowance in Settings \u2192 System, compare usage with the dashed red line showing how much is allowed so far."), /* @__PURE__ */ React11.createElement("p", null, "Machine charts show the latest value in the interval. Dashed red lines start with the current limits from Settings \u2192 System, even in earlier intervals. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values. When CPU sensors are available, the temperature chart shows each sensor and reports the hottest reading at the selected time."))),
     !stats.timeline.length && /* @__PURE__ */ React11.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React11.createElement("p", null, "No events here yet. Try a longer interval or check the project\u2019s schedules.")),
     /* @__PURE__ */ React11.createElement("div", { className: "gl-legend" }, [...colors.keys()].map((name) => /* @__PURE__ */ React11.createElement("span", { key: name }, /* @__PURE__ */ React11.createElement("i", { style: { background: color(name) } }), label(name))), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-stripe" }), "Waiting"), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-status" }), "Status change"), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-ref" }), "Refused"), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-skip" }), "Skipped")),
     /* @__PURE__ */ React11.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React11.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React11.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React11.createElement("div", null, "Local time"), /* @__PURE__ */ React11.createElement("div", null, axis.map((n) => /* @__PURE__ */ React11.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), projects.map((proj) => /* @__PURE__ */ React11.createElement(
@@ -5160,7 +5376,14 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
         folded: folded.shared,
         onToggle: () => setFolded({ ...folded, shared: !folded.shared })
       },
-      () => /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React11.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React11.createElement(HealthCharts, { stats, projects, limits: state.settings }))
+      () => /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React11.createElement(
+        QuotaCharts,
+        {
+          stats,
+          allowance: state.settings.codex_allowance_percent,
+          pollMinutes: state.cron.minutes
+        }
+      ), /* @__PURE__ */ React11.createElement(HealthCharts, { stats, projects, limits: state.settings }))
     )))
   );
 }
@@ -5170,7 +5393,7 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project, run
   const stats = { ...data, disk, runningOnly };
   const [selected, select] = useState9();
   const [group, showGroup] = useState9();
-  const onTaskFocus = useListFocus(runningFilter);
+  const onTaskFocus = useFocusFallback(runningFilter);
   return /* @__PURE__ */ React11.createElement(React11.Fragment, null, list ? /* @__PURE__ */ React11.createElement(TimelineList, { stats, projects, select }) : /* @__PURE__ */ React11.createElement(
     TimelineGraph,
     {
@@ -5361,9 +5584,7 @@ function Replies({ stats, projects }) {
 var timeWindow = new Intl.DateTimeFormat(void 0, { dateStyle: "short", timeStyle: "short" });
 var tabs = ["Timeline", "Events", "Usage", "Replies", "Runs and skips", "Event journal"];
 function Stats() {
-  const { state, destination } = useApp();
-  const [selected, setScope] = useState9(destination?.project || "");
-  const scope = state.boards[selected] ? selected : "";
+  const { state, destination, projectScope: scope } = useApp();
   const [span, zoom] = useState9(21600);
   const [step, shift] = useState9(0);
   const [view, set] = useState9(destination?.tab || "Timeline");
@@ -5381,8 +5602,7 @@ function Stats() {
       focusOnMount: !!destination?.running,
       items: tabs,
       selected: view,
-      choose: set,
-      context: /* @__PURE__ */ React11.createElement("select", { "aria-label": "Project", value: scope, onChange: (e) => setScope(e.target.value) }, /* @__PURE__ */ React11.createElement("option", { value: "" }, "All projects"), projectOptions(state).map(([id2, name]) => /* @__PURE__ */ React11.createElement("option", { key: id2, value: id2 }, name)))
+      choose: set
     },
     /* @__PURE__ */ React11.createElement("h2", { className: "gl-sr" }, "Stats \xB7 ", view),
     !history && /* @__PURE__ */ React11.createElement("div", { className: "gl-row gl-time-window" }, /* @__PURE__ */ React11.createElement("div", { className: "gl-row gl-range" }, /* @__PURE__ */ React11.createElement(
@@ -6132,6 +6352,7 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
     "Delete"
   ), /* @__PURE__ */ React15.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React15.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React15.createElement(Button, { tone: "primary", disabled: invalid, onClick: () => commit(false) }, d.installation ? "Save changes" : "Apply to draft"));
 }
+var defaultGoal = (cfg, catalog, role) => cfg?.prompt_templates?.["role_" + role.toLowerCase()]?.replaceAll("\\{{", "{{") ?? catalog.role_prompts[role];
 function AgentForm({ model, data, profile }) {
   const { act, read, state } = useApp();
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model);
@@ -6222,7 +6443,7 @@ function AgentForm({ model, data, profile }) {
       patch.effort = supported.includes("high") ? "high" : supported[0] || "none";
     update(patch);
   };
-  const roleDefault = state.catalog.role_prompts[d.value.role] || "";
+  const roleDefault = !isStaff && defaultGoal(d.cfg, state.catalog, d.value.role);
   const renaming = d.name.trim() !== d.original;
   const save = d.installation ? () => act(
     "settings",
@@ -6260,7 +6481,7 @@ function AgentForm({ model, data, profile }) {
           editGoal(false);
           update({
             role,
-            ...!d.value.prompt.trim() || d.value.prompt === roleDefault ? { prompt: state.catalog.role_prompts[role] } : {}
+            ...!d.value.prompt.trim() || d.value.prompt === roleDefault ? { prompt: "" } : {}
           });
         },
         options: ["Developer", "Reviewer", "Architect", "Custom"]
@@ -6328,14 +6549,14 @@ function AgentForm({ model, data, profile }) {
       Button,
       {
         tone: "small",
-        disabled: !editingGoal && (!d.value.prompt.trim() || d.value.prompt === roleDefault),
+        disabled: !editingGoal && !d.value.prompt.trim(),
         onClick: () => {
           editGoal(false);
-          update({ prompt: roleDefault });
+          update({ prompt: "" });
         }
       },
       "Use default role prompt"
-    ), /* @__PURE__ */ React15.createElement("small", null, d.value.prompt.trim() && d.value.prompt !== roleDefault ? "Custom goal" : editingGoal ? "An empty prompt restores the default on save." : "Using the default goal"))),
+    ), /* @__PURE__ */ React15.createElement("small", null, d.value.prompt.trim() ? "Saved with this Worker" : editingGoal ? "An empty prompt restores the default on save." : "Using the project default"))),
     /* @__PURE__ */ React15.createElement("p", null, d.installation ? "Saved in this installation\u2019s settings. Existing turns keep their configuration." : "Apply to draft, then save the workflow. Future turns use the new settings.")
   );
 }
@@ -6419,7 +6640,7 @@ function BasePrompts({ workflow }) {
 function PromptTemplates({ workflow }) {
   const { state } = useApp();
   const templates = workflow.cfg.prompt_templates;
-  const [selected, select] = useState13();
+  const [selected, select] = useState13("quiet_host");
   if (!templates)
     return /* @__PURE__ */ React15.createElement(
       Panel,
@@ -6435,7 +6656,7 @@ function PromptTemplates({ workflow }) {
     Panel,
     {
       name: "Conditional prompts",
-      sub: "Gal\xE8re adds these instructions only when their conditions apply. Started cards keep the version they received at first dispatch."
+      sub: "Edit shared Worker instructions and defaults. Started cards keep the version they received at first dispatch."
     },
     /* @__PURE__ */ React15.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React15.createElement(
       Input,
@@ -6453,13 +6674,13 @@ function PromptTemplates({ workflow }) {
       {
         label: "Conditional prompt",
         note: slots.length ? "Keep each slot exactly once \xB7 " + slots.join(", ") : "This template takes no slots.",
-        rows: 6,
-        maxLength: 32e3,
+        rows: key === "conflict_review" ? 10 : 6,
+        maxLength: state.catalog.prompt_limits[key] ?? 32e3,
         value: templates[key],
         onChange: (text) => workflow.setPrompt("prompt_templates", key, text),
         error: !templates[key].trim() ? "Write instructions before saving." : void 0
       }
-    ), key === "quiet_host" && /* @__PURE__ */ React15.createElement("small", null, "Preview the draft in Operations. The example shows CPU limits for an optional automatic retry. Only a choice that requires a reason alone, publishes nothing and waits for resolution can use it."))
+    ), key.startsWith("new_") && /* @__PURE__ */ React15.createElement("small", null, "New operation copies this draft text. Existing operations keep their own prompts."), key.startsWith("role_") && key !== "role_prompt" && /* @__PURE__ */ React15.createElement("small", null, "Workers with a blank role prompt use this goal. Explicit Worker prompts take precedence."), key === "conflict_review" && /* @__PURE__ */ React15.createElement("small", null, "Only an eligible conflict review receives this instruction. Gal\xE8re checks the signed review and the operator\u2019s approval independently."), key === "quiet_host" && /* @__PURE__ */ React15.createElement("small", null, "Preview the draft in Operations. The example shows CPU limits for an optional automatic retry. Only a choice that requires a reason alone, publishes nothing and waits for resolution can use it."))
   );
 }
 function Team({ workflow, installation = false }) {
@@ -6478,13 +6699,13 @@ function Team({ workflow, installation = false }) {
     role: "Custom",
     model: "",
     effort: preferred === "ollama" ? "none" : "high",
-    prompt: state.catalog.role_prompts.Custom,
+    prompt: "",
     app: null
   };
   const agents = (group, staff, global = false) => Object.entries(group).map(([name, value]) => {
     const assigned2 = staff ? [] : assignments(cfg, name);
     const profile = staff && profileFor(name);
-    return /* @__PURE__ */ React15.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React15.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React15.createElement("p", null, description[staff ? name : value.role]), staff ? /* @__PURE__ */ React15.createElement(StaffSelection, { data, profile, value }) : /* @__PURE__ */ React15.createElement("p", null, value.role, " \xB7 ", harnessNames[value.harness], " \xB7 ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React15.createElement("small", null, assigned2.join(" \xB7 ") || "Unassigned \xB7 add to an operation or schedule"), !!value.prompt && value.prompt !== state.catalog.role_prompts[value.role] && /* @__PURE__ */ React15.createElement("div", null, /* @__PURE__ */ React15.createElement("small", null, "Custom instructions"))), !staff && Object.hasOwn(project.config.workers, name) && /* @__PURE__ */ React15.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && profile && /* @__PURE__ */ React15.createElement(
+    return /* @__PURE__ */ React15.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React15.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React15.createElement("p", null, description[staff ? name : value.role]), staff ? /* @__PURE__ */ React15.createElement(StaffSelection, { data, profile, value }) : /* @__PURE__ */ React15.createElement("p", null, value.role, " \xB7 ", harnessNames[value.harness], " \xB7 ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React15.createElement("small", null, assigned2.join(" \xB7 ") || "Unassigned \xB7 add to an operation or schedule"), !!value.prompt.trim() && (staff || value.prompt !== defaultGoal(cfg, state.catalog, value.role)) && /* @__PURE__ */ React15.createElement("div", null, /* @__PURE__ */ React15.createElement("small", null, "Custom instructions"))), !staff && Object.hasOwn(project.config.workers, name) && /* @__PURE__ */ React15.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && profile && /* @__PURE__ */ React15.createElement(
       Button,
       {
         tone: "small",
@@ -6848,14 +7069,16 @@ function useLibrary() {
     const original = source && d.steps[source];
     const key = fresh(d.steps, original ? display(original).slice(0, 39) + "Copy" : "operation", cfg.steps);
     const worker = Object.keys(cfg.workers).find((n) => cfg.workers[n].role === "Custom") || Object.keys(cfg.workers)[0];
+    const defaults2 = cfg.prompt_templates?.new_operation != null ? cfg.prompt_templates : catalog.operation_defaults;
     const s = original ? copy(original) : {
       worker,
-      prompt: slot,
+      // Keep escaped choice markers for the operation renderer.
+      prompt: defaults2.new_operation.replace(/\\\{\{(?!choices\}\})/g, "{{"),
       choices: {
-        ready: { name: "ready", prompt: "The work is complete. Include the relevant evidence." },
+        ready: { name: "ready", prompt: defaults2.new_ready.replaceAll("\\{{", "{{") },
         blocked: {
           name: "blocked",
-          prompt: "An obstacle prevents completion. Explain what you need.",
+          prompt: defaults2.new_blocked.replaceAll("\\{{", "{{"),
           require: ["reason"]
         }
       }
@@ -6961,7 +7184,7 @@ function Preview({ id: id2 }) {
     let cancelled = false;
     const handle = setTimeout(() => {
       read("preview", payload).then((info) => {
-        if (!cancelled) set({ fingerprint, prompt: info.prompt, goal: info.role_prompt });
+        if (!cancelled) set({ fingerprint, prompt: info.instructions });
       }).catch((e) => {
         if (!cancelled) set({ fingerprint, error: e.message });
       });
@@ -6971,7 +7194,7 @@ function Preview({ id: id2 }) {
       clearTimeout(handle);
     };
   }, [fingerprint]);
-  return /* @__PURE__ */ React17.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, /* @__PURE__ */ React17.createElement("p", null, "This draft assumes eligible choices wait for resolution. Check the actual routes in Pipelines.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React17.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React17.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React17.createElement(Problem, null, preview.error) : /* @__PURE__ */ React17.createElement("pre", { tabIndex: 0 }, "Role prompt\n" + preview.goal + "\n\nOperation prompt\n" + preview.prompt));
+  return /* @__PURE__ */ React17.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, /* @__PURE__ */ React17.createElement("p", null, "This draft assumes eligible choices wait for resolution. Check the actual routes in Pipelines.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React17.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React17.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React17.createElement(Problem, null, preview.error) : /* @__PURE__ */ React17.createElement("pre", { tabIndex: 0 }, preview.prompt));
 }
 function Choices({ id: id2, refs }) {
   const { d, cfg, action, catalog, problem, show } = useDesigner();
@@ -8173,6 +8396,13 @@ function Project({ cfg, patch, errors }) {
       note: "Gal\xE8re adds the prefix and a dash. Duplicate names get _1, _2 and so on."
     }
   )), /* @__PURE__ */ React21.createElement(
+    Check,
+    {
+      checked: !!cfg.mergeability_analysis,
+      onChange: (mergeability_analysis) => patch({ mergeability_analysis })
+    },
+    "Analyze recurring merge conflicts"
+  ), /* @__PURE__ */ React21.createElement("p", null, "The GitHub Manager can open an unlabeled issue in the affected repository when repeated returns to the Developer suggest a change to file layout or generation."), /* @__PURE__ */ React21.createElement(
     Input,
     {
       label: "Project scratch directory",
@@ -8630,6 +8860,12 @@ var limits = {
     null,
     "Wait when any CPU sensor reaches this temperature. Without readings, this check is skipped."
   ],
+  codex_allowance_percent: [
+    "Codex quota allowance (%)",
+    0,
+    null,
+    "At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped."
+  ],
   retries: [
     "Resend attempts",
     0,
@@ -8641,7 +8877,7 @@ var limits = {
     "Misses before repair",
     2,
     null,
-    "Skipped or failed jobs across services. Paused jobs are excluded."
+    "Skipped or failed jobs across services. Pauses and Codex quota waits are excluded."
   ],
   miss_minutes: [
     "Count misses over (minutes)",
@@ -8724,7 +8960,7 @@ function Limits() {
       name: "Machine limits and recovery",
       sub: /* @__PURE__ */ React21.createElement(React21.Fragment, null, /* @__PURE__ */ React21.createElement(Doc, { topic: "limits" }, "Machine limits"), " and ", /* @__PURE__ */ React21.createElement(Doc, { topic: "retention" }, "log retention"), " apply to all projects. Active work can finish when the machine is busy.")
     },
-    /* @__PURE__ */ React21.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React21.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React21.createElement("div", null, /* @__PURE__ */ React21.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React21.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("global_slots", "memory_mib", "disk_mib", "cpu_percent", "cpu_temperature_c"), /* @__PURE__ */ React21.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React21.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React21.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React21.createElement(React21.Fragment, null, /* @__PURE__ */ React21.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React21.createElement(
+    /* @__PURE__ */ React21.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React21.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React21.createElement("div", null, /* @__PURE__ */ React21.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React21.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("global_slots", "memory_mib", "disk_mib"), fields("cpu_percent", "cpu_temperature_c", "codex_allowance_percent"), /* @__PURE__ */ React21.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React21.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React21.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React21.createElement(React21.Fragment, null, /* @__PURE__ */ React21.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React21.createElement(
       Input,
       {
         label: "Technician scheduled prompt",
@@ -8901,7 +9137,7 @@ function Repairs() {
 var repairTones = { applied: "good", closed: "good", reassessing: "blue", postponed: "amber" };
 
 // merge-queues.jsx
-import React22, { useState as useState20 } from "react";
+import React22 from "react";
 function Revision({ sha }) {
   return /* @__PURE__ */ React22.createElement("code", { title: sha }, sha.slice(0, 8));
 }
@@ -8970,9 +9206,7 @@ function Queue({ queue, now }) {
   );
 }
 function MergeQueues() {
-  const { state, destination } = useApp();
-  const [selected, select] = useState20(destination?.project || "");
-  const scope = state.boards?.[selected] ? selected : "";
+  const { projectScope: scope } = useApp();
   const data = useQuery("merge.queues", {}, 5e3);
   const groups = data?.queues.filter((q) => !scope || q.projects.includes(scope));
   return /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement(
@@ -8981,16 +9215,16 @@ function MergeQueues() {
       name: "Merge Queues",
       note: "One queue per destination branch. Cards waiting for prerequisites join the numbered order when they can merge."
     },
-    /* @__PURE__ */ React22.createElement("select", { autoFocus: !!destination?.project, "aria-label": "Project", value: scope, onChange: (e) => select(e.target.value) }, /* @__PURE__ */ React22.createElement("option", { value: "" }, "All projects"), projectOptions(state).map(([id2, name]) => /* @__PURE__ */ React22.createElement("option", { key: id2, value: id2 }, name))),
     /* @__PURE__ */ React22.createElement(Doc, { topic: "queues", standalone: true }, "Guide")
   ), !data && /* @__PURE__ */ React22.createElement("p", { role: "status" }, "Loading queues\u2026"), groups?.length === 0 && /* @__PURE__ */ React22.createElement(Empty, null, "Connect a repository to see its destination queue."), groups?.map((q) => /* @__PURE__ */ React22.createElement(Queue, { key: q.id, queue: q, now: data.now })));
 }
 
 // styles.css
-var styles_default = ".gl-root {\n  --bg: light-dark(#f6f7f8, #17191c);\n  --paper: light-dark(#fff, #212329);\n  --ink: light-dark(#192730, #edf2f4);\n  --dim: light-dark(#60707a, #aebac4);\n  --edge: light-dark(#dce2e5, #373e46);\n  --tint: light-dark(#eaf1f0, #283833);\n  --accent: light-dark(#125f55, #75d6ba);\n  --primary: light-dark(#10584e, #9be4ce);\n  --inverted: light-dark(white, #0b372e);\n  --gl-teal: #239988;\n  --gl-green: #55994e;\n  --gl-red: #c15451;\n  --gl-blue: #4378ba;\n  --gl-purple: #8e67b6;\n  --gl-orange: #bb7426;\n  --gl-indigo: #6070a3;\n  --gl-brown: #957453;\n  --danger: light-dark(#ac3835, #ff9993);\n  --quiet: light-dark(#edf0f3, #30363e);\n  font:\n    13px/1.5 -apple-system,\n    BlinkMacSystemFont,\n    'Segoe UI',\n    sans-serif;\n  font-variant-numeric: tabular-nums;\n  background: var(--bg);\n  color: var(--ink);\n  height: 100%;\n  width: 100%;\n  min-height: 0;\n  min-width: 0;\n  overflow: hidden;\n  position: relative;\n  container-type: inline-size;\n  display: flex;\n  flex-direction: column;\n  text-align: left;\n  isolation: isolate;\n}\n.gl-root * {\n  box-sizing: border-box;\n}\n.gl-root :is(h1, h2, h3, h4, p, ol, dl, dd, pre) {\n  margin: 0;\n}\n.gl-root h1 {\n  font-size: clamp(24px, 4cqw, 35px);\n  font-weight: 650;\n  letter-spacing: -0.04em;\n  line-height: 1.2;\n}\n.gl-root h2 {\n  font-size: 22px;\n  letter-spacing: -0.035em;\n  font-weight: 625;\n  line-height: 1.3;\n}\n.gl-root h3 {\n  font-size: 15px;\n  letter-spacing: -0.02em;\n  font-weight: 625;\n  line-height: 1.4;\n}\n.gl-root h4 {\n  font-size: 14px;\n  font-weight: 550;\n  line-height: 1.45;\n  margin: 3px 0;\n}\n.gl-root :is(p, small, time) {\n  font-size: 12px;\n  color: var(--dim);\n  line-height: 1.55;\n}\n.gl-root :is(p, dd, h2, h3, h4, pre, .gl-link) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-mono, code, pre) {\n  font:\n    12px/1.55 ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n}\n.gl-root :is(input, textarea, select, button) {\n  font: inherit;\n  color: inherit;\n  line-height: 1.45;\n  margin: 0;\n}\n.gl-root :is(input:not([type='checkbox']), textarea, select) {\n  border-radius: 7px;\n  border: 1px solid var(--edge);\n  padding: 7px 10px;\n  background: var(--paper);\n  min-width: 0;\n  max-width: 100%;\n  box-shadow: 0 1px 2px #17272706;\n}\n.gl-root input[type='checkbox'] {\n  width: 15px;\n  height: 15px;\n  accent-color: var(--accent);\n  flex-shrink: 0;\n}\n.gl-root :is(input, textarea)::placeholder {\n  color: var(--dim);\n  opacity: 1;\n}\n.gl-root textarea {\n  resize: vertical;\n  min-height: 64px;\n  white-space: pre-wrap;\n}\n.gl-root button {\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n  padding: 0;\n  text-align: inherit;\n}\n.gl-root :is(button, input, select, textarea):disabled,\n.gl-root button[aria-disabled='true'] {\n  cursor: default;\n  opacity: 0.5;\n}\n.gl-root :is(button, a, select, input, textarea, summary, [tabindex='0']):focus-visible {\n  outline: 2px solid var(--accent);\n  outline-offset: 2px;\n}\n.gl-root .gl-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  color: var(--ink);\n  font-weight: 520;\n  background: var(--paper);\n  padding: 7px 12px;\n  min-height: 34px;\n  transition: border-color 0.12s;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n  text-align: center;\n  box-shadow: 0 1px 2px #1c332006;\n}\n.gl-root .gl-btn:hover:not(:disabled) {\n  background: var(--tint);\n  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));\n}\n.gl-root .gl-btn.primary {\n  background: var(--primary);\n  border-color: var(--primary);\n  color: var(--inverted);\n}\n.gl-root .gl-btn.primary:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--primary) 88%, #000);\n}\n.gl-root .gl-btn.ghost,\n.gl-root .gl-btn.dangerText {\n  background: transparent;\n  border-color: transparent;\n  box-shadow: none;\n  padding: 6px 8px;\n  color: var(--dim);\n}\n.gl-root .gl-btn.small {\n  font-size: 12px;\n  min-height: 29px;\n  padding: 5px 9px;\n}\n.gl-root .gl-btn.dangerText {\n  color: var(--danger);\n}\n.gl-root .gl-btn.danger,\n.gl-root .gl-btn.danger:hover:not(:disabled) {\n  background: #ac3835;\n  color: white;\n}\n.gl-root .gl-link,\n.gl-root .gl-text-btn {\n  display: inline-flex;\n  gap: 3px;\n  align-items: center;\n  color: var(--accent);\n  text-decoration: none;\n  font-weight: 550;\n}\n.gl-root .gl-link:hover,\n.gl-root .gl-text-btn:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-link svg,\n.gl-root .gl-btn svg {\n  flex-shrink: 0;\n}\n.gl-root .gl-link.gl-doc {\n  display: inline-block;\n  max-width: 100%;\n  vertical-align: baseline;\n}\n.gl-root .gl-head-tools > .gl-link {\n  justify-self: end;\n  margin-inline: 5px;\n  font-size: 13px;\n  min-height: 32px;\n}\n/* Firefox can't start a selection on bare text inside a flex or scrollable button. */\n.gl-root[data-selectable-text='true'] .gl-text-btn {\n  display: inline-block;\n  overflow: clip;\n}\n.gl-frame {\n  flex: 1;\n  width: 100%;\n  min-height: 0;\n  overflow: auto;\n  overflow-anchor: none;\n  scroll-padding-top: 12px;\n  max-width: 1420px;\n  margin: auto;\n  padding: 0 clamp(16px, 3.8cqw, 48px) 40px;\n}\n.gl-head,\n.gl-row,\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-sheet footer,\n.gl-line,\n.gl-brand,\n.gl-worker,\n.gl-check,\n.gl-flow {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  flex-wrap: wrap;\n}\n.gl-head {\n  min-height: 52px;\n  gap: 0 clamp(12px, 2.4cqw, 32px);\n  border-bottom: 1px solid var(--edge);\n  background: var(--bg);\n}\n.gl-brand {\n  font-size: 18px;\n  letter-spacing: -0.04em;\n  font-weight: 650;\n  gap: 8px;\n  flex-wrap: nowrap;\n}\n.gl-brand svg {\n  width: 28px;\n  height: 28px;\n}\n.gl-head-tools {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  margin-left: auto;\n}\n.gl-breadcrumb {\n  color: var(--dim);\n  gap: 6px;\n}\n.gl-breadcrumb strong {\n  color: var(--ink);\n  overflow-wrap: anywhere;\n}\n.gl-projects .gl-btn {\n  scroll-margin-block: 4px;\n}\n.gl-projects .gl-text-btn {\n  font-variant-numeric: tabular-nums;\n  min-width: 32px;\n  min-height: 32px;\n  text-align: left;\n}\n.gl-projects td:first-child p {\n  margin-top: 5px;\n  overflow-wrap: anywhere;\n}\n.gl-spacer {\n  flex: 1;\n}\n.gl-grow {\n  flex: 1 1 160px;\n  min-width: 0;\n}\n.gl-root .gl-truncate {\n  display: block;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  min-width: 0;\n}\n.gl-root .gl-signal {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  color: var(--dim);\n}\n.gl-signal i,\n.gl-worker i,\n.gl-dot,\n.gl-legend i {\n  display: inline-block;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #c99042;\n}\n.gl-signal i.on {\n  background: #339878;\n  box-shadow: 0 0 0 3px #389e7422;\n}\n.gl-nav {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 0 clamp(12px, 2cqw, 28px);\n  align-self: stretch;\n}\n.gl-nav button {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 7px 0 5px;\n  min-height: 36px;\n  font-weight: 525;\n  color: var(--dim);\n  border-bottom: 2px solid transparent;\n}\n.gl-nav button:hover,\n.gl-nav button[aria-current] {\n  color: var(--accent);\n  border-bottom-color: currentColor;\n}\n.gl-nav .gl-nav-count {\n  font-size: 11px;\n  background: var(--tint);\n  border-radius: 4px;\n  padding: 0 4px;\n}\n.gl-body,\n.gl-pad,\n.gl-sheet-body,\n.gl-welcome {\n  display: flex;\n  flex-direction: column;\n  gap: 18px;\n}\n.gl-body {\n  padding-top: 16px;\n}\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-line {\n  justify-content: space-between;\n}\n.gl-heading {\n  min-height: 38px;\n  gap: 15px;\n  margin-bottom: 3px;\n}\n.gl-heading p,\n.gl-panel-title p {\n  margin-top: 4px;\n}\n.gl-heading p {\n  font-size: 13px;\n}\n.gl-eyebrow,\n.gl-group {\n  text-transform: uppercase;\n  font-size: 10.5px;\n  font-weight: 650;\n  letter-spacing: 0.09em;\n  color: var(--dim);\n}\n.gl-welcome {\n  width: min(990px, 100%);\n  margin: clamp(0px, 1cqw, 14px) auto;\n  gap: 20px;\n}\n.gl-welcome h1 {\n  margin-top: 9px;\n}\n.gl-welcome > div:first-child p {\n  font-size: 14px;\n  max-width: 710px;\n  margin: 9px 0 0;\n}\n.gl-flow {\n  padding: 16px 19px;\n  gap: 12px;\n  color: var(--dim);\n}\n.gl-welcome .gl-flow {\n  justify-content: center;\n  padding: 0;\n}\n.gl-flow span {\n  font-weight: 540;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  border-bottom: 2px solid var(--edge);\n  padding: 6px 12px;\n  border-radius: 6px;\n  color: var(--ink);\n}\n.gl-panel {\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 12px;\n  min-width: 0;\n  box-shadow: 0 2px 3px #22363703;\n  overflow: hidden;\n}\n.gl-panel-title,\n.gl-pad {\n  padding: 16px 19px;\n}\n.gl-line {\n  padding: 13px 19px;\n  gap: 11px;\n}\n.gl-panel-title + .gl-line,\n.gl-timeline-events > .gl-line:first-child,\n.gl-line + .gl-line,\n.gl-panel-title + .gl-pad,\n.gl-panel-title + .gl-flow,\n.gl-panel .gl-event {\n  border-top: 1px solid var(--edge);\n}\n.gl-line p {\n  margin-top: 2px;\n}\n.gl-terminal {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  border: 1px solid var(--edge);\n  border-radius: 9px;\n  background: var(--tint);\n  padding: 14px 16px;\n}\n.gl-panel > .gl-terminal {\n  border-inline: none;\n  border-radius: 0;\n}\n.gl-root .gl-terminal h4 {\n  margin: 0;\n}\n.gl-root .gl-terminal code {\n  flex: 1 1 300px;\n  min-width: 0;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  padding: 6px 9px;\n  border: 1px solid var(--edge);\n  border-radius: 6px;\n  background: var(--paper);\n  color: var(--ink);\n  font:\n    12px/1.5 ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n  user-select: all;\n  -webkit-user-select: all;\n}\n.gl-terminal .gl-worker {\n  flex: 0 1 112px;\n  overflow-wrap: anywhere;\n}\n@media (max-width: 540px) {\n  .gl-terminal .gl-worker {\n    flex-grow: 1;\n  }\n  .gl-terminal code {\n    order: 1;\n  }\n}\n.gl-terminal small:not(:empty) {\n  display: block;\n  margin-top: 4px;\n}\n.gl-terminal p,\n.gl-terminal small {\n  color: var(--ink);\n}\n.gl-empty {\n  padding: 36px 20px;\n  min-height: 110px;\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  gap: 10px;\n  color: var(--dim);\n  text-align: center;\n}\n.gl-metrics,\n.gl-two,\n.gl-form {\n  display: grid;\n  grid-template-columns: repeat(5, minmax(0, 1fr));\n  gap: 13px;\n}\n.gl-two {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 18px;\n}\n.gl-form {\n  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));\n  align-items: end;\n  gap: 14px;\n}\n.gl-form > .gl-span {\n  grid-column: 1 / -1;\n}\n.gl-metrics button {\n  padding: 15px 19px;\n  border-radius: 11px;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-metrics button:hover {\n  border-color: var(--accent);\n}\n.gl-metrics strong {\n  font-size: 26px;\n  font-weight: 560;\n  letter-spacing: -0.04em;\n  color: var(--ink);\n}\n.gl-tag {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  border-radius: 5px;\n  font-weight: 550;\n  padding: 3px 7px;\n  font-size: 11.5px;\n  line-height: 1.45;\n  white-space: nowrap;\n  color: var(--dim);\n  background: color-mix(in srgb, currentColor 10%, var(--paper));\n}\n.gl-tag.amber {\n  color: light-dark(#91520d, #ffc576);\n}\n.gl-tag.good {\n  color: light-dark(#116754, #70d9b8);\n}\n.gl-tag.blue {\n  color: light-dark(#2b5b9b, #9ebffc);\n}\n.gl-tag.purple {\n  color: light-dark(#704596, #cca8ee);\n}\n.gl-tag.red {\n  color: var(--danger);\n}\n.gl-worker {\n  font-weight: 575;\n  gap: 7px;\n  min-width: 100px;\n}\n.gl-event {\n  display: grid;\n  grid-template-columns: auto 10px minmax(100px, 1fr) minmax(0, 32%) auto;\n  gap: 11px;\n  align-items: center;\n  padding: 10px 19px;\n}\n.gl-event time {\n  max-width: 154px;\n  font-size: 11px;\n}\n.gl-event b {\n  font-weight: 540;\n}\n.gl-event > .gl-btn {\n  grid-column: 5;\n}\n.gl-scroll {\n  overflow: auto;\n}\n.gl-root table {\n  border-collapse: collapse;\n  font-size: 13px;\n  width: 100%;\n  text-align: left;\n}\n.gl-root :is(td, th) {\n  border-bottom: 1px solid var(--edge);\n  padding: 13px 16px;\n  text-align: left;\n  vertical-align: middle;\n}\n.gl-root th {\n  background: var(--bg);\n  font-size: 11.5px;\n  color: var(--dim);\n  font-weight: 580;\n  white-space: nowrap;\n}\n.gl-root td:first-child {\n  min-width: 165px;\n  max-width: 400px;\n}\n.gl-root tbody tr:last-child td {\n  border-bottom: 0;\n}\n.gl-root tr:has(.gl-name) {\n  cursor: pointer;\n}\n.gl-root tr:has(.gl-name):hover {\n  background: var(--tint);\n}\n.gl-root .gl-name {\n  font-weight: 560;\n  overflow-wrap: anywhere;\n}\n.gl-card-table .gl-route-label {\n  display: block;\n  font-weight: 400;\n}\n.gl-card-table td:has(.gl-current-step) {\n  vertical-align: top;\n  align-self: start;\n}\n.gl-card-table tbody tr:hover {\n  --dim: var(--ink);\n}\n/* Keep the column headers aligned while each card has its own inset surface. */\n.gl-panel:has(.gl-card-tree) {\n  background: var(--bg);\n  border: 0;\n  box-shadow: none;\n}\n.gl-card-tree tbody tr {\n  --indent: min(28px, 18cqw / var(--levels));\n  --row-gap: 6px;\n  position: relative;\n  margin-inline-start: calc(var(--depth) * var(--indent));\n  margin-bottom: var(--row-gap);\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 9px;\n}\n/* Draw in the gutter, spanning the gap and the row's 1px border. */\n.gl-tree-lines {\n  position: absolute;\n  inset: calc(-1px - var(--row-gap)) 0 -1px -1px;\n  pointer-events: none;\n}\n.gl-tree-lines > span {\n  --level: var(--depth);\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: calc((var(--level) - var(--depth) - 0.5) * var(--indent));\n  border-inline-start: 1px solid var(--edge);\n}\n.gl-tree-lines > :is(.gl-tree-join, .gl-tree-elbow) {\n  width: calc(var(--indent) / 2);\n  bottom: calc((100% - var(--row-gap)) / 2);\n  border-bottom: 1px solid var(--edge);\n  border-end-start-radius: 5px;\n}\n.gl-tree-lines > .gl-tree-join {\n  border-inline-start: 0;\n  border-radius: 0;\n}\n.gl-root .gl-card-tree :is(td, th) {\n  border-bottom: 0;\n}\n.gl-root .gl-card-tree .gl-card-references td {\n  grid-column: 1 / -1;\n  max-width: none;\n  padding: 3px 16px;\n}\n@container (width > 680px) {\n  .gl-root .gl-card-tree {\n    display: grid;\n    min-width: min-content;\n    grid-template-columns: 1fr repeat(var(--columns), auto);\n  }\n  .gl-card-tree :is(thead, tbody, tr) {\n    display: grid;\n    grid-column: 1 / -1;\n    grid-template-columns: subgrid;\n    align-items: center;\n  }\n  .gl-root .gl-card-tree td:first-child {\n    max-width: none;\n  }\n}\n.gl-issue-number {\n  color: var(--accent);\n}\n.gl-progress {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  min-width: 124px;\n}\n.gl-progress i {\n  height: 6px;\n  width: 13px;\n  background: var(--edge);\n  border-radius: 2px;\n}\n.gl-progress small {\n  margin-left: 4px;\n}\n.gl-short {\n  width: 128px;\n}\n.gl-overlay {\n  position: absolute;\n  inset: 0;\n  background: #071e2b55;\n  z-index: 30;\n  display: flex;\n  justify-content: flex-end;\n  align-items: stretch;\n}\n.gl-sheet {\n  width: min(100%, 520px);\n  display: flex;\n  flex-direction: column;\n  color: var(--ink);\n  background: var(--paper);\n  box-shadow: -8px 0 50px #102e2a1a;\n  outline: 0;\n}\n.gl-sheet.wide {\n  width: min(100%, 700px);\n}\n.gl-sheet-body {\n  padding: 20px 24px;\n  overflow: auto;\n  flex: 1;\n  overscroll-behavior: contain;\n}\n.gl-sheet-body > * {\n  flex-shrink: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  padding: 15px 23px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-sheet-top h2 {\n  font-size: 19px;\n}\n.gl-sheet footer {\n  border: 0;\n  border-top: 1px solid var(--edge);\n  justify-content: flex-end;\n}\n.gl-sheet-body > p {\n  font-size: 13px;\n}\n.gl-field {\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n}\n.gl-field > label {\n  font-size: 13px;\n  font-weight: 560;\n}\n.gl-check {\n  gap: 8px;\n  cursor: pointer;\n  flex-wrap: nowrap;\n}\n.gl-list {\n  padding-left: 20px;\n  display: grid;\n  gap: 15px;\n}\n.gl-pairs {\n  display: grid;\n  grid-template-columns: minmax(95px, 25%) 1fr;\n  gap: 8px;\n  overflow-wrap: anywhere;\n}\n.gl-pairs dt {\n  color: var(--dim);\n}\n.gl-pairs dd {\n  min-width: 0;\n}\n.gl-switch {\n  flex-wrap: wrap;\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  display: flex;\n  padding: 3px;\n  gap: 3px;\n  background: var(--bg);\n}\n.gl-switch button {\n  flex: 1 1 auto;\n  overflow-wrap: normal;\n  padding: 5px 12px;\n  text-align: center;\n  border-radius: 5px;\n  color: var(--dim);\n  min-width: min-content;\n}\n.gl-switch button[aria-pressed='true'] {\n  background: var(--paper);\n  box-shadow: 0 1px 4px #102c241a;\n  color: var(--ink);\n  font-weight: 550;\n}\n.gl-root .gl-callout p {\n  color: var(--ink);\n}\n.gl-callout {\n  padding: 12px;\n  border-radius: 7px;\n  background: var(--tint);\n  color: var(--accent);\n  overflow-wrap: anywhere;\n}\n.gl-message,\n.gl-problem {\n  color: var(--accent);\n  background: var(--tint);\n  overflow-wrap: anywhere;\n  border-radius: 7px;\n  padding: 11px 14px;\n}\n.gl-message {\n  display: flex;\n  flex-shrink: 0;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n}\n.gl-root > .gl-message,\n.gl-sheet > .gl-message,\n.gl-root > .gl-problem {\n  border-radius: 0;\n  max-height: 28vh;\n  overflow: auto;\n}\n.gl-message button {\n  min-width: 28px;\n  min-height: 28px;\n  display: grid;\n  place-items: center;\n}\n.gl-root .gl-problem {\n  color: var(--danger);\n  background: color-mix(in srgb, var(--danger) 7%, var(--paper));\n  border-left: 3px solid var(--danger);\n}\n.gl-update {\n  background: var(--paper);\n  border-bottom: 1px solid var(--edge);\n  padding: 14px 20px;\n  max-height: 36vh;\n  overflow: auto;\n  flex-shrink: 0;\n  user-select: text;\n}\n.gl-root .gl-update code {\n  user-select: all;\n  color: var(--ink);\n}\n.gl-update-start {\n  margin: auto;\n  width: min(100%, 520px);\n  max-height: 100%;\n  padding: clamp(16px, 5cqw, 32px);\n  border: 1px solid var(--edge);\n  border-radius: 12px;\n}\n.gl-update-start strong {\n  margin-top: 12px;\n  font-size: 21px;\n}\n.gl-root .gl-update-start p {\n  font-size: 14px;\n}\n.gl-invalid {\n  color: var(--danger);\n  font-weight: 550;\n}\n.gl-root :is(input, textarea, select)[aria-invalid='true'] {\n  border: 1.5px solid var(--danger);\n}\n.gl-root .gl-stack,\n.gl-root .gl-fields {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 8px;\n}\n.gl-root .gl-fields {\n  margin: 0;\n  border: none;\n  padding: 0;\n  gap: 19px;\n}\n.gl-root .gl-stack p,\n.gl-fields p,\n.gl-help summary,\n.gl-root .gl-field small {\n  font-size: 13px;\n}\n.gl-root .gl-help {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-help summary {\n  color: var(--accent);\n  cursor: pointer;\n  font-weight: 550;\n  min-height: 26px;\n  padding: 3px 0;\n}\n.gl-root .gl-help[open] summary {\n  margin-bottom: 4px;\n}\n.gl-root .gl-bullets {\n  display: grid;\n  gap: 4px;\n  margin: 0;\n  padding: 0 0 0 17px;\n  color: var(--dim);\n}\n.gl-bullets b {\n  color: var(--ink);\n}\n.gl-root .gl-check {\n  min-height: 26px;\n  align-items: center;\n}\n.gl-repair-access .gl-check:has(input:disabled) {\n  color: var(--dim);\n  cursor: default;\n}\n.gl-prerequisite-rule {\n  margin-inline-start: 26px;\n}\n.gl-root .gl-link.gl-btn {\n  color: var(--accent);\n  border-color: var(--accent);\n  text-decoration: none;\n}\n.gl-root .gl-link svg {\n  flex-shrink: 0;\n}\n.gl-checklist {\n  container: checklist / inline-size;\n  border-block: 1px solid var(--edge);\n}\n.gl-root .gl-checklist :is(th, td) {\n  padding: 11px 16px;\n}\n.gl-root .gl-checklist tbody th {\n  background: transparent;\n  color: var(--ink);\n  font-size: 13px;\n}\n.gl-root .gl-checklist tbody tr:last-child th {\n  border: 0;\n}\n.gl-check-result {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px 14px;\n  align-items: center;\n  color: var(--dim);\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-check-result .gl-grow {\n  flex-basis: 210px;\n}\n.gl-check-result strong {\n  color: light-dark(#91520d, #ffc576);\n  margin-right: 7px;\n  font-weight: 600;\n}\n.gl-check-result strong.gl-ready {\n  color: var(--accent);\n}\n@container (max-width: 660px) {\n  .gl-root .gl-checklist :is(table, tbody) {\n    display: block;\n  }\n  .gl-root .gl-checklist thead {\n    position: absolute;\n    clip-path: inset(50%);\n    overflow: hidden;\n    width: 1px;\n    height: 1px;\n  }\n  .gl-root .gl-checklist tr {\n    display: flex;\n    align-items: center;\n    gap: 6px 12px;\n    flex-wrap: wrap;\n    padding: 12px 16px;\n  }\n  .gl-root .gl-checklist tr + tr {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-checklist :is(th, td) {\n    padding: 0;\n    border: 0;\n    min-width: 0;\n    max-width: 100%;\n    white-space: normal;\n    overflow-wrap: anywhere;\n  }\n  .gl-root .gl-checklist th {\n    margin-right: auto;\n  }\n  .gl-checklist td[data-label='Requirement'] {\n    font-size: 12px;\n    color: var(--dim);\n  }\n  .gl-checklist td:last-child {\n    flex-basis: 100%;\n  }\n}\n.gl-root .gl-setup-progress {\n  list-style: none;\n  padding: 0;\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-setup-progress li {\n  display: flex;\n  gap: 4px;\n  align-items: center;\n  flex-wrap: wrap;\n  border-top: 3px solid var(--edge);\n  padding-top: 6px;\n}\n.gl-setup-progress .done {\n  border-color: var(--accent);\n  color: var(--accent);\n}\n.gl-setup-progress [aria-current] {\n  font-weight: 650;\n}\n.gl-root .gl-step-title {\n  font-size: 18px;\n  outline: none;\n}\n.gl-root .gl-sheet-body {\n  scroll-padding: 18px;\n}\n.gl-root :is(.gl-fields, .gl-sheet-body, .gl-line, .gl-row, .gl-stack, .gl-heading, .gl-tag) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-row, .gl-line, .gl-heading, .gl-panel-title, .gl-head) > * {\n  min-width: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  flex-shrink: 0;\n}\n@media (max-height: 430px) {\n  .gl-sheet .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 6px 12px;\n  }\n  .gl-sheet-body {\n    padding: 10px 12px;\n  }\n}\n.gl-transcript {\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  background: #172328;\n  color: #dae6e9;\n  border-radius: 9px;\n  min-height: 180px;\n  max-height: 48vh;\n  overflow: auto;\n  padding: 17px;\n}\n.gl-transcript span {\n  font-size: 11px;\n  color: #7acbb9;\n}\n.gl-transcript pre {\n  white-space: pre-wrap;\n  margin-top: 3px;\n}\n.gl-root details summary {\n  cursor: pointer;\n}\n\n.gl-token-warning {\n  margin: 0 19px 16px;\n}\n.gl-axis-row small {\n  display: block;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n.gl-usage-pies {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n  padding: 0 19px 20px;\n}\n.gl-usage-pies figure {\n  margin: 0 auto;\n  width: min(100%, 300px);\n}\n.gl-usage-pies figcaption {\n  font-size: 14px;\n  font-weight: 600;\n  text-align: center;\n}\n.gl-pie {\n  width: 140px;\n  aspect-ratio: 1;\n  border-radius: 50%;\n  margin: 12px auto;\n}\n.gl-usage-pies ul {\n  padding: 0;\n  margin: 0;\n}\n.gl-usage-pies li {\n  display: grid;\n  grid-template-columns: 10px 1fr auto minmax(6ch, max-content);\n  align-items: center;\n  gap: 8px;\n  padding: 3px 0;\n  overflow-wrap: anywhere;\n}\n.gl-usage-pies i {\n  height: 10px;\n  border-radius: 2px;\n}\n.gl-usage-pies b {\n  white-space: nowrap;\n  text-align: right;\n}\n.gl-timeline {\n  min-width: 610px;\n  padding: 0 20px 16px;\n}\n.gl-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 14px;\n  padding: 0 20px 16px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-legend span {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n.gl-legend i {\n  border-radius: 2px;\n  width: 10px;\n  height: 10px;\n}\n.gl-legend.gl-sensors {\n  grid-column: 1 / -1;\n  gap: 4px 16px;\n  padding: 4px 0 8px;\n  font-variant-numeric: tabular-nums;\n}\n.gl-axis-row {\n  display: grid;\n  grid-template-columns: clamp(172px, 23cqw, 340px) minmax(0, 1fr);\n  align-items: center;\n  min-height: 48px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-axis-row > div:first-child {\n  min-width: 0;\n  padding: 7px 12px 7px 0;\n}\n.gl-root button.gl-card-id {\n  display: inline-block;\n  vertical-align: middle;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n  flex: none;\n  min-height: 24px;\n  white-space: normal;\n  font: 12px/1.5 ui-monospace, monospace;\n  letter-spacing: normal;\n  user-select: text;\n  -webkit-user-select: text;\n  cursor: copy;\n}\n.gl-card-id:hover {\n  text-decoration: underline;\n}\n.gl-task-label {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 0 6px;\n}\n.gl-task-label > .gl-truncate {\n  flex: 1 1 5ch;\n}\n.gl-task-row > div:first-child {\n  padding-block: 1px;\n}\n.gl-root .gl-task-row .gl-truncate.gl-text-btn {\n  min-height: 24px;\n}\n.gl-root .gl-task-row :is(small, p) {\n  line-height: 14px;\n}\n.gl-axis-row b,\n.gl-axis-row .gl-text-btn {\n  font-size: 12px;\n  font-weight: 560;\n}\n.gl-axis-row .gl-text-btn {\n  width: 100%;\n  text-align: left;\n}\n.gl-axis-row p {\n  font-size: 10.5px;\n}\n.gl-axis {\n  min-height: 34px;\n  font-size: 11px;\n  color: var(--dim);\n  border-top: 1px solid var(--edge);\n}\n.gl-axis > div:last-child {\n  position: relative;\n  height: 19px;\n}\n.gl-axis time {\n  position: absolute;\n  white-space: nowrap;\n  font-size: 11px;\n}\n.gl-group {\n  padding: 10px 0 7px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-timeline-group {\n  margin-top: 12px;\n  outline: 1px solid var(--edge);\n  border-radius: 6px;\n}\n.gl-timeline-group h4 {\n  margin: 0;\n  background: var(--tint);\n  border-left: 4px solid var(--accent);\n  border-radius: 6px 6px 0 0;\n}\n.gl-timeline-group h4:only-child {\n  border-radius: 6px;\n}\n.gl-timeline-section h5 {\n  margin: 0;\n  padding-left: 16px;\n  font-size: 12px;\n  background: var(--bg);\n  border-block: 1px solid var(--edge);\n}\n.gl-timeline-group .gl-axis-row:last-child {\n  border-bottom: 0;\n}\n.gl-timeline-group .gl-axis-row > div:first-child,\n.gl-timeline-group .gl-group,\n.gl-timeline-group .gl-sensors {\n  padding-left: 12px;\n}\n.gl-timeline-section .gl-axis-row > div:first-child {\n  padding-left: clamp(16px, 3cqw, 40px);\n}\n.gl-timeline-group > p,\n.gl-timeline-section > p {\n  padding: 6px 12px;\n}\n.gl-root .gl-text-btn.gl-fold {\n  display: flex;\n  flex-flow: row nowrap;\n  max-width: min(100%, 100cqw - 96px);\n  min-height: 30px;\n  padding: 0 6px;\n  text-align: left;\n}\n.gl-fold svg {\n  flex: none;\n}\n.gl-fold[aria-expanded='true'] svg {\n  transform: rotate(90deg);\n}\n.gl-slot-tracks {\n  display: grid;\n  grid-auto-rows: minmax(36px, 1fr);\n  align-self: stretch;\n}\n.gl-track {\n  height: 100%;\n  position: relative;\n  background-image: linear-gradient(to right, var(--edge) 1px, transparent 1px);\n  background-size: 25% 100%;\n  border-right: 1px solid var(--edge);\n}\n.gl-track svg {\n  display: block;\n  width: 100%;\n  height: 100%;\n  position: absolute;\n}\n.gl-chart-limit {\n  position: absolute;\n  left: 1px;\n  transform: translateY(-50%);\n  padding: 0 3px;\n  font-size: 10px;\n  line-height: 1;\n  color: var(--danger);\n  background: var(--paper);\n  pointer-events: none;\n}\n.gl-sensor-track {\n  min-height: 84px;\n}\n.gl-track .gl-wait,\n.gl-legend .gl-stripe {\n  background: repeating-linear-gradient(\n    130deg,\n    var(--edge),\n    var(--edge) 2px,\n    transparent 2px,\n    transparent 5px\n  );\n}\n.gl-track .gl-wait {\n  position: absolute;\n  top: calc(50% - 6px);\n  height: 12px;\n}\n.gl-track .gl-block {\n  position: absolute;\n  top: calc(50% - 12px);\n  height: 24px;\n  border-radius: 4px;\n  min-width: 5px;\n  color: white;\n  font-size: 11px;\n  overflow: hidden;\n  white-space: nowrap;\n  box-shadow: 0 0 0 1px var(--paper);\n  font-weight: 550;\n  line-height: 24px;\n}\n.gl-track .gl-block span {\n  padding: 0 4px;\n  display: block;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.gl-track .gl-block.run {\n  container-type: inline-size;\n}\n.gl-track .gl-block .gl-short-role {\n  display: none;\n}\n@container (max-width: 86px) {\n  .gl-track .gl-block span:first-child {\n    display: none;\n  }\n}\n@container (min-width: 48px) and (max-width: 86px) {\n  .gl-track .gl-block .gl-short-role {\n    display: block;\n  }\n}\n.gl-track .gl-short-role b {\n  font: inherit;\n}\n@container (max-width: 59px) {\n  .gl-track .gl-block .gl-short-role b {\n    display: none;\n  }\n}\n@container (max-width: 134px) {\n  .gl-track .gl-block.measured span:first-child {\n    display: none;\n  }\n}\n@container (min-width: 36px) and (max-width: 134px) {\n  .gl-track .gl-block.measured .gl-short-role {\n    display: block;\n  }\n}\n.gl-track .gl-block.live.run {\n  border-right: 2px dashed #defeed;\n}\n.gl-track .gl-lane-events {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n}\n.gl-track .gl-lane-events:hover {\n  background: color-mix(in srgb, var(--accent) 4%, transparent);\n}\n.gl-track .gl-lane-events:focus-visible {\n  outline-offset: -2px;\n}\n.gl-track .gl-block:hover {\n  outline: 2px solid var(--ink);\n  z-index: 6;\n}\n.gl-track .gl-block.refusal,\n.gl-legend .gl-ref {\n  border-radius: 2px;\n  transform: rotate(45deg);\n  background: var(--gl-red);\n}\n.gl-track .gl-block.refusal {\n  width: 11px;\n  height: 11px;\n  margin-left: -5px;\n  top: calc(50% - 6px);\n}\n.gl-track .gl-block.status,\n.gl-legend .gl-status {\n  min-width: 2px;\n  width: 2px;\n  border-radius: 0;\n  background: var(--ink);\n}\n.gl-track .gl-block.status {\n  top: calc(50% - 17px);\n  height: 34px;\n  margin-left: -1px;\n  z-index: 1;\n}\n.gl-track .gl-block.skip,\n.gl-legend .gl-skip {\n  border-radius: 1px;\n  background: var(--gl-orange);\n  width: 4px;\n  min-width: 4px;\n}\n.gl-marker-note {\n  position: absolute;\n  bottom: 0;\n  background: var(--ink);\n  color: var(--paper);\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  transform: translateX(-50%);\n}\n.gl-bar {\n  background: var(--edge);\n  height: 7px;\n  border-radius: 2px;\n  width: 30%;\n  overflow: hidden;\n}\n.gl-bar i {\n  display: block;\n  height: 100%;\n  background: var(--gl-blue);\n}\n@container (max-width:820px) {\n  .gl-metrics {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .gl-metrics button:last-child {\n    grid-column: 1 / -1;\n  }\n  .gl-two {\n    grid-template-columns: 1fr;\n  }\n  .gl-event {\n    padding: 9px 13px;\n    gap: 8px;\n  }\n}\n@container (max-width:1020px) {\n  .gl-nav button svg {\n    display: none;\n  }\n  .gl-head-tools {\n    gap: 6px;\n  }\n}\n@container (max-width:830px) {\n  .gl-head .gl-brand span {\n    display: none;\n  }\n  .gl-head {\n    min-height: 44px;\n  }\n  .gl-head,\n  .gl-nav {\n    column-gap: 8px;\n  }\n  .gl-nav button {\n    gap: 4px;\n    font-size: 12px;\n  }\n  .gl-nav .gl-nav-count {\n    font-size: 10px;\n    padding-inline: 2px;\n  }\n  .gl-root .gl-head-tools > .gl-link {\n    margin-inline: 0;\n  }\n}\n@container (max-width:640px) {\n  .gl-head {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    padding-top: 4px;\n  }\n  .gl-nav {\n    grid-area: 2 / 1 / 3 / -1;\n    justify-content: space-between;\n    column-gap: 4px;\n  }\n  .gl-head .gl-brand span {\n    display: inline;\n  }\n}\n@container (max-width:400px) {\n  .gl-head .gl-brand span {\n    display: none;\n  }\n}\n@container (max-width:520px) {\n  .gl-frame {\n    padding: 0 13px 20px;\n  }\n  .gl-heading h2 {\n    font-size: 19px;\n  }\n\n  .gl-panel-title,\n  .gl-pad,\n  .gl-line,\n  .gl-sheet-body,\n  .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 13px;\n  }\n  .gl-metrics button {\n    padding: 12px;\n  }\n  .gl-metrics strong {\n    font-size: 23px;\n  }\n  .gl-overlay .gl-sheet {\n    width: 100%;\n  }\n  .gl-event {\n    grid-template-columns: 1fr auto;\n    gap: 4px;\n  }\n  .gl-event .gl-dot {\n    display: none;\n  }\n  .gl-event > .gl-btn {\n    grid-column: 2;\n    grid-row: 2;\n  }\n  .gl-heading .gl-row,\n  .gl-sheet footer {\n    gap: 6px;\n  }\n  .gl-flow {\n    gap: 5px;\n    padding: 13px;\n  }\n  .gl-flow span {\n    font-size: 11px;\n    padding: 4px 6px;\n  }\n  .gl-sheet footer .gl-btn {\n    padding: 6px 9px;\n  }\n  .gl-short {\n    width: 90px;\n  }\n}\n.gl-root .gl-fields.gl-registration {\n  gap: 13px;\n}\n.gl-registration .gl-stack {\n  gap: 5px;\n}\n.gl-registration .gl-grow {\n  flex: 1 1 235px;\n}\n.gl-root .gl-help .gl-stack {\n  gap: 9px;\n}\n.gl-root .gl-link:not(.gl-btn) {\n  text-decoration: underline;\n  text-decoration-thickness: 1px;\n  text-underline-offset: 2px;\n}\n.gl-root .gl-link:not(.gl-btn):hover {\n  text-decoration-thickness: 2px;\n}\n.gl-root .gl-text-btn {\n  min-height: 26px;\n}\n.gl-root .gl-stack .gl-tag {\n  align-self: flex-start;\n}\n.gl-filters {\n  align-items: flex-end;\n}\n.gl-filters .gl-field {\n  flex: 1 1 165px;\n}\n.gl-filters .gl-field:first-child {\n  flex: 1.75 1 220px;\n}\n.gl-references .gl-field:first-child {\n  flex: 1 1 125px;\n}\n.gl-references .gl-field:nth-child(2) {\n  flex: 3 1 215px;\n}\n.gl-advice {\n  background: var(--bg);\n  border-radius: 8px;\n  padding: 13px 15px;\n}\n.gl-root .gl-name {\n  min-height: 26px;\n}\n.gl-root .gl-scroll:focus-visible {\n  outline-offset: -3px;\n}\n\n.gl-root .gl-event > div {\n  overflow-wrap: anywhere;\n}\n.gl-sheet-body .gl-event {\n  padding: 10px 12px;\n  gap: 8px;\n}\n.gl-root .gl-event .gl-text-btn {\n  min-width: 0;\n}\n@container (max-width:520px) {\n  .gl-root .gl-event time {\n    max-width: none;\n    grid-column: 1;\n    font-size: 11px;\n  }\n  .gl-event > div {\n    grid-row: 2;\n    grid-column: 1;\n  }\n  .gl-root .gl-event .gl-text-btn {\n    grid-row: 3;\n    grid-column: 1;\n  }\n}\n.gl-rule {\n  border-top: 1px solid var(--edge);\n}\n.gl-settings button {\n  flex: 1 0 auto;\n  min-height: 34px;\n}\n.gl-save {\n  padding: 10px 0;\n}\n.gl-root .gl-line .gl-grow {\n  flex-basis: 260px;\n  overflow-wrap: anywhere;\n}\n.gl-stack.gl-grow .gl-row {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-field :is(label, small) {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-form .gl-stack {\n  align-self: center;\n}\n.gl-root .gl-panel-title > div:first-child {\n  flex: 1 1 270px;\n}\n.gl-root .gl-signal {\n  min-height: 26px;\n}\n.gl-root .gl-settings {\n  align-items: stretch;\n}\n@container (max-width:620px) {\n  .gl-root .gl-settings button {\n    flex: 1 1 auto;\n    padding: 6px;\n  }\n  .gl-fields .gl-switch {\n    flex-wrap: wrap;\n  }\n  .gl-root .gl-field > input,\n  .gl-root .gl-field > select,\n  .gl-root .gl-field > textarea {\n    font-size: 16px;\n  }\n}\n.gl-marker-line {\n  position: absolute;\n  background: var(--ink);\n  height: 100%;\n  width: 1px;\n}\n.gl-marker-note {\n  white-space: nowrap;\n  pointer-events: none;\n}\n.gl-track[role='slider'] {\n  cursor: crosshair;\n}\n.gl-track .gl-block.run {\n  background: color-mix(in srgb, var(--agent) 74%, #0a1a1f);\n}\n.gl-root .gl-axis-row p {\n  font-size: 12px;\n}\n.gl-root .gl-legend {\n  padding-bottom: 8px;\n}\n.gl-root .gl-truncate.gl-text-btn {\n  min-height: 28px;\n}\n.gl-root .gl-track:focus-visible {\n  outline-offset: 0;\n}\n\n/* Read alerts once in the topmost dialog. Keep the underlying page still. */\n.gl-root:has(.gl-overlay) > .gl-message,\n.gl-overlay[inert] .gl-message,\n.gl-root:has(.gl-overlay) > .gl-update,\n.gl-overlay[inert] .gl-update {\n  display: none;\n}\n.gl-message button[aria-label='Dismiss'] {\n  flex-shrink: 0;\n}\n.gl-message .gl-btn {\n  display: inline-flex;\n  flex-shrink: 0;\n}\n.gl-root .gl-form-error,\n.gl-root .gl-field {\n  scroll-margin-block: 18px;\n}\n.gl-save.gl-saving {\n  padding: 12px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 10px;\n}\n@media (min-height: 560px) {\n  /* Keep the navigation clear of controls on short screens and two-row layouts. */\n  @container (min-width:731px) {\n    .gl-frame {\n      scroll-padding-top: 56px;\n    }\n    .gl-head {\n      position: sticky;\n      top: 0;\n      z-index: 10;\n    }\n  }\n  @container (min-width:620px) {\n    .gl-save.gl-saving {\n      position: sticky;\n      bottom: 10px;\n      z-index: 2;\n      box-shadow: 0 6px 24px #11192010;\n    }\n    .gl-frame:has(.gl-saving) {\n      scroll-padding-bottom: 114px;\n    }\n  }\n}\n\n.gl-narrow-only {\n  display: none;\n}\n.gl-root .gl-sr {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n  padding: 0;\n  margin: -1px;\n  border: 0;\n}\n\n.gl-root .gl-setup-progress li > span:first-child {\n  display: inline-flex;\n  justify-content: center;\n  align-items: center;\n  min-height: 18px;\n}\n.gl-root .gl-time-window,\n.gl-root .gl-history-tools {\n  gap: 5px 10px;\n}\n.gl-toolbar-links {\n  margin-left: auto;\n  font-size: 12px;\n}\n.gl-root .gl-range .gl-btn {\n  padding-inline: 8px;\n}\n.gl-root .gl-range {\n  gap: 6px;\n}\n@container (max-width:680px) {\n  .gl-root .gl-card-table,\n  .gl-root .gl-card-table tbody {\n    display: block;\n  }\n  .gl-root .gl-card-table thead {\n    position: absolute;\n    clip-path: inset(50%);\n    overflow: hidden;\n    width: 1px;\n    height: 1px;\n  }\n  .gl-card-table tr {\n    display: flex;\n    flex-wrap: wrap;\n    align-items: center;\n    padding: 14px;\n    gap: 6px 12px;\n  }\n  .gl-card-tree tbody tr {\n    --indent: min(18px, 28cqw / var(--levels));\n  }\n  .gl-card-tree .gl-card-references {\n    padding: 0;\n  }\n  .gl-root .gl-card-table tbody tr + tr {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-card-table td {\n    border: 0;\n    padding: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-wrap: anywhere;\n  }\n  .gl-root .gl-card-table td:first-child {\n    flex-basis: 100%;\n    min-width: 0;\n    max-width: none;\n    padding-bottom: 4px;\n  }\n  .gl-root .gl-card-table td:last-child {\n    flex-basis: 100%;\n  }\n  .gl-narrow-only {\n    display: inline;\n  }\n  .gl-root .gl-card-table .gl-name {\n    text-align: left;\n  }\n  .gl-root .gl-card-table .gl-progress {\n    min-width: 0;\n  }\n}\n@container (max-width:450px) {\n  .gl-root .gl-setup-progress {\n    font-size: 11.5px;\n    gap: 5px;\n  }\n  .gl-root .gl-setup-progress li {\n    flex-direction: column;\n    justify-content: flex-start;\n    align-items: flex-start;\n    flex-wrap: nowrap;\n    gap: 1px;\n  }\n}\n\n.gl-root .gl-log-link {\n  align-self: center;\n  font-size: 12.5px;\n  min-height: 28px;\n  text-decoration: underline;\n  text-underline-offset: 3px;\n  text-decoration-thickness: 1px;\n}\n.gl-running,\n.gl-start-footer {\n  flex-wrap: wrap;\n  gap: 5px 16px;\n}\n.gl-running .gl-grow,\n.gl-start-footer .gl-grow {\n  flex-basis: 170px;\n}\n.gl-root .gl-check-group {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.gl-check-group > strong {\n  display: block;\n  margin-bottom: 8px;\n  font-weight: 550;\n}\n.gl-check-group .gl-checklist {\n  /* Use the WebApp width here. Chromium can collapse a size container when\n     its fieldset is disabled and the verification response replaces rows. */\n  container: normal;\n  border: 1px solid var(--edge);\n  border-radius: 9px;\n  overflow: hidden;\n}\n.gl-root .gl-check-group table {\n  font-size: 12.5px;\n}\n.gl-root .gl-check-group td:last-child {\n  overflow-wrap: anywhere;\n  color: var(--dim);\n}\n.gl-root .gl-check-group .gl-checklist :is(th, td) {\n  padding: 10px 12px;\n}\n@container (max-width: 660px) {\n  .gl-root .gl-check-group .gl-checklist :is(th, td) {\n    padding: 0;\n  }\n  .gl-root .gl-check-group tr {\n    padding: 10px 13px;\n    gap: 4px 12px;\n  }\n}\n.gl-root .gl-start-steps,\n.gl-root .gl-log,\n.gl-root .gl-log-steps {\n  display: grid;\n  padding: 0;\n  list-style: none;\n  gap: 0;\n}\n.gl-start-steps {\n  border: 1px solid var(--edge);\n  border-radius: 10px;\n  overflow: hidden;\n}\n.gl-start-steps > li {\n  display: flex;\n  gap: 8px;\n  padding: 11px 14px;\n  align-items: center;\n  font-size: 13px;\n}\n.gl-start-steps > li[aria-current] {\n  background: var(--tint);\n  font-weight: 600;\n}\n.gl-start-steps > li + li,\n.gl-log > li + li {\n  border-top: 1px solid var(--edge);\n}\n.gl-step-index {\n  flex: 0 0 22px;\n  display: grid;\n  place-items: center;\n  color: var(--accent);\n  font-weight: 600;\n}\n.gl-start-footer {\n  width: 100%;\n}\n.gl-log > li {\n  padding-block: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-log-steps {\n  margin-top: 8px;\n  padding-left: 12px;\n  border-left: 2px solid var(--edge);\n  gap: 5px;\n  font-size: 12.5px;\n}\n.gl-log-steps time {\n  display: inline-block;\n  margin-right: 7px;\n  font-variant-numeric: tabular-nums;\n}\n@container (max-width: 500px) {\n  .gl-start-steps > li {\n    padding: 9px;\n    gap: 6px;\n  }\n  .gl-start-steps .gl-grow {\n    font-size: 12px;\n    overflow-wrap: anywhere;\n  }\n}\n\n/* Keep every branch readable in the main view and the narrow card drawer. */\n.gl-root .gl-map {\n  list-style: none;\n  padding: 0;\n  container-type: inline-size;\n  background: var(--paper);\n}\n.gl-map > li {\n  border-top: 1px solid var(--edge);\n  padding: 12px 19px 12px 42px;\n  position: relative;\n  display: grid;\n  align-items: center;\n  gap: 8px 18px;\n  grid-template-columns: minmax(190px, 30%) minmax(0, 1fr);\n  overflow-wrap: anywhere;\n}\n.gl-map > li:focus {\n  outline: 2px solid var(--accent);\n  outline-offset: -2px;\n}\n.gl-map > li::before {\n  content: '';\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  left: 23px;\n  border-left: 1px solid var(--edge);\n}\n.gl-map > li:first-child::before {\n  top: 24px;\n}\n.gl-map > li:last-child::before {\n  bottom: calc(100% - 24px);\n}\n.gl-map > li::after {\n  content: '';\n  position: absolute;\n  left: 18px;\n  top: 19px;\n  width: 9px;\n  height: 9px;\n  background: var(--paper);\n  border: 1px solid var(--dim);\n  border-radius: 2px;\n}\n.gl-map > li.worker::after {\n  border-radius: 100%;\n  background: var(--gl-teal);\n  border-color: var(--gl-teal);\n}\n.gl-map > li.decision::after {\n  transform: rotate(45deg);\n  border-color: var(--gl-purple);\n  background: var(--gl-purple);\n}\n.gl-map > li.visited::before {\n  border-left-color: var(--accent);\n}\n.gl-map > li.current {\n  background: var(--tint);\n  box-shadow: inset 3px 0 var(--accent);\n}\n.gl-map-node,\n.gl-map-links,\n.gl-map-id {\n  min-width: 0;\n}\n.gl-map-id,\n.gl-map-links,\n.gl-map-id span,\n.gl-transition > div,\n.gl-current-step > span {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  flex-wrap: wrap;\n}\n.gl-map-id code {\n  color: var(--dim);\n}\n.gl-map li.current .gl-map-id code {\n  color: var(--ink);\n}\n.gl-map summary,\n.gl-graph-details summary,\n.gl-test summary {\n  cursor: pointer;\n  font-size: 12px;\n  color: var(--accent);\n  font-weight: 550;\n  padding: 4px 0;\n}\n.gl-root .gl-map li.current details p {\n  color: var(--ink);\n}\n.gl-map-links {\n  gap: 7px 12px;\n}\n.gl-transition {\n  padding: 5px 9px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  background: var(--paper);\n  min-width: 0;\n  max-width: 100%;\n}\n.gl-transition span {\n  color: var(--dim);\n}\n.gl-transition b {\n  font-weight: 550;\n  font-size: 12px;\n}\n.gl-transition code {\n  color: var(--accent);\n  font-weight: 600;\n}\n.gl-transition small {\n  display: block;\n  font-size: 11.5px;\n}\n.gl-transition.transfer {\n  background: var(--tint);\n  border-color: transparent;\n}\n.gl-transition.taken {\n  border-color: var(--accent);\n}\n.gl-graph-details {\n  border-radius: 8px;\n  border: 1px solid var(--edge);\n  overflow: hidden;\n  background: var(--paper);\n}\n.gl-graph-details > summary {\n  padding: 10px 14px;\n  overflow-wrap: anywhere;\n}\n.gl-test {\n  background: var(--tint);\n  border-radius: 9px;\n  padding: 14px;\n}\n.gl-test pre {\n  max-height: 300px;\n  overflow: auto;\n  white-space: pre-wrap;\n}\n@container (min-width:681px) {\n  .gl-card-table .gl-current-step {\n    min-width: 124px;\n  }\n  .gl-root .gl-card-table :is(td, th) {\n    padding-inline: 10px;\n  }\n}\n.gl-root .gl-card-table .gl-tag,\n.gl-root .gl-current-step .gl-tag {\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-card-filters {\n  row-gap: 12px;\n}\n.gl-root .gl-current-step {\n  overflow-wrap: anywhere;\n}\n.gl-current-step > span {\n  font-weight: 550;\n  flex-wrap: nowrap;\n}\n.gl-current-step .gl-dot {\n  flex-shrink: 0;\n}\n@container (max-width:660px) {\n  .gl-map > li {\n    grid-template-columns: minmax(0, 1fr);\n    padding-right: 12px;\n  }\n  .gl-map-links {\n    gap: 6px;\n  }\n}\n@container (max-width:400px) {\n  .gl-map > li {\n    padding-left: 30px;\n  }\n  .gl-map > li::before {\n    left: 15px;\n  }\n  .gl-map > li::after {\n    left: 10px;\n  }\n  .gl-transition {\n    width: 100%;\n  }\n}\n\n.gl-root :is(.gl-test, .gl-map .transfer, .gl-map li.current) small {\n  color: var(--ink);\n}\n\n/* Pipelines. A step, its branches and the controls for a selected element\n   stay together in the same list item, including in a narrow Hermes pane. */\n.gl-designer {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-design-tabs,\n.gl-save-bar,\n.gl-pipe-head,\n.gl-step-actions,\n.gl-rename,\n.gl-design-labels > div:first-child {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.gl-root .gl-design-tabs .gl-btn {\n  border-radius: 7px;\n  background: transparent;\n  box-shadow: none;\n  color: var(--dim);\n  border-color: transparent;\n  font-weight: 550;\n  min-height: 32px;\n  padding: 6px 12px;\n}\n.gl-root .gl-design-tabs .gl-btn:hover:not(:disabled) {\n  color: var(--accent);\n}\n.gl-root .gl-design-tabs .gl-btn[aria-pressed='true'] {\n  background: var(--paper);\n  color: var(--accent);\n  border-color: var(--edge);\n  box-shadow: 0 1px 3px #102c2410;\n}\n.gl-root .gl-design-tabs .gl-btn:focus-visible {\n  outline-offset: 0;\n}\n.gl-save-bar {\n  position: absolute;\n  bottom: 7px;\n  /* Hermes reserves the lower right for notifications. Keep the draft\n     controls together on the left, aligned with the main content. */\n  inset-inline: max(clamp(12px, 3.8cqw, 48px), (100% - 1324px) / 2);\n  width: fit-content;\n  max-width: calc(100% - clamp(24px, 7.6cqw, 96px));\n  margin: 0;\n  z-index: 2;\n  flex-wrap: nowrap;\n  padding: 9px 13px;\n  background: var(--paper);\n  border-radius: 10px;\n  border: 1px solid var(--edge);\n  box-shadow: 0 2px 6px #102c240c;\n}\n.gl-save-bar [role='status'] {\n  margin-right: 12px;\n  font-weight: 560;\n  color: var(--accent);\n}\n/* Reserve space for the actions outside the scrolling frame. Keyboard\n   focus and the first visible branch must stay clear of both bars. */\n.gl-frame:has(.gl-save-bar) {\n  margin-bottom: 68px;\n  padding-bottom: 16px;\n}\n.gl-frame:has(.gl-subtabs) .gl-head {\n  position: static;\n}\n.gl-design-section {\n  container-type: inline-size;\n  min-width: 0;\n  outline: none;\n}\n.gl-design-error {\n  margin: 3px 0 9px;\n  min-width: 0;\n}\n.gl-pipeline {\n  container-type: inline-size;\n  --node-width: 26%;\n  --wires: minmax(0, 0.76fr) 24px minmax(0, 1.12fr) 76px minmax(0, 1.14fr);\n}\n.gl-pipe-head {\n  padding: 16px 19px;\n  justify-content: space-between;\n  gap: 12px 20px;\n}\n.gl-pipe-title {\n  flex: 1 1 270px;\n  min-width: 0;\n}\n.gl-root .gl-pipe-title h3 .gl-btn {\n  font: inherit;\n  font-size: 17px;\n  text-align: left;\n  min-height: 28px;\n  color: var(--ink);\n  padding: 1px 4px;\n  margin-left: -5px;\n}\n.gl-root .gl-pipe-title h3 svg {\n  color: var(--accent);\n  vertical-align: -1px;\n  margin-left: 4px;\n}\n.gl-pipe-head > .gl-row {\n  min-width: 0;\n  gap: 7px;\n}\n.gl-pipe-head > .gl-row .gl-field {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  margin-right: 10px;\n}\n.gl-pipe-head > .gl-row select {\n  max-width: min(220px, 100%);\n  padding: 5px 9px;\n}\n.gl-rename {\n  align-items: end;\n  margin-bottom: 5px;\n}\n.gl-rename .gl-field {\n  flex: 1 1 175px;\n  max-width: 360px;\n}\n.gl-name-note {\n  padding: 0 19px 13px;\n}\n.gl-design-labels,\n.gl-map.gl-editable > li {\n  display: grid;\n  align-items: start;\n  grid-template-columns: minmax(0, var(--node-width)) minmax(0, 1fr);\n  gap: 11px 20px;\n  padding: 12px 18px 12px 42px;\n}\n.gl-design-labels {\n  align-items: center;\n  border-top: 1px solid var(--edge);\n  font-weight: 600;\n  color: var(--dim);\n  font-size: 12px;\n  background: var(--bg);\n  padding-block: 5px;\n}\n.gl-design-labels > div:first-child {\n  gap: 12px;\n}\n.gl-design-labels > div:nth-child(2),\n.gl-wire {\n  display: grid;\n  grid-template-columns: var(--wires);\n  gap: 0 5px;\n  align-items: center;\n}\n.gl-design-labels span:nth-child(2) {\n  grid-column: 3;\n}\n.gl-design-labels > div:nth-child(2) > span:last-child {\n  grid-column: 5;\n}\n.gl-map.gl-editable > li.gl-open {\n  box-shadow: inset 3px 0 var(--accent);\n}\n.gl-map.gl-editable > li.gl-invalid-node {\n  box-shadow: inset 3px 0 var(--danger);\n}\n.gl-root .gl-designer .gl-btn.ghost:not(.gl-pipe-title *, [role='tab']) {\n  padding: 2px 4px;\n  color: var(--accent);\n  font-weight: 550;\n}\n.gl-root .gl-designer .gl-btn.ghost[aria-expanded='true'] {\n  background: var(--tint);\n}\n.gl-root .gl-designer .gl-btn[aria-expanded='true'] span svg {\n  transform: rotate(90deg);\n}\n.gl-root .gl-designer .gl-step-trigger {\n  margin: -3px 0 0 -5px;\n  min-height: 28px;\n  text-align: left;\n}\n.gl-step-trigger > span,\n.gl-return .gl-btn > span,\n.gl-signal-definition .gl-btn > span {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.gl-root .gl-step-trigger code {\n  color: var(--dim);\n}\n.gl-root .gl-step-trigger:is([aria-expanded='true'], :hover) code {\n  color: var(--ink);\n}\n.gl-root .gl-map-node > small {\n  display: block;\n  margin: 3px 0;\n}\n.gl-root .gl-step-actions {\n  gap: 3px 6px;\n  margin: 6px 0 0 -5px;\n}\n.gl-root .gl-step-actions .gl-btn.small,\n.gl-root .gl-designer .gl-wire-action .gl-btn,\n.gl-root .gl-designer .gl-insert {\n  min-height: 27px;\n  white-space: nowrap;\n  gap: 3px;\n}\n.gl-step-actions svg,\n.gl-insert svg {\n  width: 14px;\n  height: 14px;\n}\n.gl-wires {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n}\n.gl-wire > *,\n.gl-wire .gl-btn > span {\n  min-width: 0;\n}\n.gl-return .gl-btn {\n  text-align: left;\n  margin-left: -5px;\n}\n.gl-root .gl-return code,\n.gl-root .gl-signal-definition code {\n  color: var(--accent);\n  font-weight: 550;\n}\n.gl-root .gl-wire .gl-go select {\n  width: 100%;\n  cursor: pointer;\n  font-size: 12px;\n  font-weight: 550;\n  text-overflow: ellipsis;\n  padding: 5px 7px;\n  min-height: 31px;\n  box-shadow: none;\n}\n.gl-root .gl-wire .gl-go select:hover {\n  border-color: var(--accent);\n}\n.gl-root .gl-wire .gl-go span {\n  display: block;\n  font-size: 12px;\n  font-weight: 520;\n  padding-left: 8px;\n}\n.gl-wire.transfer select {\n  background: var(--tint);\n  color: var(--accent);\n}\n.gl-wire.missing select,\n.gl-wire select[aria-invalid='true'] {\n  border-color: var(--danger);\n  color: var(--danger);\n}\n.gl-root .gl-wire-action {\n  display: flex;\n  flex-wrap: wrap;\n  row-gap: 3px;\n  justify-content: flex-start;\n}\n.gl-path {\n  text-align: center;\n  color: var(--dim);\n  font-size: 16px;\n}\n.gl-editable > li > .gl-inline,\n.gl-editable > li > .gl-test,\n.gl-editable > li > .gl-design-error {\n  grid-column: 1/-1;\n  min-width: 0;\n}\n.gl-inline {\n  background: var(--bg);\n  padding: 15px;\n  border-radius: 9px;\n  min-width: 0;\n}\n.gl-designer .gl-defined {\n  flex: 1 1 100%;\n  min-width: 0;\n}\n.gl-defined .gl-form,\n.gl-step-fields .gl-form {\n  align-items: start;\n}\n.gl-root .gl-inline h4 {\n  margin: 0;\n}\n.gl-design-error:focus-visible {\n  outline: 2px solid var(--danger);\n  outline-offset: 2px;\n}\n.gl-root .gl-signal-definition > .gl-btn {\n  min-width: min(170px, 100%);\n  text-align: left;\n  justify-content: flex-start;\n}\n.gl-root .gl-signal-definition > .gl-defined {\n  padding: 14px;\n  background: var(--bg);\n  border-radius: 8px;\n}\n\n@container (max-width:1000px) {\n  .gl-pipeline {\n    --node-width: 29%;\n    --wires: minmax(0, 0.8fr) 16px minmax(0, 1.18fr) 66px;\n  }\n  .gl-design-labels > div:nth-child(2) > span:last-child {\n    display: none;\n  }\n  .gl-wire small {\n    grid-column: 3/-1;\n    padding: 2px 0 3px;\n  }\n  .gl-wire small:empty {\n    display: none;\n  }\n}\n@container (max-width:750px) {\n  .gl-map.gl-editable > li {\n    grid-template-columns: minmax(0, 1fr);\n    padding-right: 14px;\n  }\n  .gl-editable > li:is(.worker, .check, .decision) > .gl-step-fields,\n  .gl-editable > li:is(.worker, .check, .decision) > .gl-test {\n    grid-row: 2;\n  }\n  .gl-design-labels {\n    display: flex;\n    padding-left: 18px;\n  }\n  .gl-design-labels > div:nth-child(2) {\n    display: none;\n  }\n  .gl-map-node:has(.gl-step-actions) {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    gap: 4px 8px;\n    align-items: start;\n  }\n  .gl-map-node:has(.gl-step-actions) > small {\n    grid-column: 1/-1;\n    grid-row: 2;\n  }\n  .gl-root .gl-step-actions {\n    margin-top: -2px;\n  }\n  .gl-map-node .gl-step-trigger {\n    justify-self: start;\n  }\n  .gl-pipe-head {\n    padding: 14px;\n  }\n  .gl-designer .gl-save-bar {\n    padding: 7px;\n    gap: 5px;\n  }\n}\n@container (max-width:595px) {\n  .gl-save-bar .gl-btn[title] > span {\n    display: none;\n  }\n  .gl-save-bar [role='status'] {\n    font-size: 12px;\n    margin: 0;\n  }\n  .gl-map-node:has(.gl-step-actions) {\n    display: block;\n  }\n  .gl-map.gl-editable > li {\n    padding-left: 30px;\n  }\n  .gl-map.gl-editable > li::before {\n    left: 15px;\n  }\n  .gl-map.gl-editable > li::after {\n    left: 10px;\n  }\n  .gl-root .gl-designer .gl-btn.gl-step-trigger {\n    margin-top: -2px;\n  }\n  .gl-inline,\n  .gl-test {\n    padding: 10px;\n  }\n  .gl-root .gl-design-tabs {\n    gap: 4px;\n  }\n  .gl-root .gl-design-tabs .gl-btn {\n    font-size: 12px;\n    min-height: 32px;\n    padding: 4px 8px;\n  }\n  .gl-root .gl-design-tabs .gl-spacer {\n    display: none;\n  }\n}\n@container (max-width:475px) {\n  .gl-save-bar [role='status'] {\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset(50%);\n  }\n  .gl-save-bar .gl-btn {\n    font-size: 12px;\n    padding: 5px 7px;\n  }\n  .gl-pipe-head > .gl-row .gl-field {\n    flex-basis: 100%;\n  }\n  .gl-pipe-head > .gl-row select {\n    flex: 1;\n    min-width: 65px;\n  }\n  .gl-pipeline {\n    --wires: 16px minmax(0, 1fr) auto;\n  }\n  .gl-return {\n    grid-column: 1/3;\n  }\n  .gl-wire .gl-wire-action {\n    grid-column: 3;\n    grid-row: 1;\n  }\n  .gl-wire .gl-path {\n    grid-row: 2;\n    grid-column: 1;\n  }\n  .gl-wire .gl-go {\n    grid-column: 2/-1;\n    grid-row: 2;\n  }\n  .gl-wire small {\n    grid-column: 2/-1;\n  }\n  .gl-wire {\n    padding-block: 5px;\n    gap: 3px 6px;\n  }\n  .gl-root .gl-wire .gl-go select {\n    min-height: 36px;\n  }\n  .gl-root .gl-designer .gl-insert {\n    min-height: 32px;\n  }\n  .gl-wire + .gl-wire {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-signal-definition > .gl-defined {\n    padding: 10px;\n  }\n}\n@container (max-width:335px) {\n  .gl-save-bar .gl-btn.primary svg {\n    display: none;\n  }\n  .gl-save-bar .gl-btn.small {\n    padding: 5px;\n  }\n}\n\n/* Worker definitions and their fixed counterparts share the same index.\n   Keep the selection and editor in the same document, including on mobile. */\n.gl-body:has(> .gl-tab-bar) {\n  padding-top: 0;\n  gap: 10px;\n}\n.gl-tab-bar {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 0 20px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-root .gl-tab-bar > select {\n  max-width: min(250px, 100%);\n  padding-block: 4px;\n  margin-block: 4px;\n}\n.gl-subtabs {\n  display: flex;\n  align-items: center;\n  gap: 0 16px;\n  flex-wrap: wrap;\n}\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab'] {\n  border-radius: 0;\n  padding: 6px 4px;\n  min-height: 40px;\n  border-bottom: 2px solid transparent;\n  margin-bottom: -1px;\n  color: var(--dim);\n  font-size: 13px;\n}\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab']:hover {\n  color: var(--accent);\n  border-color: transparent;\n}\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab'][aria-selected='true'] {\n  color: var(--accent);\n  border-bottom-color: currentColor;\n}\n.gl-library {\n  display: grid;\n  grid-template-columns: minmax(205px, 26%) minmax(0, 1fr);\n  align-items: start;\n  gap: 16px;\n}\n.gl-index {\n  padding: 12px;\n  position: sticky;\n  top: 4px;\n  max-height: calc(100cqh - 108px);\n  display: flex;\n  flex-direction: column;\n}\n.gl-index-list {\n  overflow: auto;\n  padding: 4px;\n  margin-inline: -4px;\n  scrollbar-width: thin;\n}\n.gl-index-list > div {\n  display: grid;\n  gap: 2px;\n  grid-template-columns: minmax(0, 1fr);\n}\n.gl-root .gl-index h3 {\n  color: var(--dim);\n  font-size: 12px;\n  margin: 12px 6px 3px;\n  font-weight: 600;\n}\n.gl-root .gl-designer .gl-index .gl-btn.ghost[aria-pressed] {\n  text-align: left;\n  justify-content: flex-start;\n  box-shadow: none;\n  min-height: 34px;\n  padding: 6px;\n  color: var(--ink);\n  line-height: 1.4;\n}\n.gl-root .gl-index .gl-btn b {\n  font-weight: 550;\n}\n.gl-index .gl-btn > span {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 0 6px;\n  width: 100%;\n}\n.gl-root .gl-designer .gl-index .gl-btn.ghost[aria-pressed='true'] {\n  background: var(--tint);\n  color: var(--accent);\n}\n.gl-root .gl-index :is([aria-pressed='true'], .gl-btn:hover, .gl-btn:focus-visible) small {\n  color: var(--ink);\n}\n.gl-root .gl-index-list p {\n  padding: 8px;\n}\n.gl-definition {\n  scroll-margin-top: 12px;\n}\n.gl-definition > .gl-form,\n.gl-definition .gl-form {\n  align-items: start;\n}\n.gl-root .gl-definition h4 {\n  font-size: 15px;\n}\n.gl-root .gl-definition .gl-pad {\n  gap: 16px;\n}\n.gl-uses {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.gl-uses b {\n  margin-right: 4px;\n}\n.gl-uses button {\n  overflow-wrap: anywhere;\n}\n.gl-definition :is(pre, textarea),\n.gl-designer .gl-test pre {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  word-break: break-word;\n}\n.gl-root .gl-definition textarea {\n  font: inherit;\n  line-height: 1.52;\n  min-height: 64px;\n  resize: vertical;\n}\n.gl-step-spec {\n  display: grid;\n  grid-template-columns: minmax(0, 27%) minmax(0, 1fr);\n  align-items: baseline;\n  gap: 10px 14px;\n}\n.gl-step-spec dt {\n  font-weight: 600;\n}\n.gl-root .gl-step-spec dd {\n  color: var(--dim);\n}\n.gl-choices {\n  border-top: 1px solid var(--edge);\n  padding-top: 16px;\n}\n.gl-choice,\n.gl-preview {\n  padding: 12px 14px;\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  background: var(--bg);\n}\n.gl-choice .gl-row > .gl-field {\n  flex: 1 1 165px;\n}\n.gl-choice .gl-row:has(.gl-field) {\n  align-items: end;\n}\n.gl-choice .gl-row .gl-btn.dangerText {\n  min-height: 36px;\n}\n.gl-root .gl-preview pre {\n  max-height: 400px;\n  overflow: auto;\n  line-height: 1.6;\n}\n.gl-step-fields .gl-stack .gl-form {\n  grid-template-columns: minmax(0, 1fr);\n}\n.gl-inserting {\n  border: 1px solid var(--edge);\n}\n.gl-map-copy {\n  white-space: pre-wrap;\n}\n@container (max-width:750px) {\n  .gl-library {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 10px;\n  }\n  .gl-index {\n    position: static;\n    max-height: none;\n  }\n  .gl-index-list {\n    max-height: 180px;\n  }\n  .gl-index-list > div {\n    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));\n  }\n  .gl-index-list h3 {\n    grid-column: 1/-1;\n  }\n  .gl-step-spec {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 4px;\n  }\n  .gl-step-spec dt {\n    margin-top: 8px;\n  }\n  .gl-definition .gl-panel-title,\n  .gl-definition .gl-pad,\n  .gl-choice {\n    padding: 12px;\n  }\n  .gl-index .gl-field {\n    gap: 3px;\n  }\n}\n\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab']:focus-visible {\n  outline-offset: 0;\n}\n.gl-run-feed .gl-history-table {\n  min-width: 720px;\n}\n.gl-history-table td {\n  vertical-align: top;\n  max-width: 320px;\n  overflow-wrap: anywhere;\n}\n.gl-history-table th:first-child,\n.gl-history-table td:first-child {\n  width: 106px;\n}\n.gl-history-table td:nth-child(3) {\n  width: 33%;\n}\n.gl-history-table td:nth-child(4),\n.gl-history-table td:last-child {\n  white-space: nowrap;\n}\n.gl-history-table td small {\n  display: block;\n  margin-top: 3px;\n}\n.gl-root :is(.gl-run-prompt, .gl-diff, .gl-conflict-sides pre) {\n  white-space: pre-wrap;\n  max-height: 390px;\n  overflow: auto;\n  border: 1px solid var(--edge);\n  padding: 12px;\n  border-radius: 7px;\n  color: var(--ink);\n  background: var(--paper);\n  user-select: text;\n}\n.gl-root .gl-diff span {\n  display: block;\n  min-height: 1em;\n}\n.gl-diff .gl-minus {\n  color: var(--danger);\n  background: color-mix(in srgb, var(--danger) 6%, var(--paper));\n}\n.gl-diff .gl-plus {\n  color: var(--accent);\n  background: var(--tint);\n}\n.gl-diff .gl-context {\n  color: var(--dim);\n  font-weight: 550;\n  margin-top: 0.4em;\n}\n.gl-conflict-sides {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 10px;\n}\n.gl-conflict-sides > div {\n  min-width: 0;\n  display: grid;\n  gap: 6px;\n  justify-items: start;\n  grid-template-rows: auto 1fr auto;\n}\n.gl-root .gl-conflict-sides pre {\n  width: 100%;\n  max-height: 240px;\n}\n.gl-root textarea.gl-config-text {\n  font:\n    13px/1.5 ui-monospace,\n    Consolas,\n    monospace;\n  tab-size: 2;\n}\n.gl-yaml-code {\n  height: clamp(300px, 54vh, 850px);\n  display: flex;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  min-height: 210px;\n  resize: vertical;\n  overflow: hidden;\n}\n.gl-root .gl-yaml-code :is(pre, textarea) {\n  border-radius: 0;\n  box-shadow: none;\n  padding: 12px;\n  margin: 0;\n  height: 100%;\n  min-height: 0;\n  font:\n    13px/21px ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n  white-space: pre;\n  user-select: text;\n  overflow-wrap: normal;\n}\n.gl-root .gl-yaml-code pre {\n  overflow: hidden;\n  user-select: none;\n  flex: 0 0 auto;\n  min-width: 4em;\n  text-align: right;\n  padding-bottom: 40px;\n  border-right: 1px solid var(--edge);\n  background: var(--bg);\n  color: var(--dim);\n}\n.gl-root .gl-yaml-code textarea {\n  resize: none;\n  overflow: auto;\n  flex: 1;\n  border: 0;\n  tab-size: 2;\n  outline-offset: -2px;\n}\n.gl-root .gl-yaml-code:focus-within {\n  outline: 2px solid var(--accent);\n}\n.gl-root .gl-yaml-code textarea:focus {\n  outline: none;\n}\n@container (max-width:880px) {\n  .gl-save-bar small {\n    display: none;\n  }\n}\n@container (max-width:830px) {\n  .gl-root .gl-time-window {\n    gap: 4px 6px;\n  }\n  .gl-time-window > small {\n    flex: 1 1 175px;\n    text-wrap: balance;\n  }\n  .gl-time-window .gl-check,\n  .gl-time-window .gl-toolbar-links {\n    gap: 6px;\n    font-size: 12px;\n  }\n  .gl-tab-bar {\n    column-gap: 12px;\n  }\n  .gl-root .gl-tab-bar > select {\n    max-width: min(160px, 100%);\n  }\n  .gl-subtabs {\n    column-gap: 12px;\n  }\n  .gl-root .gl-subtabs .gl-btn.ghost[role='tab'] {\n    font-size: 12px;\n    padding-inline: 1px;\n    min-height: 35px;\n  }\n}\n@container (max-width:680px) {\n  .gl-conflict-sides {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n@container (max-width:440px) {\n  .gl-root .gl-nav button {\n    font-size: 11px;\n    gap: 2px;\n  }\n  .gl-root .gl-nav {\n    gap: 3px;\n  }\n  .gl-time-window > small {\n    order: 1;\n  }\n  .gl-subtabs {\n    gap: 0 10px;\n  }\n  .gl-root .gl-yaml-code :is(pre, textarea) {\n    padding-inline: 6px;\n    font-size: 12px;\n  }\n}\n\n.gl-root .gl-yaml-tools select {\n  max-width: 100%;\n}\n.gl-root .gl-yaml-code textarea[wrap='soft'] {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-yaml-code pre[hidden] {\n  display: none;\n}\n\n/* Place the result and action next to each other on a narrow WebApp. */\n@container (max-width: 790px) {\n  .gl-run-feed .gl-history-table {\n    display: block;\n    min-width: 0;\n  }\n  .gl-history-table thead {\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    clip-path: inset(50%);\n    overflow: hidden;\n  }\n  .gl-history-table tbody {\n    display: block;\n  }\n  .gl-history-table tr {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) max-content;\n    gap: 7px 10px;\n    align-items: start;\n    padding: 14px;\n    border-bottom: 1px solid var(--edge);\n  }\n  .gl-history-table tr:last-child {\n    border-bottom: 0;\n  }\n  .gl-root .gl-history-table tr td {\n    min-width: 0;\n    width: auto;\n    max-width: none;\n    padding: 0;\n    border: 0;\n  }\n  .gl-history-table td:first-child {\n    grid-area: 1/1;\n  }\n  .gl-history-table td:first-child small {\n    display: inline;\n    margin-inline-start: 6px;\n  }\n  .gl-history-table td:nth-child(2) {\n    grid-area: 2/1/3/3;\n    display: flex;\n    align-items: center;\n    flex-wrap: wrap;\n    gap: 4px 8px;\n  }\n  .gl-history-table td:nth-child(2) .gl-worker {\n    min-width: 0;\n    max-width: 100%;\n  }\n  .gl-history-table td:nth-child(3) {\n    grid-area: 3/1/4/3;\n  }\n  .gl-history-table td:nth-child(4) {\n    grid-area: 1/2;\n    text-align: end;\n  }\n  .gl-history-table td:nth-child(5) {\n    grid-area: 4/1;\n  }\n  .gl-history-table td:last-child {\n    grid-area: 4/2;\n    text-align: end;\n  }\n  .gl-history-table td .gl-text-btn {\n    display: inline;\n    overflow-wrap: anywhere;\n  }\n}\n/* Forum shares the WebApp's navigation, panels, form controls and status colors. */\n.gl-forum,\n.gl-forum-form,\n.gl-forum-info {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 10px;\n  overflow-wrap: anywhere;\n}\n.gl-forum .gl-heading > div:first-child {\n  flex: 1 1 420px;\n}\n.gl-forum-scope {\n  display: grid;\n  gap: 12px;\n  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));\n}\n.gl-forum-scope select {\n  max-width: 100%;\n  text-overflow: ellipsis;\n}\n.gl-topic-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 4px 16px;\n  padding: 9px 14px;\n  overflow-wrap: anywhere;\n}\n.gl-topic-row:not(.compact) {\n  grid-template-columns: minmax(0, 1fr) 64px minmax(170px, 22%);\n}\n.gl-topic-head {\n  color: var(--dim);\n  background: var(--bg);\n  font-size: 13px;\n  font-weight: 600;\n}\n.gl-topic-head > :nth-child(2),\n.gl-topic-count {\n  text-align: center;\n}\n.gl-topic-head > :last-child {\n  text-align: right;\n}\n.gl-topic-count {\n  font-variant-numeric: tabular-nums;\n}\n.gl-topic-row + .gl-topic-row,\n.gl-panel-title + .gl-topic-row,\n.gl-forum-post {\n  border-top: 1px solid var(--edge);\n}\n.gl-root .gl-topic-row .gl-stack {\n  gap: 2px;\n}\n.gl-root button.gl-topic-title {\n  color: var(--accent);\n  font-weight: 625;\n  font-size: 14px;\n  text-align: left;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n.gl-root button.gl-topic-title:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-tag.teal {\n  color: var(--accent);\n  background: var(--tint);\n}\n.gl-topic-when {\n  display: grid;\n  justify-items: end;\n  gap: 2px;\n}\n.gl-forum-delivery > span {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n.gl-topic-meta,\n.gl-topic-when,\n.gl-forum-post time,\n.gl-forum-delivery {\n  font-size: 12px;\n  color: var(--dim);\n}\n.gl-topic-meta span + span {\n  padding-left: 10px;\n  border-left: 1px solid var(--edge);\n}\n.gl-mentions {\n  margin-top: 4px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  overflow: hidden;\n}\n.gl-mentions [role='option'] {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  padding: 6px 10px;\n  gap: 2px 12px;\n  cursor: pointer;\n}\n.gl-mentions [aria-selected='true'] {\n  background: var(--tint);\n  box-shadow: inset 3px 0 var(--accent);\n}\n.gl-mentions [role='option']:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-mentions [aria-selected='true'] small,\n.gl-root .gl-forum-hint,\n.gl-root .gl-forum-hint p {\n  color: var(--ink);\n}\n.gl-forum-form,\n.gl-forum-info {\n  padding: 10px 14px;\n}\n.gl-forum-info {\n  flex-direction: row;\n  align-items: center;\n  justify-content: space-between;\n  flex-wrap: wrap;\n}\n.gl-forum-hint {\n  padding: 10px 13px;\n  border-radius: 6px;\n  background: var(--tint);\n}\n.gl-root .gl-forum-posts {\n  padding: 0;\n  list-style: none;\n}\n.gl-forum-post {\n  padding: 10px 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  scroll-margin-top: 12px;\n}\n.gl-forum-post time {\n  margin-left: auto;\n}\n.gl-post-header {\n  position: relative;\n}\n.gl-read-times {\n  position: absolute;\n  top: 100%;\n  left: 0;\n  z-index: 2;\n  max-width: 100%;\n  padding: 6px 10px;\n  border: 1px solid var(--edge);\n  border-radius: 6px;\n  background: var(--paper);\n  color: var(--ink);\n  box-shadow: 0 3px 12px #0002;\n  font-size: 12px;\n}\n.gl-read-times > span {\n  display: block;\n}\n.gl-post-body {\n  white-space: pre-wrap;\n  line-height: 1.5;\n  font-size: 14px;\n  max-width: 95ch;\n}\n.gl-post-body .gl-link {\n  display: inline;\n  overflow-wrap: anywhere;\n}\n.gl-forum-delivery > span {\n  padding-right: 6px;\n}\n.gl-forum-delivery .gl-btn {\n  margin-left: 3px;\n}\n@container (min-width:731px) {\n  .gl-topic-count span {\n    position: absolute;\n    clip-path: inset(50%);\n  }\n}\n@container (max-width:730px) {\n  .gl-topic-head {\n    display: none;\n  }\n  .gl-topic-row {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .gl-topic-row:not(.compact) {\n    grid-template-columns: auto minmax(0, 1fr);\n  }\n  .gl-topic-row .gl-stack {\n    grid-column: 1/-1;\n  }\n  .gl-topic-count {\n    font-size: 12px;\n    color: var(--dim);\n  }\n  .gl-topic-when {\n    display: flex;\n    align-items: center;\n    gap: 12px;\n    flex-wrap: wrap;\n  }\n  .gl-topic-row,\n  .gl-forum-post {\n    padding: 9px 12px;\n  }\n}\n@container (max-width:535px) {\n  .gl-forum-post time {\n    margin-left: 0;\n  }\n  .gl-topic-meta span + span {\n    padding: 0;\n    border: none;\n  }\n}\n\n.gl-root .gl-btn.gl-list-custom,\n.gl-root .gl-list-shortcuts .gl-btn[aria-pressed='true'] {\n  background: var(--tint);\n  border-color: var(--accent);\n  color: var(--accent);\n}\n.gl-root .gl-btn.gl-list-custom::before {\n  content: '';\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: currentColor;\n}\n/* Keep pagination mounted so new controls inherit inert while Filter is open. */\n.gl-root .gl-list-pages:empty {\n  display: none;\n}\n.gl-list-options {\n  display: grid;\n  gap: 4px 12px;\n  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));\n}\n\n@container (max-width:420px) {\n  .gl-heading .gl-list-count {\n    flex-basis: 100%;\n  }\n  .gl-heading .gl-row:has(> .gl-list-count) > .gl-btn {\n    padding-inline: 7px;\n  }\n}\n\n.gl-queue-list {\n  padding: 0;\n  list-style: none;\n}\n.gl-queue-item {\n  display: grid;\n  grid-template-columns: 2ch minmax(0, 1.6fr) minmax(118px, .7fr) minmax(0, 1.15fr) 9ch;\n  align-items: center;\n  gap: 16px;\n  padding: 13px 19px;\n  border-top: 1px solid var(--edge);\n  overflow-wrap: anywhere;\n}\n.gl-queue-head {\n  padding-block: 7px;\n  background: var(--bg);\n  color: var(--dim);\n  font-weight: 550;\n  font-size: 12px;\n}\n.gl-queue-item .gl-text-btn {\n  text-align: left;\n}\n.gl-queue-item .gl-row {\n  margin-top: 3px;\n  gap: 6px;\n}\n.gl-queue-item b {\n  color: var(--accent);\n}\n.gl-queue-item .gl-btn {\n  margin-top: 5px;\n}\n.gl-queue-position {\n  color: var(--dim);\n  font-weight: 600;\n}\n.gl-queue-event {\n  border-top: 1px solid var(--edge);\n}\n.gl-other-targets,\n.gl-queue-event small {\n  display: block;\n  margin-top: 3px;\n}\n.gl-queue-event summary {\n  cursor: pointer;\n  font-weight: 600;\n}\n@container (max-width: 720px) {\n  .gl-queue-item {\n    grid-template-columns: 2ch minmax(0, 1fr) auto;\n    align-items: start;\n    gap: 8px;\n    padding: 13px;\n  }\n  .gl-queue-head {\n    display: none;\n  }\n  .gl-queue-item > :nth-child(4) {\n    grid-column: 2;\n  }\n  .gl-queue-item time {\n    font-size: 12px;\n    color: var(--dim);\n    text-align: right;\n  }\n}\n@container (max-width: 460px) {\n  .gl-queue-item > :nth-child(2) {\n    grid-column: 2 / -1;\n  }\n  .gl-queue-item > :nth-child(3) {\n    grid-column: 2;\n  }\n  .gl-queue-item > :nth-child(4) {\n    grid-column: 2 / -1;\n  }\n  .gl-queue-item time {\n    grid-row: 2;\n    grid-column: 3;\n  }\n}\n";
+var styles_default = ".gl-root {\n  --bg: light-dark(#f6f7f8, #17191c);\n  --paper: light-dark(#fff, #212329);\n  --ink: light-dark(#192730, #edf2f4);\n  --dim: light-dark(#60707a, #aebac4);\n  --edge: light-dark(#dce2e5, #373e46);\n  --tint: light-dark(#eaf1f0, #283833);\n  --accent: light-dark(#125f55, #75d6ba);\n  --primary: light-dark(#10584e, #9be4ce);\n  --inverted: light-dark(white, #0b372e);\n  --gl-teal: #239988;\n  --gl-green: #55994e;\n  --gl-red: #c15451;\n  --gl-blue: #4378ba;\n  --gl-purple: #8e67b6;\n  --gl-orange: #bb7426;\n  --gl-indigo: #6070a3;\n  --gl-brown: #957453;\n  --danger: light-dark(#ac3835, #ff9993);\n  --quiet: light-dark(#edf0f3, #30363e);\n  font:\n    13px/1.5 -apple-system,\n    BlinkMacSystemFont,\n    'Segoe UI',\n    sans-serif;\n  font-variant-numeric: tabular-nums;\n  background: var(--bg);\n  color: var(--ink);\n  height: 100%;\n  width: 100%;\n  min-height: 0;\n  min-width: 0;\n  overflow: hidden;\n  position: relative;\n  container-type: inline-size;\n  display: flex;\n  flex-direction: column;\n  text-align: left;\n  isolation: isolate;\n}\n.gl-root * {\n  box-sizing: border-box;\n}\n.gl-root :is(h1, h2, h3, h4, p, ol, dl, dd, pre) {\n  margin: 0;\n}\n.gl-root h1 {\n  font-size: clamp(24px, 4cqw, 35px);\n  font-weight: 650;\n  letter-spacing: -0.04em;\n  line-height: 1.2;\n}\n.gl-root h2 {\n  font-size: 22px;\n  letter-spacing: -0.035em;\n  font-weight: 625;\n  line-height: 1.3;\n}\n.gl-root h3 {\n  font-size: 15px;\n  letter-spacing: -0.02em;\n  font-weight: 625;\n  line-height: 1.4;\n}\n.gl-root h4 {\n  font-size: 14px;\n  font-weight: 550;\n  line-height: 1.45;\n  margin: 3px 0;\n}\n.gl-root :is(p, small, time) {\n  font-size: 12px;\n  color: var(--dim);\n  line-height: 1.55;\n}\n.gl-root :is(p, dd, h2, h3, h4, pre, .gl-link) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-mono, code, pre) {\n  font:\n    12px/1.55 ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n}\n.gl-root :is(input, textarea, select, button) {\n  font: inherit;\n  color: inherit;\n  line-height: 1.45;\n  margin: 0;\n}\n.gl-root :is(input:not([type='checkbox']), textarea, select) {\n  border-radius: 7px;\n  border: 1px solid var(--edge);\n  padding: 7px 10px;\n  background: var(--paper);\n  min-width: 0;\n  max-width: 100%;\n  box-shadow: 0 1px 2px #17272706;\n}\n.gl-root input[type='checkbox'] {\n  width: 15px;\n  height: 15px;\n  accent-color: var(--accent);\n  flex-shrink: 0;\n}\n.gl-root :is(input, textarea)::placeholder {\n  color: var(--dim);\n  opacity: 1;\n}\n.gl-root textarea {\n  resize: vertical;\n  min-height: 64px;\n  white-space: pre-wrap;\n}\n.gl-root button {\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n  padding: 0;\n  text-align: inherit;\n}\n.gl-root :is(button, input, select, textarea):disabled,\n.gl-root button[aria-disabled='true'] {\n  cursor: default;\n  opacity: 0.5;\n}\n.gl-root :is(button, a, select, input, textarea, summary, [tabindex='0']):focus-visible {\n  outline: 2px solid var(--accent);\n  outline-offset: 2px;\n}\n.gl-root .gl-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  color: var(--ink);\n  font-weight: 520;\n  background: var(--paper);\n  padding: 7px 12px;\n  min-height: 34px;\n  transition: border-color 0.12s;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n  text-align: center;\n  box-shadow: 0 1px 2px #1c332006;\n}\n.gl-root .gl-btn:hover:not(:disabled) {\n  background: var(--tint);\n  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));\n}\n.gl-root .gl-btn.primary {\n  background: var(--primary);\n  border-color: var(--primary);\n  color: var(--inverted);\n}\n.gl-root .gl-btn.primary:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--primary) 88%, #000);\n}\n.gl-root .gl-btn.ghost,\n.gl-root .gl-btn.dangerText {\n  background: transparent;\n  border-color: transparent;\n  box-shadow: none;\n  padding: 6px 8px;\n  color: var(--dim);\n}\n.gl-root .gl-btn.small {\n  font-size: 12px;\n  min-height: 29px;\n  padding: 5px 9px;\n}\n.gl-root .gl-btn.dangerText {\n  color: var(--danger);\n}\n.gl-root .gl-btn.danger,\n.gl-root .gl-btn.danger:hover:not(:disabled) {\n  background: #ac3835;\n  color: white;\n}\n.gl-root .gl-link,\n.gl-root .gl-text-btn {\n  display: inline-flex;\n  gap: 3px;\n  align-items: center;\n  color: var(--accent);\n  text-decoration: none;\n  font-weight: 550;\n}\n.gl-root .gl-link:hover,\n.gl-root .gl-text-btn:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-link svg,\n.gl-root .gl-btn svg {\n  flex-shrink: 0;\n}\n.gl-root .gl-link.gl-doc {\n  display: inline-block;\n  max-width: 100%;\n  vertical-align: baseline;\n}\n.gl-root .gl-head-tools > .gl-link {\n  justify-self: end;\n  margin-inline: 5px;\n  font-size: 13px;\n  min-height: 32px;\n}\n/* Firefox can't start a selection on bare text inside a flex or scrollable button. */\n.gl-root[data-selectable-text='true'] .gl-text-btn {\n  display: inline-block;\n  overflow: clip;\n}\n.gl-frame {\n  flex: 1;\n  width: 100%;\n  min-height: 0;\n  overflow: auto;\n  overflow-anchor: none;\n  scroll-padding-top: 12px;\n  max-width: 1420px;\n  margin: auto;\n  padding: 0 clamp(16px, 3.8cqw, 48px) 40px;\n}\n.gl-head,\n.gl-row,\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-sheet footer,\n.gl-line,\n.gl-brand,\n.gl-worker,\n.gl-check,\n.gl-flow {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  flex-wrap: wrap;\n}\n.gl-head {\n  min-height: 52px;\n  gap: 0 18px;\n  border-bottom: 1px solid var(--edge);\n  background: var(--bg);\n}\n.gl-brand {\n  font-size: 18px;\n  letter-spacing: -0.04em;\n  font-weight: 650;\n  gap: 8px;\n  flex-wrap: nowrap;\n}\n.gl-brand svg {\n  width: 28px;\n  height: 28px;\n}\n.gl-root .gl-project-selector {\n  width: clamp(120px, 14cqw, 210px);\n  padding-block: 4px;\n  text-overflow: ellipsis;\n}\n.gl-head-tools {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  margin-left: auto;\n}\n.gl-breadcrumb {\n  color: var(--dim);\n  gap: 6px;\n}\n.gl-breadcrumb strong {\n  color: var(--ink);\n  overflow-wrap: anywhere;\n}\n.gl-projects .gl-btn {\n  scroll-margin-block: 4px;\n}\n.gl-projects .gl-text-btn {\n  font-variant-numeric: tabular-nums;\n  min-width: 32px;\n  min-height: 32px;\n  text-align: left;\n}\n.gl-projects td:first-child p {\n  margin-top: 5px;\n  overflow-wrap: anywhere;\n}\n.gl-spacer {\n  flex: 1;\n}\n.gl-grow {\n  flex: 1 1 160px;\n  min-width: 0;\n}\n.gl-root .gl-truncate {\n  display: block;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  min-width: 0;\n}\n.gl-root .gl-signal {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  color: var(--dim);\n}\n.gl-signal i,\n.gl-worker i,\n.gl-dot,\n.gl-legend i {\n  display: inline-block;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #c99042;\n}\n.gl-signal i.on {\n  background: #339878;\n  box-shadow: 0 0 0 3px #389e7422;\n}\n.gl-nav {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 0 16px;\n  align-self: stretch;\n}\n.gl-nav button {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 7px 0 5px;\n  min-height: 36px;\n  font-weight: 525;\n  color: var(--dim);\n  border-bottom: 2px solid transparent;\n}\n.gl-nav button:hover,\n.gl-nav button[aria-current] {\n  color: var(--accent);\n  border-bottom-color: currentColor;\n}\n.gl-nav .gl-nav-count {\n  font-size: 11px;\n  background: var(--tint);\n  border-radius: 4px;\n  padding: 0 4px;\n}\n.gl-body,\n.gl-pad,\n.gl-sheet-body,\n.gl-welcome {\n  display: flex;\n  flex-direction: column;\n  gap: 18px;\n}\n.gl-body {\n  padding-top: 16px;\n}\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-line {\n  justify-content: space-between;\n}\n.gl-heading {\n  min-height: 38px;\n  gap: 15px;\n  margin-bottom: 3px;\n}\n.gl-heading p,\n.gl-panel-title p {\n  margin-top: 4px;\n}\n.gl-heading p {\n  font-size: 13px;\n}\n.gl-eyebrow,\n.gl-group {\n  text-transform: uppercase;\n  font-size: 10.5px;\n  font-weight: 650;\n  letter-spacing: 0.09em;\n  color: var(--dim);\n}\n.gl-welcome {\n  width: min(990px, 100%);\n  margin: clamp(0px, 1cqw, 14px) auto;\n  gap: 20px;\n}\n.gl-welcome h1 {\n  margin-top: 9px;\n}\n.gl-welcome > div:first-child p {\n  font-size: 14px;\n  max-width: 710px;\n  margin: 9px 0 0;\n}\n.gl-flow {\n  padding: 16px 19px;\n  gap: 12px;\n  color: var(--dim);\n}\n.gl-welcome .gl-flow {\n  justify-content: center;\n  padding: 0;\n}\n.gl-flow span {\n  font-weight: 540;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  border-bottom: 2px solid var(--edge);\n  padding: 6px 12px;\n  border-radius: 6px;\n  color: var(--ink);\n}\n.gl-panel {\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 12px;\n  min-width: 0;\n  box-shadow: 0 2px 3px #22363703;\n  overflow: hidden;\n}\n.gl-panel-title,\n.gl-pad {\n  padding: 16px 19px;\n}\n.gl-line {\n  padding: 13px 19px;\n  gap: 11px;\n}\n.gl-panel-title + .gl-line,\n.gl-timeline-events > .gl-line:first-child,\n.gl-line + .gl-line,\n.gl-panel-title + .gl-pad,\n.gl-panel-title + .gl-flow,\n.gl-panel .gl-event {\n  border-top: 1px solid var(--edge);\n}\n.gl-line p {\n  margin-top: 2px;\n}\n.gl-terminal {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  border: 1px solid var(--edge);\n  border-radius: 9px;\n  background: var(--tint);\n  padding: 14px 16px;\n}\n.gl-panel > .gl-terminal {\n  border-inline: none;\n  border-radius: 0;\n}\n.gl-root .gl-terminal h4 {\n  margin: 0;\n}\n.gl-root .gl-terminal code {\n  flex: 1 1 300px;\n  min-width: 0;\n  white-space: normal;\n  overflow-wrap: anywhere;\n  padding: 6px 9px;\n  border: 1px solid var(--edge);\n  border-radius: 6px;\n  background: var(--paper);\n  color: var(--ink);\n  font:\n    12px/1.5 ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n  user-select: all;\n  -webkit-user-select: all;\n}\n.gl-terminal .gl-worker {\n  flex: 0 1 112px;\n  overflow-wrap: anywhere;\n}\n@media (max-width: 540px) {\n  .gl-terminal .gl-worker {\n    flex-grow: 1;\n  }\n  .gl-terminal code {\n    order: 1;\n  }\n}\n.gl-terminal small:not(:empty) {\n  display: block;\n  margin-top: 4px;\n}\n.gl-terminal p,\n.gl-terminal small {\n  color: var(--ink);\n}\n.gl-empty {\n  padding: 36px 20px;\n  min-height: 110px;\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  gap: 10px;\n  color: var(--dim);\n  text-align: center;\n}\n.gl-metrics,\n.gl-two,\n.gl-form {\n  display: grid;\n  grid-template-columns: repeat(6, minmax(0, 1fr));\n  gap: 13px;\n}\n.gl-two {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 18px;\n}\n.gl-form {\n  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));\n  align-items: end;\n  gap: 14px;\n}\n.gl-form > .gl-span {\n  grid-column: 1 / -1;\n}\n.gl-metric {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  color: var(--dim);\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-metrics .gl-metric {\n  padding: 13px 15px;\n  border-radius: 11px;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n}\n.gl-metrics .gl-metric:hover {\n  border-color: var(--accent);\n}\n.gl-metric .gl-metric-count {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  gap: 4px;\n  color: var(--accent);\n  min-height: 26px;\n}\n.gl-metric .gl-metric-count:hover strong {\n  text-decoration: underline;\n}\n.gl-projects .gl-metric-count {\n  justify-content: center;\n  font-size: 14px;\n}\n.gl-slot-usage {\n  white-space: nowrap;\n}\n.gl-metrics strong {\n  font-size: 26px;\n  font-weight: 560;\n  letter-spacing: -0.04em;\n  color: var(--ink);\n}\n.gl-tag {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  border-radius: 5px;\n  font-weight: 550;\n  padding: 3px 7px;\n  font-size: 11.5px;\n  line-height: 1.45;\n  white-space: nowrap;\n  color: var(--dim);\n  background: color-mix(in srgb, currentColor 10%, var(--paper));\n}\n.gl-tag.amber {\n  color: light-dark(#91520d, #ffc576);\n}\n.gl-tag.good {\n  color: light-dark(#116754, #70d9b8);\n}\n.gl-tag.blue {\n  color: light-dark(#2b5b9b, #9ebffc);\n}\n.gl-tag.purple {\n  color: light-dark(#704596, #cca8ee);\n}\n.gl-tag.red {\n  color: var(--danger);\n}\n.gl-worker {\n  font-weight: 575;\n  gap: 7px;\n  min-width: 100px;\n}\n.gl-event {\n  display: grid;\n  grid-template-columns: auto 10px minmax(100px, 1fr) minmax(0, 32%) auto;\n  gap: 11px;\n  align-items: center;\n  padding: 10px 19px;\n}\n.gl-event time {\n  max-width: 154px;\n  font-size: 11px;\n}\n.gl-event b {\n  font-weight: 540;\n}\n.gl-event > .gl-btn {\n  grid-column: 5;\n}\n.gl-scroll {\n  overflow: auto;\n}\n.gl-root table {\n  border-collapse: collapse;\n  font-size: 13px;\n  width: 100%;\n  text-align: left;\n}\n.gl-root :is(td, th) {\n  border-bottom: 1px solid var(--edge);\n  padding: 13px 16px;\n  text-align: left;\n  vertical-align: middle;\n}\n.gl-root th {\n  background: var(--bg);\n  font-size: 11.5px;\n  color: var(--dim);\n  font-weight: 580;\n  white-space: nowrap;\n}\n.gl-root td:first-child {\n  min-width: 165px;\n  max-width: 400px;\n}\n.gl-root tbody tr:last-child td {\n  border-bottom: 0;\n}\n.gl-root tr:has(.gl-name) {\n  cursor: pointer;\n}\n.gl-root tr:has(.gl-name):hover {\n  background: var(--tint);\n}\n.gl-root .gl-name {\n  font-weight: 560;\n  overflow-wrap: anywhere;\n}\n.gl-card-table .gl-route-label {\n  display: block;\n  font-weight: 400;\n}\n.gl-card-table td:has(.gl-current-step) {\n  vertical-align: top;\n  align-self: start;\n}\n.gl-card-table tbody tr:hover {\n  --dim: var(--ink);\n}\n/* Keep the column headers aligned while each card has its own inset surface. */\n.gl-panel:has(.gl-card-tree) {\n  background: var(--bg);\n  border: 0;\n  box-shadow: none;\n}\n.gl-card-tree tbody tr {\n  --indent: min(28px, 18cqw / var(--levels));\n  --row-gap: 6px;\n  position: relative;\n  margin-inline-start: calc(var(--depth) * var(--indent));\n  margin-bottom: var(--row-gap);\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 9px;\n}\n/* Draw in the gutter, spanning the gap and the row's 1px border. */\n.gl-tree-lines {\n  position: absolute;\n  inset: calc(-1px - var(--row-gap)) 0 -1px -1px;\n  pointer-events: none;\n}\n.gl-tree-lines > span {\n  --level: var(--depth);\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: calc((var(--level) - var(--depth) - 0.5) * var(--indent));\n  border-inline-start: 1px solid var(--edge);\n}\n.gl-tree-lines > :is(.gl-tree-join, .gl-tree-elbow) {\n  width: calc(var(--indent) / 2);\n  bottom: calc((100% - var(--row-gap)) / 2);\n  border-bottom: 1px solid var(--edge);\n  border-end-start-radius: 5px;\n}\n.gl-tree-lines > .gl-tree-join {\n  border-inline-start: 0;\n  border-radius: 0;\n}\n.gl-root .gl-card-tree :is(td, th) {\n  border-bottom: 0;\n}\n.gl-root .gl-card-tree .gl-card-references td {\n  grid-column: 1 / -1;\n  max-width: none;\n  padding: 3px 16px;\n}\n@container (width > 680px) {\n  .gl-root .gl-card-tree {\n    display: grid;\n    min-width: min-content;\n    grid-template-columns: 1fr repeat(var(--columns), auto);\n  }\n  .gl-card-tree :is(thead, tbody, tr) {\n    display: grid;\n    grid-column: 1 / -1;\n    grid-template-columns: subgrid;\n    align-items: center;\n  }\n  .gl-root .gl-card-tree td:first-child {\n    max-width: none;\n  }\n}\n.gl-issue-number {\n  color: var(--accent);\n}\n.gl-progress {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  min-width: 124px;\n}\n.gl-progress i {\n  height: 6px;\n  width: 13px;\n  background: var(--edge);\n  border-radius: 2px;\n}\n.gl-progress small {\n  margin-left: 4px;\n}\n.gl-short {\n  width: 128px;\n}\n.gl-overlay {\n  position: absolute;\n  inset: 0;\n  background: #071e2b55;\n  z-index: 30;\n  display: flex;\n  justify-content: flex-end;\n  align-items: stretch;\n}\n.gl-sheet {\n  width: min(100%, 520px);\n  display: flex;\n  flex-direction: column;\n  color: var(--ink);\n  background: var(--paper);\n  box-shadow: -8px 0 50px #102e2a1a;\n  outline: 0;\n}\n.gl-sheet.wide {\n  width: min(100%, 700px);\n}\n.gl-sheet-body {\n  padding: 20px 24px;\n  overflow: auto;\n  flex: 1;\n  overscroll-behavior: contain;\n}\n.gl-sheet-body > * {\n  flex-shrink: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  padding: 15px 23px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-sheet-top h2 {\n  font-size: 19px;\n}\n.gl-sheet footer {\n  border: 0;\n  border-top: 1px solid var(--edge);\n  justify-content: flex-end;\n}\n.gl-sheet-body > p {\n  font-size: 13px;\n}\n.gl-field {\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n}\n.gl-field > label {\n  font-size: 13px;\n  font-weight: 560;\n}\n.gl-check {\n  gap: 8px;\n  cursor: pointer;\n  flex-wrap: nowrap;\n}\n.gl-list {\n  padding-left: 20px;\n  display: grid;\n  gap: 15px;\n}\n.gl-pairs {\n  display: grid;\n  grid-template-columns: minmax(95px, 25%) 1fr;\n  gap: 8px;\n  overflow-wrap: anywhere;\n}\n.gl-pairs dt {\n  color: var(--dim);\n}\n.gl-pairs dd {\n  min-width: 0;\n}\n.gl-switch {\n  flex-wrap: wrap;\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  display: flex;\n  padding: 3px;\n  gap: 3px;\n  background: var(--bg);\n}\n.gl-switch button {\n  flex: 1 1 auto;\n  overflow-wrap: normal;\n  padding: 5px 12px;\n  text-align: center;\n  border-radius: 5px;\n  color: var(--dim);\n  min-width: min-content;\n}\n.gl-switch button[aria-pressed='true'] {\n  background: var(--paper);\n  box-shadow: 0 1px 4px #102c241a;\n  color: var(--ink);\n  font-weight: 550;\n}\n.gl-root .gl-callout p {\n  color: var(--ink);\n}\n.gl-callout {\n  padding: 12px;\n  border-radius: 7px;\n  background: var(--tint);\n  color: var(--accent);\n  overflow-wrap: anywhere;\n}\n.gl-message,\n.gl-problem {\n  color: var(--accent);\n  background: var(--tint);\n  overflow-wrap: anywhere;\n  border-radius: 7px;\n  padding: 11px 14px;\n}\n.gl-message {\n  display: flex;\n  flex-shrink: 0;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n}\n.gl-root > .gl-message,\n.gl-sheet > .gl-message,\n.gl-root > .gl-problem {\n  border-radius: 0;\n  max-height: 28vh;\n  overflow: auto;\n}\n.gl-message button {\n  min-width: 28px;\n  min-height: 28px;\n  display: grid;\n  place-items: center;\n}\n.gl-root .gl-problem {\n  color: var(--danger);\n  background: color-mix(in srgb, var(--danger) 7%, var(--paper));\n  border-left: 3px solid var(--danger);\n}\n.gl-update {\n  background: var(--paper);\n  border-bottom: 1px solid var(--edge);\n  padding: 14px 20px;\n  max-height: 36vh;\n  overflow: auto;\n  flex-shrink: 0;\n  user-select: text;\n}\n.gl-root .gl-update code {\n  user-select: all;\n  color: var(--ink);\n}\n.gl-update-start {\n  margin: auto;\n  width: min(100%, 520px);\n  max-height: 100%;\n  padding: clamp(16px, 5cqw, 32px);\n  border: 1px solid var(--edge);\n  border-radius: 12px;\n}\n.gl-update-start strong {\n  margin-top: 12px;\n  font-size: 21px;\n}\n.gl-root .gl-update-start p {\n  font-size: 14px;\n}\n.gl-invalid {\n  color: var(--danger);\n  font-weight: 550;\n}\n.gl-root :is(input, textarea, select)[aria-invalid='true'] {\n  border: 1.5px solid var(--danger);\n}\n.gl-root .gl-stack,\n.gl-root .gl-fields {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 8px;\n}\n.gl-root .gl-fields {\n  margin: 0;\n  border: none;\n  padding: 0;\n  gap: 19px;\n}\n.gl-root .gl-stack p,\n.gl-fields p,\n.gl-help summary,\n.gl-root .gl-field small {\n  font-size: 13px;\n}\n.gl-root .gl-help {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-help summary {\n  color: var(--accent);\n  cursor: pointer;\n  font-weight: 550;\n  min-height: 26px;\n  padding: 3px 0;\n}\n.gl-root .gl-help[open] summary {\n  margin-bottom: 4px;\n}\n.gl-root .gl-bullets {\n  display: grid;\n  gap: 4px;\n  margin: 0;\n  padding: 0 0 0 17px;\n  color: var(--dim);\n}\n.gl-bullets b {\n  color: var(--ink);\n}\n.gl-root .gl-check {\n  min-height: 26px;\n  align-items: center;\n}\n.gl-repair-access .gl-check:has(input:disabled) {\n  color: var(--dim);\n  cursor: default;\n}\n.gl-prerequisite-rule {\n  margin-inline-start: 26px;\n}\n.gl-root .gl-link.gl-btn {\n  color: var(--accent);\n  border-color: var(--accent);\n  text-decoration: none;\n}\n.gl-root .gl-link svg {\n  flex-shrink: 0;\n}\n.gl-checklist {\n  container: checklist / inline-size;\n  border-block: 1px solid var(--edge);\n}\n.gl-root .gl-checklist :is(th, td) {\n  padding: 11px 16px;\n}\n.gl-root .gl-checklist tbody th {\n  background: transparent;\n  color: var(--ink);\n  font-size: 13px;\n}\n.gl-root .gl-checklist tbody tr:last-child th {\n  border: 0;\n}\n.gl-check-result {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px 14px;\n  align-items: center;\n  color: var(--dim);\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-check-result .gl-grow {\n  flex-basis: 210px;\n}\n.gl-check-result strong {\n  color: light-dark(#91520d, #ffc576);\n  margin-right: 7px;\n  font-weight: 600;\n}\n.gl-check-result strong.gl-ready {\n  color: var(--accent);\n}\n@container (max-width: 660px) {\n  .gl-root .gl-checklist :is(table, tbody) {\n    display: block;\n  }\n  .gl-root .gl-checklist thead {\n    position: absolute;\n    clip-path: inset(50%);\n    overflow: hidden;\n    width: 1px;\n    height: 1px;\n  }\n  .gl-root .gl-checklist tr {\n    display: flex;\n    align-items: center;\n    gap: 6px 12px;\n    flex-wrap: wrap;\n    padding: 12px 16px;\n  }\n  .gl-root .gl-checklist tr + tr {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-checklist :is(th, td) {\n    padding: 0;\n    border: 0;\n    min-width: 0;\n    max-width: 100%;\n    white-space: normal;\n    overflow-wrap: anywhere;\n  }\n  .gl-root .gl-checklist th {\n    margin-right: auto;\n  }\n  .gl-checklist td[data-label='Requirement'] {\n    font-size: 12px;\n    color: var(--dim);\n  }\n  .gl-checklist td:last-child {\n    flex-basis: 100%;\n  }\n}\n.gl-root .gl-setup-progress {\n  list-style: none;\n  padding: 0;\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-setup-progress li {\n  display: flex;\n  gap: 4px;\n  align-items: center;\n  flex-wrap: wrap;\n  border-top: 3px solid var(--edge);\n  padding-top: 6px;\n}\n.gl-setup-progress .done {\n  border-color: var(--accent);\n  color: var(--accent);\n}\n.gl-setup-progress [aria-current] {\n  font-weight: 650;\n}\n.gl-root .gl-step-title {\n  font-size: 18px;\n  outline: none;\n}\n.gl-root .gl-sheet-body {\n  scroll-padding: 18px;\n}\n.gl-root :is(.gl-fields, .gl-sheet-body, .gl-line, .gl-row, .gl-stack, .gl-heading, .gl-tag) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-row, .gl-line, .gl-heading, .gl-panel-title, .gl-head) > * {\n  min-width: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  flex-shrink: 0;\n}\n@media (max-height: 430px) {\n  .gl-sheet .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 6px 12px;\n  }\n  .gl-sheet-body {\n    padding: 10px 12px;\n  }\n}\n.gl-transcript {\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  background: #172328;\n  color: #dae6e9;\n  border-radius: 9px;\n  min-height: 180px;\n  max-height: 48vh;\n  overflow: auto;\n  padding: 17px;\n}\n.gl-transcript span {\n  font-size: 11px;\n  color: #7acbb9;\n}\n.gl-transcript pre {\n  white-space: pre-wrap;\n  margin-top: 3px;\n}\n.gl-root details summary {\n  cursor: pointer;\n}\n\n.gl-token-warning {\n  margin: 0 19px 16px;\n}\n.gl-axis-row small {\n  display: block;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n.gl-usage-pies {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n  padding: 0 19px 20px;\n}\n.gl-usage-pies figure {\n  margin: 0 auto;\n  width: min(100%, 300px);\n}\n.gl-usage-pies figcaption {\n  font-size: 14px;\n  font-weight: 600;\n  text-align: center;\n}\n.gl-pie {\n  width: 140px;\n  aspect-ratio: 1;\n  border-radius: 50%;\n  margin: 12px auto;\n}\n.gl-usage-pies ul {\n  padding: 0;\n  margin: 0;\n}\n.gl-usage-pies li {\n  display: grid;\n  grid-template-columns: 10px 1fr auto minmax(6ch, max-content);\n  align-items: center;\n  gap: 8px;\n  padding: 3px 0;\n  overflow-wrap: anywhere;\n}\n.gl-usage-pies i {\n  height: 10px;\n  border-radius: 2px;\n}\n.gl-usage-pies b {\n  white-space: nowrap;\n  text-align: right;\n}\n.gl-timeline {\n  min-width: 610px;\n  padding: 0 20px 16px;\n}\n.gl-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 14px;\n  padding: 0 20px 16px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-legend span {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n.gl-legend i {\n  border-radius: 2px;\n  width: 10px;\n  height: 10px;\n}\n.gl-legend.gl-sensors {\n  grid-column: 1 / -1;\n  gap: 4px 16px;\n  padding: 4px 0 8px;\n  font-variant-numeric: tabular-nums;\n}\n.gl-axis-row {\n  display: grid;\n  grid-template-columns: clamp(172px, 23cqw, 340px) minmax(0, 1fr);\n  align-items: center;\n  min-height: 48px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-axis-row > div:first-child {\n  min-width: 0;\n  padding: 7px 12px 7px 0;\n}\n.gl-root button.gl-card-id {\n  display: inline-block;\n  vertical-align: middle;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n  flex: none;\n  min-height: 24px;\n  white-space: normal;\n  font: 12px/1.5 ui-monospace, monospace;\n  letter-spacing: normal;\n  user-select: text;\n  -webkit-user-select: text;\n  cursor: copy;\n}\n.gl-card-id:hover {\n  text-decoration: underline;\n}\n.gl-task-label {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 0 6px;\n}\n.gl-task-label > .gl-truncate {\n  flex: 1 1 5ch;\n}\n.gl-task-row > div:first-child {\n  padding-block: 1px;\n}\n.gl-root .gl-task-row .gl-truncate.gl-text-btn {\n  min-height: 24px;\n}\n.gl-root .gl-task-row :is(small, p) {\n  line-height: 14px;\n}\n.gl-axis-row b,\n.gl-axis-row .gl-text-btn {\n  font-size: 12px;\n  font-weight: 560;\n}\n.gl-axis-row .gl-text-btn {\n  width: 100%;\n  text-align: left;\n}\n.gl-axis-row p {\n  font-size: 10.5px;\n}\n.gl-axis {\n  min-height: 34px;\n  font-size: 11px;\n  color: var(--dim);\n  border-top: 1px solid var(--edge);\n}\n.gl-axis > div:last-child {\n  position: relative;\n  height: 19px;\n}\n.gl-axis time {\n  position: absolute;\n  white-space: nowrap;\n  font-size: 11px;\n}\n.gl-group {\n  padding: 10px 0 7px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-timeline-group {\n  margin-top: 12px;\n  outline: 1px solid var(--edge);\n  border-radius: 6px;\n}\n.gl-timeline-group h4 {\n  margin: 0;\n  background: var(--tint);\n  border-left: 4px solid var(--accent);\n  border-radius: 6px 6px 0 0;\n}\n.gl-timeline-group h4:only-child {\n  border-radius: 6px;\n}\n.gl-timeline-section h5 {\n  margin: 0;\n  padding-left: 16px;\n  font-size: 12px;\n  background: var(--bg);\n  border-block: 1px solid var(--edge);\n}\n.gl-timeline-group .gl-axis-row:last-child {\n  border-bottom: 0;\n}\n.gl-timeline-group .gl-axis-row > div:first-child,\n.gl-timeline-group .gl-group,\n.gl-timeline-group .gl-sensors {\n  padding-left: 12px;\n}\n.gl-timeline-section .gl-axis-row > div:first-child {\n  padding-left: clamp(16px, 3cqw, 40px);\n}\n.gl-timeline-group > p,\n.gl-timeline-section > p {\n  padding: 6px 12px;\n}\n.gl-root .gl-text-btn.gl-fold {\n  display: flex;\n  flex-flow: row nowrap;\n  max-width: min(100%, 100cqw - 96px);\n  min-height: 30px;\n  padding: 0 6px;\n  text-align: left;\n}\n.gl-fold svg {\n  flex: none;\n}\n.gl-fold[aria-expanded='true'] svg {\n  transform: rotate(90deg);\n}\n.gl-slot-tracks {\n  display: grid;\n  grid-auto-rows: minmax(36px, 1fr);\n  align-self: stretch;\n}\n.gl-track {\n  height: 100%;\n  position: relative;\n  background-image: linear-gradient(to right, var(--edge) 1px, transparent 1px);\n  background-size: 25% 100%;\n  border-right: 1px solid var(--edge);\n}\n.gl-track svg {\n  display: block;\n  width: 100%;\n  height: 100%;\n  position: absolute;\n}\n.gl-chart-limit {\n  position: absolute;\n  left: 1px;\n  transform: translateY(-50%);\n  padding: 0 3px;\n  font-size: 10px;\n  line-height: 1;\n  color: var(--danger);\n  background: var(--paper);\n  pointer-events: none;\n}\n.gl-sensor-track {\n  min-height: 84px;\n}\n.gl-track .gl-wait,\n.gl-legend .gl-stripe {\n  background: repeating-linear-gradient(\n    130deg,\n    var(--edge),\n    var(--edge) 2px,\n    transparent 2px,\n    transparent 5px\n  );\n}\n.gl-track .gl-wait {\n  position: absolute;\n  top: calc(50% - 6px);\n  height: 12px;\n}\n.gl-track .gl-block {\n  position: absolute;\n  top: calc(50% - 12px);\n  height: 24px;\n  border-radius: 4px;\n  min-width: 5px;\n  color: white;\n  font-size: 11px;\n  overflow: hidden;\n  white-space: nowrap;\n  box-shadow: 0 0 0 1px var(--paper);\n  font-weight: 550;\n  line-height: 24px;\n}\n.gl-track .gl-block span {\n  padding: 0 4px;\n  display: block;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.gl-track .gl-block.run {\n  container-type: inline-size;\n}\n.gl-track .gl-block .gl-short-role {\n  display: none;\n}\n@container (max-width: 86px) {\n  .gl-track .gl-block span:first-child {\n    display: none;\n  }\n}\n@container (min-width: 48px) and (max-width: 86px) {\n  .gl-track .gl-block .gl-short-role {\n    display: block;\n  }\n}\n.gl-track .gl-short-role b {\n  font: inherit;\n}\n@container (max-width: 59px) {\n  .gl-track .gl-block .gl-short-role b {\n    display: none;\n  }\n}\n@container (max-width: 134px) {\n  .gl-track .gl-block.measured span:first-child {\n    display: none;\n  }\n}\n@container (min-width: 36px) and (max-width: 134px) {\n  .gl-track .gl-block.measured .gl-short-role {\n    display: block;\n  }\n}\n.gl-track .gl-block.live.run {\n  border-right: 2px dashed #defeed;\n}\n.gl-track .gl-lane-events {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n}\n.gl-track .gl-lane-events:hover {\n  background: color-mix(in srgb, var(--accent) 4%, transparent);\n}\n.gl-track .gl-lane-events:focus-visible {\n  outline-offset: -2px;\n}\n.gl-track .gl-block:hover {\n  outline: 2px solid var(--ink);\n  z-index: 6;\n}\n.gl-track .gl-block.refusal,\n.gl-legend .gl-ref {\n  border-radius: 2px;\n  transform: rotate(45deg);\n  background: var(--gl-red);\n}\n.gl-track .gl-block.refusal {\n  width: 11px;\n  height: 11px;\n  margin-left: -5px;\n  top: calc(50% - 6px);\n}\n.gl-track .gl-block.status,\n.gl-legend .gl-status {\n  min-width: 2px;\n  width: 2px;\n  border-radius: 0;\n  background: var(--ink);\n}\n.gl-track .gl-block.status {\n  top: calc(50% - 17px);\n  height: 34px;\n  margin-left: -1px;\n  z-index: 1;\n}\n.gl-track .gl-block.skip,\n.gl-legend .gl-skip {\n  border-radius: 1px;\n  background: var(--gl-orange);\n  width: 4px;\n  min-width: 4px;\n}\n.gl-marker-note {\n  position: absolute;\n  bottom: 0;\n  background: var(--ink);\n  color: var(--paper);\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  transform: translateX(-50%);\n}\n.gl-bar {\n  background: var(--edge);\n  height: 7px;\n  border-radius: 2px;\n  width: 30%;\n  overflow: hidden;\n}\n.gl-bar i {\n  display: block;\n  height: 100%;\n  background: var(--gl-blue);\n}\n@container (max-width:1020px) {\n  .gl-metrics {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container (max-width:820px) {\n  .gl-metrics {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .gl-two {\n    grid-template-columns: 1fr;\n  }\n  .gl-event {\n    padding: 9px 13px;\n    gap: 8px;\n  }\n}\n@container (max-width:1230px) {\n  .gl-head,\n  .gl-nav {\n    column-gap: 12px;\n  }\n  .gl-nav button svg {\n    display: none;\n  }\n  .gl-head-tools {\n    gap: 6px;\n  }\n}\n@container (max-width:1020px) {\n  .gl-head .gl-brand span {\n    display: none;\n  }\n  .gl-head {\n    min-height: 44px;\n  }\n  .gl-head,\n  .gl-nav {\n    column-gap: 8px;\n  }\n  .gl-nav button {\n    gap: 4px;\n    font-size: 12px;\n  }\n  .gl-nav .gl-nav-count {\n    font-size: 10px;\n    padding-inline: 2px;\n  }\n  .gl-root .gl-head-tools > .gl-link {\n    margin-inline: 0;\n  }\n}\n@container (min-width:641px) and (max-width:730px) {\n  .gl-head .gl-brand {\n    display: none;\n  }\n  .gl-head,\n  .gl-nav {\n    column-gap: 6px;\n  }\n}\n@container (min-width:641px) and (max-width:860px) {\n  .gl-root .gl-signal {\n    min-width: 24px;\n    justify-content: center;\n  }\n  .gl-root .gl-signal span {\n    position: absolute;\n    clip-path: inset(50%);\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n  }\n  .gl-root .gl-project-selector {\n    width: 108px;\n    font-size: 12px;\n    padding-inline: 5px;\n  }\n}\n@container (max-width:640px) {\n  .gl-head {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    padding-top: 4px;\n  }\n  .gl-root .gl-project-selector {\n    grid-area: 2 / 1 / 3 / -1;\n    width: 100%;\n  }\n  .gl-nav {\n    grid-area: 3 / 1 / 4 / -1;\n    justify-content: space-between;\n    column-gap: 4px;\n  }\n  .gl-head .gl-brand span {\n    display: inline;\n  }\n}\n@container (max-width:400px) {\n  .gl-head .gl-brand span {\n    display: none;\n  }\n}\n@container (max-width:520px) {\n  .gl-frame {\n    padding: 0 13px 20px;\n  }\n  .gl-heading h2 {\n    font-size: 19px;\n  }\n\n  .gl-panel-title,\n  .gl-pad,\n  .gl-line,\n  .gl-sheet-body,\n  .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 13px;\n  }\n  .gl-metrics .gl-metric {\n    padding: 12px;\n  }\n  .gl-metrics strong {\n    font-size: 23px;\n  }\n  .gl-overlay .gl-sheet {\n    width: 100%;\n  }\n  .gl-event {\n    grid-template-columns: 1fr auto;\n    gap: 4px;\n  }\n  .gl-event .gl-dot {\n    display: none;\n  }\n  .gl-event > .gl-btn {\n    grid-column: 2;\n    grid-row: 2;\n  }\n  .gl-heading .gl-row,\n  .gl-sheet footer {\n    gap: 6px;\n  }\n  .gl-flow {\n    gap: 5px;\n    padding: 13px;\n  }\n  .gl-flow span {\n    font-size: 11px;\n    padding: 4px 6px;\n  }\n  .gl-sheet footer .gl-btn {\n    padding: 6px 9px;\n  }\n  .gl-short {\n    width: 90px;\n  }\n}\n.gl-root .gl-fields.gl-registration {\n  gap: 13px;\n}\n.gl-registration .gl-stack {\n  gap: 5px;\n}\n.gl-registration .gl-grow {\n  flex: 1 1 235px;\n}\n.gl-root .gl-help .gl-stack {\n  gap: 9px;\n}\n.gl-root .gl-link:not(.gl-btn) {\n  text-decoration: underline;\n  text-decoration-thickness: 1px;\n  text-underline-offset: 2px;\n}\n.gl-root .gl-link:not(.gl-btn):hover {\n  text-decoration-thickness: 2px;\n}\n.gl-root .gl-text-btn {\n  min-height: 26px;\n}\n.gl-root .gl-stack .gl-tag {\n  align-self: flex-start;\n}\n.gl-filters {\n  align-items: flex-end;\n}\n.gl-filters .gl-field {\n  flex: 1 1 165px;\n}\n.gl-filters .gl-field:first-child {\n  flex: 1.75 1 220px;\n}\n.gl-references .gl-field:first-child {\n  flex: 1 1 125px;\n}\n.gl-references .gl-field:nth-child(2) {\n  flex: 3 1 215px;\n}\n.gl-advice {\n  background: var(--bg);\n  border-radius: 8px;\n  padding: 13px 15px;\n}\n.gl-root .gl-name {\n  min-height: 26px;\n}\n.gl-root .gl-scroll:focus-visible {\n  outline-offset: -3px;\n}\n\n.gl-root .gl-event > div {\n  overflow-wrap: anywhere;\n}\n.gl-sheet-body .gl-event {\n  padding: 10px 12px;\n  gap: 8px;\n}\n.gl-root .gl-event .gl-text-btn {\n  min-width: 0;\n}\n@container (max-width:520px) {\n  .gl-root .gl-event time {\n    max-width: none;\n    grid-column: 1;\n    font-size: 11px;\n  }\n  .gl-event > div {\n    grid-row: 2;\n    grid-column: 1;\n  }\n  .gl-root .gl-event .gl-text-btn {\n    grid-row: 3;\n    grid-column: 1;\n  }\n}\n.gl-rule {\n  border-top: 1px solid var(--edge);\n}\n.gl-settings button {\n  flex: 1 0 auto;\n  min-height: 34px;\n}\n.gl-save {\n  padding: 10px 0;\n}\n.gl-root .gl-line .gl-grow {\n  flex-basis: 260px;\n  overflow-wrap: anywhere;\n}\n.gl-stack.gl-grow .gl-row {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-field :is(label, small) {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-form .gl-stack {\n  align-self: center;\n}\n.gl-root .gl-panel-title > div:first-child {\n  flex: 1 1 270px;\n}\n.gl-root .gl-signal {\n  min-height: 26px;\n}\n.gl-root .gl-settings {\n  align-items: stretch;\n}\n@container (max-width:620px) {\n  .gl-root .gl-settings button {\n    flex: 1 1 auto;\n    padding: 6px;\n  }\n  .gl-fields .gl-switch {\n    flex-wrap: wrap;\n  }\n  .gl-root .gl-field > input,\n  .gl-root .gl-field > select,\n  .gl-root .gl-field > textarea {\n    font-size: 16px;\n  }\n}\n.gl-marker-line {\n  position: absolute;\n  background: var(--ink);\n  height: 100%;\n  width: 1px;\n}\n.gl-marker-note {\n  white-space: nowrap;\n  pointer-events: none;\n}\n.gl-track[role='slider'] {\n  cursor: crosshair;\n}\n.gl-track .gl-block.run {\n  background: color-mix(in srgb, var(--agent) 74%, #0a1a1f);\n}\n.gl-root .gl-axis-row p {\n  font-size: 12px;\n}\n.gl-root .gl-legend {\n  padding-bottom: 8px;\n}\n.gl-root .gl-truncate.gl-text-btn {\n  min-height: 28px;\n}\n.gl-root .gl-track:focus-visible {\n  outline-offset: 0;\n}\n\n/* Read alerts once in the topmost dialog. Keep the underlying page still. */\n.gl-root:has(.gl-overlay) > .gl-message,\n.gl-overlay[inert] .gl-message,\n.gl-root:has(.gl-overlay) > .gl-update,\n.gl-overlay[inert] .gl-update {\n  display: none;\n}\n.gl-message button[aria-label='Dismiss'] {\n  flex-shrink: 0;\n}\n.gl-message .gl-btn {\n  display: inline-flex;\n  flex-shrink: 0;\n}\n.gl-root .gl-form-error,\n.gl-root .gl-field {\n  scroll-margin-block: 18px;\n}\n.gl-save.gl-saving {\n  padding: 12px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 10px;\n}\n@media (min-height: 560px) {\n  /* Keep the navigation clear of controls on short screens and two-row layouts. */\n  @container (min-width:731px) {\n    .gl-frame {\n      scroll-padding-top: 56px;\n    }\n    .gl-head {\n      position: sticky;\n      top: 0;\n      z-index: 10;\n    }\n  }\n  @container (min-width:620px) {\n    .gl-save.gl-saving {\n      position: sticky;\n      bottom: 10px;\n      z-index: 2;\n      box-shadow: 0 6px 24px #11192010;\n    }\n    .gl-frame:has(.gl-saving) {\n      scroll-padding-bottom: 114px;\n    }\n  }\n}\n\n.gl-narrow-only {\n  display: none;\n}\n.gl-root .gl-sr {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n  padding: 0;\n  margin: -1px;\n  border: 0;\n}\n\n.gl-root .gl-setup-progress li > span:first-child {\n  display: inline-flex;\n  justify-content: center;\n  align-items: center;\n  min-height: 18px;\n}\n.gl-root .gl-time-window,\n.gl-root .gl-history-tools {\n  gap: 5px 10px;\n}\n.gl-toolbar-links {\n  margin-left: auto;\n  font-size: 12px;\n}\n.gl-root .gl-range .gl-btn {\n  padding-inline: 8px;\n}\n.gl-root .gl-range {\n  gap: 6px;\n}\n@container (max-width:680px) {\n  .gl-root .gl-card-table,\n  .gl-root .gl-card-table tbody {\n    display: block;\n  }\n  .gl-root .gl-card-table thead {\n    position: absolute;\n    clip-path: inset(50%);\n    overflow: hidden;\n    width: 1px;\n    height: 1px;\n  }\n  .gl-card-table tr {\n    display: flex;\n    flex-wrap: wrap;\n    align-items: center;\n    padding: 14px;\n    gap: 6px 12px;\n  }\n  .gl-root .gl-projects tr {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n    align-items: start;\n  }\n  .gl-projects td:first-child,\n  .gl-projects td:last-child {\n    grid-column: 1 / -1;\n  }\n  .gl-card-tree tbody tr {\n    --indent: min(18px, 28cqw / var(--levels));\n  }\n  .gl-card-tree .gl-card-references {\n    padding: 0;\n  }\n  .gl-root .gl-card-table tbody tr + tr {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-card-table td {\n    border: 0;\n    padding: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-wrap: anywhere;\n  }\n  .gl-root .gl-card-table td:first-child {\n    flex-basis: 100%;\n    min-width: 0;\n    max-width: none;\n    padding-bottom: 4px;\n  }\n  .gl-root .gl-card-table td:last-child {\n    flex-basis: 100%;\n  }\n  .gl-narrow-only {\n    display: inline;\n  }\n  .gl-root .gl-card-table .gl-name {\n    text-align: left;\n  }\n  .gl-root .gl-card-table .gl-progress {\n    min-width: 0;\n  }\n}\n@container (max-width:450px) {\n  .gl-root .gl-setup-progress {\n    font-size: 11.5px;\n    gap: 5px;\n  }\n  .gl-root .gl-setup-progress li {\n    flex-direction: column;\n    justify-content: flex-start;\n    align-items: flex-start;\n    flex-wrap: nowrap;\n    gap: 1px;\n  }\n}\n\n.gl-root .gl-log-link {\n  align-self: center;\n  font-size: 12.5px;\n  min-height: 28px;\n  text-decoration: underline;\n  text-underline-offset: 3px;\n  text-decoration-thickness: 1px;\n}\n.gl-running,\n.gl-start-footer {\n  flex-wrap: wrap;\n  gap: 5px 16px;\n}\n.gl-running .gl-grow,\n.gl-start-footer .gl-grow {\n  flex-basis: 170px;\n}\n.gl-root .gl-check-group {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.gl-check-group > strong {\n  display: block;\n  margin-bottom: 8px;\n  font-weight: 550;\n}\n.gl-check-group .gl-checklist {\n  /* Use the WebApp width here. Chromium can collapse a size container when\n     its fieldset is disabled and the verification response replaces rows. */\n  container: normal;\n  border: 1px solid var(--edge);\n  border-radius: 9px;\n  overflow: hidden;\n}\n.gl-root .gl-check-group table {\n  font-size: 12.5px;\n}\n.gl-root .gl-check-group td:last-child {\n  overflow-wrap: anywhere;\n  color: var(--dim);\n}\n.gl-root .gl-check-group .gl-checklist :is(th, td) {\n  padding: 10px 12px;\n}\n@container (max-width: 660px) {\n  .gl-root .gl-check-group .gl-checklist :is(th, td) {\n    padding: 0;\n  }\n  .gl-root .gl-check-group tr {\n    padding: 10px 13px;\n    gap: 4px 12px;\n  }\n}\n.gl-root .gl-start-steps,\n.gl-root .gl-log,\n.gl-root .gl-log-steps {\n  display: grid;\n  padding: 0;\n  list-style: none;\n  gap: 0;\n}\n.gl-start-steps {\n  border: 1px solid var(--edge);\n  border-radius: 10px;\n  overflow: hidden;\n}\n.gl-start-steps > li {\n  display: flex;\n  gap: 8px;\n  padding: 11px 14px;\n  align-items: center;\n  font-size: 13px;\n}\n.gl-start-steps > li[aria-current] {\n  background: var(--tint);\n  font-weight: 600;\n}\n.gl-start-steps > li + li,\n.gl-log > li + li {\n  border-top: 1px solid var(--edge);\n}\n.gl-step-index {\n  flex: 0 0 22px;\n  display: grid;\n  place-items: center;\n  color: var(--accent);\n  font-weight: 600;\n}\n.gl-start-footer {\n  width: 100%;\n}\n.gl-log > li {\n  padding-block: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-log-steps {\n  margin-top: 8px;\n  padding-left: 12px;\n  border-left: 2px solid var(--edge);\n  gap: 5px;\n  font-size: 12.5px;\n}\n.gl-log-steps time {\n  display: inline-block;\n  margin-right: 7px;\n  font-variant-numeric: tabular-nums;\n}\n@container (max-width: 500px) {\n  .gl-start-steps > li {\n    padding: 9px;\n    gap: 6px;\n  }\n  .gl-start-steps .gl-grow {\n    font-size: 12px;\n    overflow-wrap: anywhere;\n  }\n}\n\n/* Keep every branch readable in the main view and the narrow card drawer. */\n.gl-root .gl-map {\n  list-style: none;\n  padding: 0;\n  container-type: inline-size;\n  background: var(--paper);\n}\n.gl-map > li {\n  border-top: 1px solid var(--edge);\n  padding: 12px 19px 12px 42px;\n  position: relative;\n  display: grid;\n  align-items: center;\n  gap: 8px 18px;\n  grid-template-columns: minmax(190px, 30%) minmax(0, 1fr);\n  overflow-wrap: anywhere;\n}\n.gl-map > li:focus {\n  outline: 2px solid var(--accent);\n  outline-offset: -2px;\n}\n.gl-map > li::before {\n  content: '';\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  left: 23px;\n  border-left: 1px solid var(--edge);\n}\n.gl-map > li:first-child::before {\n  top: 24px;\n}\n.gl-map > li:last-child::before {\n  bottom: calc(100% - 24px);\n}\n.gl-map > li::after {\n  content: '';\n  position: absolute;\n  left: 18px;\n  top: 19px;\n  width: 9px;\n  height: 9px;\n  background: var(--paper);\n  border: 1px solid var(--dim);\n  border-radius: 2px;\n}\n.gl-map > li.worker::after {\n  border-radius: 100%;\n  background: var(--gl-teal);\n  border-color: var(--gl-teal);\n}\n.gl-map > li.decision::after {\n  transform: rotate(45deg);\n  border-color: var(--gl-purple);\n  background: var(--gl-purple);\n}\n.gl-map > li.visited::before {\n  border-left-color: var(--accent);\n}\n.gl-map > li.current {\n  background: var(--tint);\n  box-shadow: inset 3px 0 var(--accent);\n}\n.gl-map-node,\n.gl-map-links,\n.gl-map-id {\n  min-width: 0;\n}\n.gl-map-id,\n.gl-map-links,\n.gl-map-id span,\n.gl-transition > div,\n.gl-current-step > span {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  flex-wrap: wrap;\n}\n.gl-map-id code {\n  color: var(--dim);\n}\n.gl-map li.current .gl-map-id code {\n  color: var(--ink);\n}\n.gl-map summary,\n.gl-graph-details summary,\n.gl-test summary {\n  cursor: pointer;\n  font-size: 12px;\n  color: var(--accent);\n  font-weight: 550;\n  padding: 4px 0;\n}\n.gl-root .gl-map li.current details p {\n  color: var(--ink);\n}\n.gl-map-links {\n  gap: 7px 12px;\n}\n.gl-transition {\n  padding: 5px 9px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  background: var(--paper);\n  min-width: 0;\n  max-width: 100%;\n}\n.gl-transition span {\n  color: var(--dim);\n}\n.gl-transition b {\n  font-weight: 550;\n  font-size: 12px;\n}\n.gl-transition code {\n  color: var(--accent);\n  font-weight: 600;\n}\n.gl-transition small {\n  display: block;\n  font-size: 11.5px;\n}\n.gl-transition.transfer {\n  background: var(--tint);\n  border-color: transparent;\n}\n.gl-transition.taken {\n  border-color: var(--accent);\n}\n.gl-graph-details {\n  border-radius: 8px;\n  border: 1px solid var(--edge);\n  overflow: hidden;\n  background: var(--paper);\n}\n.gl-graph-details > summary {\n  padding: 10px 14px;\n  overflow-wrap: anywhere;\n}\n.gl-test {\n  background: var(--tint);\n  border-radius: 9px;\n  padding: 14px;\n}\n.gl-test pre {\n  max-height: 300px;\n  overflow: auto;\n  white-space: pre-wrap;\n}\n@container (min-width:681px) {\n  .gl-projects td:has(.gl-metric) {\n    vertical-align: top;\n  }\n  .gl-projects .gl-metric .gl-text-btn {\n    white-space: nowrap;\n  }\n  .gl-card-table .gl-current-step {\n    min-width: 124px;\n  }\n  .gl-root .gl-card-table :is(td, th) {\n    padding-inline: 10px;\n  }\n}\n.gl-root .gl-card-table .gl-tag,\n.gl-root .gl-current-step .gl-tag {\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-card-filters {\n  row-gap: 12px;\n}\n.gl-root .gl-current-step {\n  overflow-wrap: anywhere;\n}\n.gl-current-step > span {\n  font-weight: 550;\n  flex-wrap: nowrap;\n}\n.gl-current-step .gl-dot {\n  flex-shrink: 0;\n}\n@container (max-width:660px) {\n  .gl-map > li {\n    grid-template-columns: minmax(0, 1fr);\n    padding-right: 12px;\n  }\n  .gl-map-links {\n    gap: 6px;\n  }\n}\n@container (max-width:400px) {\n  .gl-map > li {\n    padding-left: 30px;\n  }\n  .gl-map > li::before {\n    left: 15px;\n  }\n  .gl-map > li::after {\n    left: 10px;\n  }\n  .gl-transition {\n    width: 100%;\n  }\n}\n\n.gl-root :is(.gl-test, .gl-map .transfer, .gl-map li.current) small {\n  color: var(--ink);\n}\n\n/* Pipelines. A step, its branches and the controls for a selected element\n   stay together in the same list item, including in a narrow Hermes pane. */\n.gl-designer {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-design-tabs,\n.gl-save-bar,\n.gl-pipe-head,\n.gl-step-actions,\n.gl-rename,\n.gl-design-labels > div:first-child {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.gl-root .gl-design-tabs .gl-btn {\n  border-radius: 7px;\n  background: transparent;\n  box-shadow: none;\n  color: var(--dim);\n  border-color: transparent;\n  font-weight: 550;\n  min-height: 32px;\n  padding: 6px 12px;\n}\n.gl-root .gl-design-tabs .gl-btn:hover:not(:disabled) {\n  color: var(--accent);\n}\n.gl-root .gl-design-tabs .gl-btn[aria-pressed='true'] {\n  background: var(--paper);\n  color: var(--accent);\n  border-color: var(--edge);\n  box-shadow: 0 1px 3px #102c2410;\n}\n.gl-root .gl-design-tabs .gl-btn:focus-visible {\n  outline-offset: 0;\n}\n.gl-save-bar {\n  position: absolute;\n  bottom: 7px;\n  /* Hermes reserves the lower right for notifications. Keep the draft\n     controls together on the left, aligned with the main content. */\n  inset-inline: max(clamp(12px, 3.8cqw, 48px), (100% - 1324px) / 2);\n  width: fit-content;\n  max-width: calc(100% - clamp(24px, 7.6cqw, 96px));\n  margin: 0;\n  z-index: 2;\n  flex-wrap: nowrap;\n  padding: 9px 13px;\n  background: var(--paper);\n  border-radius: 10px;\n  border: 1px solid var(--edge);\n  box-shadow: 0 2px 6px #102c240c;\n}\n.gl-save-bar [role='status'] {\n  margin-right: 12px;\n  font-weight: 560;\n  color: var(--accent);\n}\n/* Reserve space for the actions outside the scrolling frame. Keyboard\n   focus and the first visible branch must stay clear of both bars. */\n.gl-frame:has(.gl-save-bar) {\n  margin-bottom: 68px;\n  padding-bottom: 16px;\n}\n.gl-frame:has(.gl-subtabs) .gl-head {\n  position: static;\n}\n.gl-design-section {\n  container-type: inline-size;\n  min-width: 0;\n  outline: none;\n}\n.gl-design-error {\n  margin: 3px 0 9px;\n  min-width: 0;\n}\n.gl-pipeline {\n  container-type: inline-size;\n  --node-width: 26%;\n  --wires: minmax(0, 0.76fr) 24px minmax(0, 1.12fr) 76px minmax(0, 1.14fr);\n}\n.gl-pipe-head {\n  padding: 16px 19px;\n  justify-content: space-between;\n  gap: 12px 20px;\n}\n.gl-pipe-title {\n  flex: 1 1 270px;\n  min-width: 0;\n}\n.gl-root .gl-pipe-title h3 .gl-btn {\n  font: inherit;\n  font-size: 17px;\n  text-align: left;\n  min-height: 28px;\n  color: var(--ink);\n  padding: 1px 4px;\n  margin-left: -5px;\n}\n.gl-root .gl-pipe-title h3 svg {\n  color: var(--accent);\n  vertical-align: -1px;\n  margin-left: 4px;\n}\n.gl-pipe-head > .gl-row {\n  min-width: 0;\n  gap: 7px;\n}\n.gl-pipe-head > .gl-row .gl-field {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  margin-right: 10px;\n}\n.gl-pipe-head > .gl-row select {\n  max-width: min(220px, 100%);\n  padding: 5px 9px;\n}\n.gl-rename {\n  align-items: end;\n  margin-bottom: 5px;\n}\n.gl-rename .gl-field {\n  flex: 1 1 175px;\n  max-width: 360px;\n}\n.gl-name-note {\n  padding: 0 19px 13px;\n}\n.gl-design-labels,\n.gl-map.gl-editable > li {\n  display: grid;\n  align-items: start;\n  grid-template-columns: minmax(0, var(--node-width)) minmax(0, 1fr);\n  gap: 11px 20px;\n  padding: 12px 18px 12px 42px;\n}\n.gl-design-labels {\n  align-items: center;\n  border-top: 1px solid var(--edge);\n  font-weight: 600;\n  color: var(--dim);\n  font-size: 12px;\n  background: var(--bg);\n  padding-block: 5px;\n}\n.gl-design-labels > div:first-child {\n  gap: 12px;\n}\n.gl-design-labels > div:nth-child(2),\n.gl-wire {\n  display: grid;\n  grid-template-columns: var(--wires);\n  gap: 0 5px;\n  align-items: center;\n}\n.gl-design-labels span:nth-child(2) {\n  grid-column: 3;\n}\n.gl-design-labels > div:nth-child(2) > span:last-child {\n  grid-column: 5;\n}\n.gl-map.gl-editable > li.gl-open {\n  box-shadow: inset 3px 0 var(--accent);\n}\n.gl-map.gl-editable > li.gl-invalid-node {\n  box-shadow: inset 3px 0 var(--danger);\n}\n.gl-root .gl-designer .gl-btn.ghost:not(.gl-pipe-title *, [role='tab']) {\n  padding: 2px 4px;\n  color: var(--accent);\n  font-weight: 550;\n}\n.gl-root .gl-designer .gl-btn.ghost[aria-expanded='true'] {\n  background: var(--tint);\n}\n.gl-root .gl-designer .gl-btn[aria-expanded='true'] span svg {\n  transform: rotate(90deg);\n}\n.gl-root .gl-designer .gl-step-trigger {\n  margin: -3px 0 0 -5px;\n  min-height: 28px;\n  text-align: left;\n}\n.gl-step-trigger > span,\n.gl-return .gl-btn > span,\n.gl-signal-definition .gl-btn > span {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.gl-root .gl-step-trigger code {\n  color: var(--dim);\n}\n.gl-root .gl-step-trigger:is([aria-expanded='true'], :hover) code {\n  color: var(--ink);\n}\n.gl-root .gl-map-node > small {\n  display: block;\n  margin: 3px 0;\n}\n.gl-root .gl-step-actions {\n  gap: 3px 6px;\n  margin: 6px 0 0 -5px;\n}\n.gl-root .gl-step-actions .gl-btn.small,\n.gl-root .gl-designer .gl-wire-action .gl-btn,\n.gl-root .gl-designer .gl-insert {\n  min-height: 27px;\n  white-space: nowrap;\n  gap: 3px;\n}\n.gl-step-actions svg,\n.gl-insert svg {\n  width: 14px;\n  height: 14px;\n}\n.gl-wires {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n}\n.gl-wire > *,\n.gl-wire .gl-btn > span {\n  min-width: 0;\n}\n.gl-return .gl-btn {\n  text-align: left;\n  margin-left: -5px;\n}\n.gl-root .gl-return code,\n.gl-root .gl-signal-definition code {\n  color: var(--accent);\n  font-weight: 550;\n}\n.gl-root .gl-wire .gl-go select {\n  width: 100%;\n  cursor: pointer;\n  font-size: 12px;\n  font-weight: 550;\n  text-overflow: ellipsis;\n  padding: 5px 7px;\n  min-height: 31px;\n  box-shadow: none;\n}\n.gl-root .gl-wire .gl-go select:hover {\n  border-color: var(--accent);\n}\n.gl-root .gl-wire .gl-go span {\n  display: block;\n  font-size: 12px;\n  font-weight: 520;\n  padding-left: 8px;\n}\n.gl-wire.transfer select {\n  background: var(--tint);\n  color: var(--accent);\n}\n.gl-wire.missing select,\n.gl-wire select[aria-invalid='true'] {\n  border-color: var(--danger);\n  color: var(--danger);\n}\n.gl-root .gl-wire-action {\n  display: flex;\n  flex-wrap: wrap;\n  row-gap: 3px;\n  justify-content: flex-start;\n}\n.gl-path {\n  text-align: center;\n  color: var(--dim);\n  font-size: 16px;\n}\n.gl-editable > li > .gl-inline,\n.gl-editable > li > .gl-test,\n.gl-editable > li > .gl-design-error {\n  grid-column: 1/-1;\n  min-width: 0;\n}\n.gl-inline {\n  background: var(--bg);\n  padding: 15px;\n  border-radius: 9px;\n  min-width: 0;\n}\n.gl-designer .gl-defined {\n  flex: 1 1 100%;\n  min-width: 0;\n}\n.gl-defined .gl-form,\n.gl-step-fields .gl-form {\n  align-items: start;\n}\n.gl-root .gl-inline h4 {\n  margin: 0;\n}\n.gl-design-error:focus-visible {\n  outline: 2px solid var(--danger);\n  outline-offset: 2px;\n}\n.gl-root .gl-signal-definition > .gl-btn {\n  min-width: min(170px, 100%);\n  text-align: left;\n  justify-content: flex-start;\n}\n.gl-root .gl-signal-definition > .gl-defined {\n  padding: 14px;\n  background: var(--bg);\n  border-radius: 8px;\n}\n\n@container (max-width:1000px) {\n  .gl-pipeline {\n    --node-width: 29%;\n    --wires: minmax(0, 0.8fr) 16px minmax(0, 1.18fr) 66px;\n  }\n  .gl-design-labels > div:nth-child(2) > span:last-child {\n    display: none;\n  }\n  .gl-wire small {\n    grid-column: 3/-1;\n    padding: 2px 0 3px;\n  }\n  .gl-wire small:empty {\n    display: none;\n  }\n}\n@container (max-width:750px) {\n  .gl-map.gl-editable > li {\n    grid-template-columns: minmax(0, 1fr);\n    padding-right: 14px;\n  }\n  .gl-editable > li:is(.worker, .check, .decision) > .gl-step-fields,\n  .gl-editable > li:is(.worker, .check, .decision) > .gl-test {\n    grid-row: 2;\n  }\n  .gl-design-labels {\n    display: flex;\n    padding-left: 18px;\n  }\n  .gl-design-labels > div:nth-child(2) {\n    display: none;\n  }\n  .gl-map-node:has(.gl-step-actions) {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    gap: 4px 8px;\n    align-items: start;\n  }\n  .gl-map-node:has(.gl-step-actions) > small {\n    grid-column: 1/-1;\n    grid-row: 2;\n  }\n  .gl-root .gl-step-actions {\n    margin-top: -2px;\n  }\n  .gl-map-node .gl-step-trigger {\n    justify-self: start;\n  }\n  .gl-pipe-head {\n    padding: 14px;\n  }\n  .gl-designer .gl-save-bar {\n    padding: 7px;\n    gap: 5px;\n  }\n}\n@container (max-width:595px) {\n  .gl-save-bar .gl-btn[title] > span {\n    display: none;\n  }\n  .gl-save-bar [role='status'] {\n    font-size: 12px;\n    margin: 0;\n  }\n  .gl-map-node:has(.gl-step-actions) {\n    display: block;\n  }\n  .gl-map.gl-editable > li {\n    padding-left: 30px;\n  }\n  .gl-map.gl-editable > li::before {\n    left: 15px;\n  }\n  .gl-map.gl-editable > li::after {\n    left: 10px;\n  }\n  .gl-root .gl-designer .gl-btn.gl-step-trigger {\n    margin-top: -2px;\n  }\n  .gl-inline,\n  .gl-test {\n    padding: 10px;\n  }\n  .gl-root .gl-design-tabs {\n    gap: 4px;\n  }\n  .gl-root .gl-design-tabs .gl-btn {\n    font-size: 12px;\n    min-height: 32px;\n    padding: 4px 8px;\n  }\n  .gl-root .gl-design-tabs .gl-spacer {\n    display: none;\n  }\n}\n@container (max-width:475px) {\n  .gl-save-bar [role='status'] {\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset(50%);\n  }\n  .gl-save-bar .gl-btn {\n    font-size: 12px;\n    padding: 5px 7px;\n  }\n  .gl-pipe-head > .gl-row .gl-field {\n    flex-basis: 100%;\n  }\n  .gl-pipe-head > .gl-row select {\n    flex: 1;\n    min-width: 65px;\n  }\n  .gl-pipeline {\n    --wires: 16px minmax(0, 1fr) auto;\n  }\n  .gl-return {\n    grid-column: 1/3;\n  }\n  .gl-wire .gl-wire-action {\n    grid-column: 3;\n    grid-row: 1;\n  }\n  .gl-wire .gl-path {\n    grid-row: 2;\n    grid-column: 1;\n  }\n  .gl-wire .gl-go {\n    grid-column: 2/-1;\n    grid-row: 2;\n  }\n  .gl-wire small {\n    grid-column: 2/-1;\n  }\n  .gl-wire {\n    padding-block: 5px;\n    gap: 3px 6px;\n  }\n  .gl-root .gl-wire .gl-go select {\n    min-height: 36px;\n  }\n  .gl-root .gl-designer .gl-insert {\n    min-height: 32px;\n  }\n  .gl-wire + .gl-wire {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-signal-definition > .gl-defined {\n    padding: 10px;\n  }\n}\n@container (max-width:335px) {\n  .gl-save-bar .gl-btn.primary svg {\n    display: none;\n  }\n  .gl-save-bar .gl-btn.small {\n    padding: 5px;\n  }\n}\n\n/* Worker definitions and their fixed counterparts share the same index.\n   Keep the selection and editor in the same document, including on mobile. */\n.gl-body:has(> .gl-tab-bar) {\n  padding-top: 0;\n  gap: 10px;\n}\n.gl-tab-bar {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 0 20px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-subtabs {\n  display: flex;\n  align-items: center;\n  gap: 0 16px;\n  flex-wrap: wrap;\n}\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab'] {\n  border-radius: 0;\n  padding: 6px 4px;\n  min-height: 40px;\n  border-bottom: 2px solid transparent;\n  margin-bottom: -1px;\n  color: var(--dim);\n  font-size: 13px;\n}\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab']:hover {\n  color: var(--accent);\n  border-color: transparent;\n}\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab'][aria-selected='true'] {\n  color: var(--accent);\n  border-bottom-color: currentColor;\n}\n.gl-library {\n  display: grid;\n  grid-template-columns: minmax(205px, 26%) minmax(0, 1fr);\n  align-items: start;\n  gap: 16px;\n}\n.gl-index {\n  padding: 12px;\n  position: sticky;\n  top: 4px;\n  max-height: calc(100cqh - 108px);\n  display: flex;\n  flex-direction: column;\n}\n.gl-index-list {\n  overflow: auto;\n  padding: 4px;\n  margin-inline: -4px;\n  scrollbar-width: thin;\n}\n.gl-index-list > div {\n  display: grid;\n  gap: 2px;\n  grid-template-columns: minmax(0, 1fr);\n}\n.gl-root .gl-index h3 {\n  color: var(--dim);\n  font-size: 12px;\n  margin: 12px 6px 3px;\n  font-weight: 600;\n}\n.gl-root .gl-designer .gl-index .gl-btn.ghost[aria-pressed] {\n  text-align: left;\n  justify-content: flex-start;\n  box-shadow: none;\n  min-height: 34px;\n  padding: 6px;\n  color: var(--ink);\n  line-height: 1.4;\n}\n.gl-root .gl-index .gl-btn b {\n  font-weight: 550;\n}\n.gl-index .gl-btn > span {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 0 6px;\n  width: 100%;\n}\n.gl-root .gl-designer .gl-index .gl-btn.ghost[aria-pressed='true'] {\n  background: var(--tint);\n  color: var(--accent);\n}\n.gl-root .gl-index :is([aria-pressed='true'], .gl-btn:hover, .gl-btn:focus-visible) small {\n  color: var(--ink);\n}\n.gl-root .gl-index-list p {\n  padding: 8px;\n}\n.gl-definition {\n  scroll-margin-top: 12px;\n}\n.gl-definition > .gl-form,\n.gl-definition .gl-form {\n  align-items: start;\n}\n.gl-root .gl-definition h4 {\n  font-size: 15px;\n}\n.gl-root .gl-definition .gl-pad {\n  gap: 16px;\n}\n.gl-uses {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.gl-uses b {\n  margin-right: 4px;\n}\n.gl-uses button {\n  overflow-wrap: anywhere;\n}\n.gl-definition :is(pre, textarea),\n.gl-designer .gl-test pre {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  word-break: break-word;\n}\n.gl-root .gl-definition textarea {\n  font: inherit;\n  line-height: 1.52;\n  min-height: 64px;\n  resize: vertical;\n}\n.gl-step-spec {\n  display: grid;\n  grid-template-columns: minmax(0, 27%) minmax(0, 1fr);\n  align-items: baseline;\n  gap: 10px 14px;\n}\n.gl-step-spec dt {\n  font-weight: 600;\n}\n.gl-root .gl-step-spec dd {\n  color: var(--dim);\n}\n.gl-choices {\n  border-top: 1px solid var(--edge);\n  padding-top: 16px;\n}\n.gl-choice,\n.gl-preview {\n  padding: 12px 14px;\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  background: var(--bg);\n}\n.gl-choice .gl-row > .gl-field {\n  flex: 1 1 165px;\n}\n.gl-choice .gl-row:has(.gl-field) {\n  align-items: end;\n}\n.gl-choice .gl-row .gl-btn.dangerText {\n  min-height: 36px;\n}\n.gl-root .gl-preview pre {\n  max-height: 400px;\n  overflow: auto;\n  line-height: 1.6;\n}\n.gl-step-fields .gl-stack .gl-form {\n  grid-template-columns: minmax(0, 1fr);\n}\n.gl-inserting {\n  border: 1px solid var(--edge);\n}\n.gl-map-copy {\n  white-space: pre-wrap;\n}\n@container (max-width:750px) {\n  .gl-library {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 10px;\n  }\n  .gl-index {\n    position: static;\n    max-height: none;\n  }\n  .gl-index-list {\n    max-height: 180px;\n  }\n  .gl-index-list > div {\n    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));\n  }\n  .gl-index-list h3 {\n    grid-column: 1/-1;\n  }\n  .gl-step-spec {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 4px;\n  }\n  .gl-step-spec dt {\n    margin-top: 8px;\n  }\n  .gl-definition .gl-panel-title,\n  .gl-definition .gl-pad,\n  .gl-choice {\n    padding: 12px;\n  }\n  .gl-index .gl-field {\n    gap: 3px;\n  }\n}\n\n.gl-root .gl-subtabs .gl-btn.ghost[role='tab']:focus-visible {\n  outline-offset: 0;\n}\n.gl-run-feed .gl-history-table {\n  min-width: 720px;\n}\n.gl-history-table td {\n  vertical-align: top;\n  max-width: 320px;\n  overflow-wrap: anywhere;\n}\n.gl-history-table th:first-child,\n.gl-history-table td:first-child {\n  width: 106px;\n}\n.gl-history-table td:nth-child(3) {\n  width: 33%;\n}\n.gl-history-table td:nth-child(4),\n.gl-history-table td:last-child {\n  white-space: nowrap;\n}\n.gl-history-table td small {\n  display: block;\n  margin-top: 3px;\n}\n.gl-root :is(.gl-run-prompt, .gl-diff, .gl-conflict-sides pre) {\n  white-space: pre-wrap;\n  max-height: 390px;\n  overflow: auto;\n  border: 1px solid var(--edge);\n  padding: 12px;\n  border-radius: 7px;\n  color: var(--ink);\n  background: var(--paper);\n  user-select: text;\n}\n.gl-root .gl-diff span {\n  display: block;\n  min-height: 1em;\n}\n.gl-diff .gl-minus {\n  color: var(--danger);\n  background: color-mix(in srgb, var(--danger) 6%, var(--paper));\n}\n.gl-diff .gl-plus {\n  color: var(--accent);\n  background: var(--tint);\n}\n.gl-diff .gl-context {\n  color: var(--dim);\n  font-weight: 550;\n  margin-top: 0.4em;\n}\n.gl-conflict-sides {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 10px;\n}\n.gl-conflict-sides > div {\n  min-width: 0;\n  display: grid;\n  gap: 6px;\n  justify-items: start;\n  grid-template-rows: auto 1fr auto;\n}\n.gl-root .gl-conflict-sides pre {\n  width: 100%;\n  max-height: 240px;\n}\n.gl-root textarea.gl-config-text {\n  font:\n    13px/1.5 ui-monospace,\n    Consolas,\n    monospace;\n  tab-size: 2;\n}\n.gl-yaml-code {\n  height: clamp(300px, 54vh, 850px);\n  display: flex;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  min-height: 210px;\n  resize: vertical;\n  overflow: hidden;\n}\n.gl-root .gl-yaml-code :is(pre, textarea) {\n  border-radius: 0;\n  box-shadow: none;\n  padding: 12px;\n  margin: 0;\n  height: 100%;\n  min-height: 0;\n  font:\n    13px/21px ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n  white-space: pre;\n  user-select: text;\n  overflow-wrap: normal;\n}\n.gl-root .gl-yaml-code pre {\n  overflow: hidden;\n  user-select: none;\n  flex: 0 0 auto;\n  min-width: 4em;\n  text-align: right;\n  padding-bottom: 40px;\n  border-right: 1px solid var(--edge);\n  background: var(--bg);\n  color: var(--dim);\n}\n.gl-root .gl-yaml-code textarea {\n  resize: none;\n  overflow: auto;\n  flex: 1;\n  border: 0;\n  tab-size: 2;\n  outline-offset: -2px;\n}\n.gl-root .gl-yaml-code:focus-within {\n  outline: 2px solid var(--accent);\n}\n.gl-root .gl-yaml-code textarea:focus {\n  outline: none;\n}\n@container (max-width:880px) {\n  .gl-save-bar small {\n    display: none;\n  }\n}\n@container (max-width:830px) {\n  .gl-root .gl-time-window {\n    gap: 4px 6px;\n  }\n  .gl-time-window > small {\n    flex: 1 1 175px;\n    text-wrap: balance;\n  }\n  .gl-time-window .gl-check,\n  .gl-time-window .gl-toolbar-links {\n    gap: 6px;\n    font-size: 12px;\n  }\n  .gl-tab-bar {\n    column-gap: 12px;\n  }\n  .gl-subtabs {\n    column-gap: 12px;\n  }\n  .gl-root .gl-subtabs .gl-btn.ghost[role='tab'] {\n    font-size: 12px;\n    padding-inline: 1px;\n    min-height: 35px;\n  }\n}\n@container (max-width:680px) {\n  .gl-conflict-sides {\n    grid-template-columns: minmax(0, 1fr);\n  }\n}\n@container (max-width:440px) {\n  .gl-root .gl-nav button {\n    font-size: 11px;\n    gap: 2px;\n  }\n  .gl-root .gl-nav {\n    gap: 3px;\n  }\n  .gl-time-window > small {\n    order: 1;\n  }\n  .gl-subtabs {\n    gap: 0 10px;\n  }\n  .gl-root .gl-yaml-code :is(pre, textarea) {\n    padding-inline: 6px;\n    font-size: 12px;\n  }\n}\n\n.gl-root .gl-yaml-tools select {\n  max-width: 100%;\n}\n.gl-root .gl-yaml-code textarea[wrap='soft'] {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-yaml-code pre[hidden] {\n  display: none;\n}\n\n/* Place the result and action next to each other on a narrow WebApp. */\n@container (max-width: 790px) {\n  .gl-run-feed .gl-history-table {\n    display: block;\n    min-width: 0;\n  }\n  .gl-history-table thead {\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    clip-path: inset(50%);\n    overflow: hidden;\n  }\n  .gl-history-table tbody {\n    display: block;\n  }\n  .gl-history-table tr {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) max-content;\n    gap: 7px 10px;\n    align-items: start;\n    padding: 14px;\n    border-bottom: 1px solid var(--edge);\n  }\n  .gl-history-table tr:last-child {\n    border-bottom: 0;\n  }\n  .gl-root .gl-history-table tr td {\n    min-width: 0;\n    width: auto;\n    max-width: none;\n    padding: 0;\n    border: 0;\n  }\n  .gl-history-table td:first-child {\n    grid-area: 1/1;\n  }\n  .gl-history-table td:first-child small {\n    display: inline;\n    margin-inline-start: 6px;\n  }\n  .gl-history-table td:nth-child(2) {\n    grid-area: 2/1/3/3;\n    display: flex;\n    align-items: center;\n    flex-wrap: wrap;\n    gap: 4px 8px;\n  }\n  .gl-history-table td:nth-child(2) .gl-worker {\n    min-width: 0;\n    max-width: 100%;\n  }\n  .gl-history-table td:nth-child(3) {\n    grid-area: 3/1/4/3;\n  }\n  .gl-history-table td:nth-child(4) {\n    grid-area: 1/2;\n    text-align: end;\n  }\n  .gl-history-table td:nth-child(5) {\n    grid-area: 4/1;\n  }\n  .gl-history-table td:last-child {\n    grid-area: 4/2;\n    text-align: end;\n  }\n  .gl-history-table td .gl-text-btn {\n    display: inline;\n    overflow-wrap: anywhere;\n  }\n}\n/* Forum shares the WebApp's navigation, panels, form controls and status colors. */\n.gl-forum,\n.gl-forum-form,\n.gl-forum-info {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 10px;\n  overflow-wrap: anywhere;\n}\n.gl-forum .gl-heading > div:first-child {\n  flex: 1 1 420px;\n}\n.gl-forum-scope {\n  display: grid;\n  gap: 12px;\n  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));\n}\n.gl-forum-scope select {\n  max-width: 100%;\n  text-overflow: ellipsis;\n}\n.gl-topic-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 4px 16px;\n  padding: 9px 14px;\n  overflow-wrap: anywhere;\n}\n.gl-topic-row:not(.compact) {\n  grid-template-columns: minmax(0, 1fr) 64px minmax(170px, 22%);\n}\n.gl-topic-head {\n  color: var(--dim);\n  background: var(--bg);\n  font-size: 13px;\n  font-weight: 600;\n}\n.gl-topic-head > :nth-child(2),\n.gl-topic-count {\n  text-align: center;\n}\n.gl-topic-head > :last-child {\n  text-align: right;\n}\n.gl-topic-count {\n  font-variant-numeric: tabular-nums;\n}\n.gl-topic-row + .gl-topic-row,\n.gl-panel-title + .gl-topic-row,\n.gl-forum-post {\n  border-top: 1px solid var(--edge);\n}\n.gl-root .gl-topic-row .gl-stack {\n  gap: 2px;\n}\n.gl-root button.gl-topic-title {\n  color: var(--accent);\n  font-weight: 625;\n  font-size: 14px;\n  text-align: left;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n.gl-root button.gl-topic-title:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-tag.teal {\n  color: var(--accent);\n  background: var(--tint);\n}\n.gl-topic-when {\n  display: grid;\n  justify-items: end;\n  gap: 2px;\n}\n.gl-forum-delivery > span {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n.gl-topic-meta,\n.gl-topic-when,\n.gl-forum-post time,\n.gl-forum-delivery {\n  font-size: 12px;\n  color: var(--dim);\n}\n.gl-topic-meta span + span {\n  padding-left: 10px;\n  border-left: 1px solid var(--edge);\n}\n.gl-mentions {\n  margin-top: 4px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  overflow: hidden;\n}\n.gl-mentions [role='option'] {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  padding: 6px 10px;\n  gap: 2px 12px;\n  cursor: pointer;\n}\n.gl-mentions [aria-selected='true'] {\n  background: var(--tint);\n  box-shadow: inset 3px 0 var(--accent);\n}\n.gl-mentions [role='option']:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-mentions [aria-selected='true'] small,\n.gl-root .gl-forum-hint,\n.gl-root .gl-forum-hint p {\n  color: var(--ink);\n}\n.gl-forum-form,\n.gl-forum-info {\n  padding: 10px 14px;\n}\n.gl-forum-info {\n  flex-direction: row;\n  align-items: center;\n  justify-content: space-between;\n  flex-wrap: wrap;\n}\n.gl-forum-hint {\n  padding: 10px 13px;\n  border-radius: 6px;\n  background: var(--tint);\n}\n.gl-root .gl-forum-posts {\n  padding: 0;\n  list-style: none;\n}\n.gl-forum-post {\n  padding: 10px 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  scroll-margin-top: 12px;\n}\n.gl-forum-post time {\n  margin-left: auto;\n}\n.gl-post-header {\n  position: relative;\n}\n.gl-read-times {\n  position: absolute;\n  top: 100%;\n  left: 0;\n  z-index: 2;\n  max-width: 100%;\n  padding: 6px 10px;\n  border: 1px solid var(--edge);\n  border-radius: 6px;\n  background: var(--paper);\n  color: var(--ink);\n  box-shadow: 0 3px 12px #0002;\n  font-size: 12px;\n}\n.gl-read-times > span {\n  display: block;\n}\n.gl-post-body {\n  white-space: pre-wrap;\n  line-height: 1.5;\n  font-size: 14px;\n  max-width: 95ch;\n}\n.gl-post-body .gl-link {\n  display: inline;\n  overflow-wrap: anywhere;\n}\n.gl-forum-delivery > span {\n  padding-right: 6px;\n}\n.gl-forum-delivery .gl-btn {\n  margin-left: 3px;\n}\n@container (min-width:731px) {\n  .gl-topic-count span {\n    position: absolute;\n    clip-path: inset(50%);\n  }\n}\n@container (max-width:730px) {\n  .gl-topic-head {\n    display: none;\n  }\n  .gl-topic-row {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .gl-topic-row:not(.compact) {\n    grid-template-columns: auto minmax(0, 1fr);\n  }\n  .gl-topic-row .gl-stack {\n    grid-column: 1/-1;\n  }\n  .gl-topic-count {\n    font-size: 12px;\n    color: var(--dim);\n  }\n  .gl-topic-when {\n    display: flex;\n    align-items: center;\n    gap: 12px;\n    flex-wrap: wrap;\n  }\n  .gl-topic-row,\n  .gl-forum-post {\n    padding: 9px 12px;\n  }\n}\n@container (max-width:535px) {\n  .gl-forum-post time {\n    margin-left: 0;\n  }\n  .gl-topic-meta span + span {\n    padding: 0;\n    border: none;\n  }\n}\n\n.gl-root .gl-btn.gl-list-custom,\n.gl-root .gl-list-shortcuts .gl-btn[aria-pressed='true'] {\n  background: var(--tint);\n  border-color: var(--accent);\n  color: var(--accent);\n}\n.gl-root .gl-btn.gl-list-custom::before {\n  content: '';\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: currentColor;\n}\n/* Keep pagination mounted so new controls inherit inert while Filter is open. */\n.gl-root .gl-list-pages:empty {\n  display: none;\n}\n.gl-list-options {\n  display: grid;\n  gap: 4px 12px;\n  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));\n}\n\n@container (max-width:420px) {\n  .gl-heading .gl-list-count {\n    flex-basis: 100%;\n  }\n  .gl-heading .gl-row:has(> .gl-list-count) > .gl-btn {\n    padding-inline: 7px;\n  }\n}\n\n.gl-queue-list {\n  padding: 0;\n  list-style: none;\n}\n.gl-queue-item {\n  display: grid;\n  grid-template-columns: 2ch minmax(0, 1.6fr) minmax(118px, .7fr) minmax(0, 1.15fr) 9ch;\n  align-items: center;\n  gap: 16px;\n  padding: 13px 19px;\n  border-top: 1px solid var(--edge);\n  overflow-wrap: anywhere;\n}\n.gl-queue-head {\n  padding-block: 7px;\n  background: var(--bg);\n  color: var(--dim);\n  font-weight: 550;\n  font-size: 12px;\n}\n.gl-queue-item .gl-text-btn {\n  text-align: left;\n}\n.gl-queue-item .gl-row {\n  margin-top: 3px;\n  gap: 6px;\n}\n.gl-queue-item b {\n  color: var(--accent);\n}\n.gl-queue-item .gl-btn {\n  margin-top: 5px;\n}\n.gl-queue-position {\n  color: var(--dim);\n  font-weight: 600;\n}\n.gl-queue-event {\n  border-top: 1px solid var(--edge);\n}\n.gl-other-targets,\n.gl-queue-event small {\n  display: block;\n  margin-top: 3px;\n}\n.gl-queue-event summary {\n  cursor: pointer;\n  font-weight: 600;\n}\n@container (max-width: 720px) {\n  .gl-queue-item {\n    grid-template-columns: 2ch minmax(0, 1fr) auto;\n    align-items: start;\n    gap: 8px;\n    padding: 13px;\n  }\n  .gl-queue-head {\n    display: none;\n  }\n  .gl-queue-item > :nth-child(4) {\n    grid-column: 2;\n  }\n  .gl-queue-item time {\n    font-size: 12px;\n    color: var(--dim);\n    text-align: right;\n  }\n}\n@container (max-width: 460px) {\n  .gl-queue-item > :nth-child(2) {\n    grid-column: 2 / -1;\n  }\n  .gl-queue-item > :nth-child(3) {\n    grid-column: 2;\n  }\n  .gl-queue-item > :nth-child(4) {\n    grid-column: 2 / -1;\n  }\n  .gl-queue-item time {\n    grid-row: 2;\n    grid-column: 3;\n  }\n}\n";
 
 // main.jsx
 var pages2 = { Projects, Cards, "Merge Queues": MergeQueues, Stats, Forum, Settings };
+var boardPages = ["Cards", "Merge Queues", "Stats"];
 var projectPages = {
   Overview: { label: "Overview", component: Overview },
   Workflow: { label: "Workflow", component: Workflow },
@@ -9043,6 +9277,7 @@ var sheets = {
   activation: Activation,
   card: CardSheet,
   restart: RestartCard,
+  quietHost: QuietHost,
   edit: CardEditor,
   priority: PriorityEditor,
   session: Session
@@ -9067,30 +9302,31 @@ function textSelectionPreference(storage) {
 function App({ ctx, selection }) {
   const selectable = useSyncExternalStore2(selection.subscribe, selection.get);
   const pointer = useRef13();
-  const [state, setState] = useState21();
-  const [project, setProject] = useState21("");
-  const [page, setPage] = useState21("Projects");
-  const installation = ["Projects", "Cards", "Merge Queues", "Stats"].includes(page);
-  const [{ destination, visit }, jump2] = useState21({ destination: "", visit: 0 });
-  const [stack, setStack] = useState21([]);
-  const sheetOwner = page === "Merge Queues" ? stack[0]?.project : void 0;
+  const [state, setState] = useState20();
+  const [project, setProject] = useState20("");
+  const [page, setPage] = useState20("Projects");
+  const installation = page === "Projects" || boardPages.includes(page);
+  const [{ destination, visit }, jump2] = useState20({ destination: "", visit: 0 });
+  const [stack, setStack] = useState20([]);
+  const sheetOwner = installation && stack[0]?.owner;
   const overviewProject = sheetOwner || project;
-  const [pending, busy] = useState21(false);
-  const [revision, reload] = useState21(0);
-  const [notice, announce] = useState21();
-  const [operation, showOperation] = useState21();
-  const [log, showLogs] = useState21("");
-  const [unreachable, warn] = useState21("");
-  const [recovery, setRecovery] = useState21("");
+  const projectSelector = useRef13();
+  const [pending, busy] = useState20(false);
+  const [revision, reload] = useState20(0);
+  const [notice, announce] = useState20();
+  const [operation, showOperation] = useState20();
+  const [log, showLogs] = useState20("");
+  const [unreachable, warn] = useState20("");
+  const [recovery, setRecovery] = useState20("");
   const blocked = useRef13(false);
   const update = useCallback2((reason) => {
     blocked.current = !!reason;
     setRecovery(reason);
   }, []);
-  const [confirmation, confirm] = useState21();
+  const [confirmation, confirm] = useState20();
   const drafts = useRef13(/* @__PURE__ */ new Set());
   const pipelineSelection = useRef13(/* @__PURE__ */ new Map());
-  const [cardQuery, setCardQuery] = useState21("");
+  const [cardQuery, setCardQuery] = useState20("");
   const runFilters = useRef13(/* @__PURE__ */ new Map());
   const writing = useRef13(false);
   const seq = useRef13(0);
@@ -9206,6 +9442,7 @@ function App({ ctx, selection }) {
           }
         if (data.boards) {
           if (data.project) data.boards[data.project.id].cards = data.cards;
+          setProject((id2) => id2 && !data.boards[id2] ? "" : id2);
           data.allCards = Object.values(data.boards).flatMap((board) => board.cards);
         }
         setState(data);
@@ -9252,13 +9489,16 @@ function App({ ctx, selection }) {
       ask("Discard changes", "You\u2019ll lose your unsaved changes. Cancel to continue editing.", work);
     else work();
   };
-  const go = (next, target = "", projectId = sheetOwner) => {
+  const go = (next, target = "", projectId) => {
     if (page === next && !target && !projectId) return;
     guard2(() => {
       announce();
-      if (projectId) setProject(projectId);
+      if (next === "Projects") setProject("");
+      else if (projectPages[next]) setProject(projectId || sheetOwner || project || state.project.id);
+      else if (boardPages.includes(next) && target.project !== void 0)
+        setProject(target.project);
       if (next === "Stats" && target.tab) {
-        const scope = target.project || "";
+        const scope = target.project ?? project;
         const saved = runFilters.current.get(scope);
         runFilters.current.set(scope, target.tab === "Event journal" ? { ...saved, eventFilter: "", eventLimit: 80 } : { ...saved, filters: { job: target.job || "" }, pages: [] });
       }
@@ -9278,12 +9518,13 @@ function App({ ctx, selection }) {
     const show = () => {
       announce();
       if (kind === "wizard" && drafts.current.size) {
+        setProject("");
         setPage("Projects");
         jump2({ destination: "", visit: visit + 1 });
       }
       const owner = data.project || data.row?.project || data.card && state.allCards?.find((row) => row.id === data.card)?.project;
-      if (installation && page !== "Merge Queues" && owner && state.boards?.[owner]) setProject(owner);
-      setStack((s) => [...s, { kind, ...data }]);
+      const removed = kind === "session" && page !== "Merge Queues" && !state.boards?.[owner];
+      setStack((s) => [...s, { kind, ...data, owner: removed ? void 0 : owner }]);
     };
     if (kind === "wizard") guard2(show);
     else show();
@@ -9337,6 +9578,7 @@ function App({ ctx, selection }) {
       "card.park": "Card parked",
       "card.delete": "Card deleted",
       "card.restart": "Card restarted",
+      "card.quiet_host": "Waiting for a quiet host",
       "card.release": "Card returned to automation",
       remove: "Project removed"
     };
@@ -9351,8 +9593,15 @@ function App({ ctx, selection }) {
   const activePage = projectPages[page] ? "Projects" : page;
   const current = state?.project;
   const pageProject = project || current?.id;
+  const projectScope = state?.boards?.[project] ? project : "";
+  const chooseProject = (id2) => guard2(() => {
+    if (activePage === "Projects") select(id2);
+    else setProject(id2);
+  });
   useEffect16(() => {
     frame.current?.scrollTo(0, 0);
+    if (page === "Merge Queues" && destination.project || page === "Projects" && visit)
+      projectSelector.current?.focus();
   }, [page, visit]);
   const live = !!(state?.cron.enabled && !state.hermes_paused && state.pulse && state.now - state.pulse < Math.max(150, (state.cron.minutes || 1) * 125));
   const status = state?.hermes_paused ? "Hermes paused" : live ? "Scheduler active" : state?.cron.enabled ? "Waiting for gateway" : "Scheduling off";
@@ -9364,6 +9613,7 @@ function App({ ctx, selection }) {
     defaultProfile: !state?.staff && host2.state.profile.get() === "default",
     state,
     project: current,
+    projectScope,
     destination,
     pipelineSelection,
     cardQuery,
@@ -9420,13 +9670,26 @@ function App({ ctx, selection }) {
     /* @__PURE__ */ React23.createElement("style", null, styles_default),
     /* @__PURE__ */ React23.createElement(Message, null),
     unreachable && /* @__PURE__ */ React23.createElement(Problem, null, /* @__PURE__ */ React23.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React23.createElement("span", null, state ? "Showing the last available data. " : "", unreachable), /* @__PURE__ */ React23.createElement(Button, { onClick: () => reload((v) => v + 1) }, "Try again"), /* @__PURE__ */ React23.createElement(Doc, { topic: "troubleshooting", standalone: true }, "Troubleshooting"), project && /* @__PURE__ */ React23.createElement(Button, { onClick: () => guard2(() => select("")) }, "All projects"))),
-    state ? /* @__PURE__ */ React23.createElement("div", { className: "gl-frame", ref: frame, onFocus: revealFocus }, /* @__PURE__ */ React23.createElement("div", { className: "gl-head" }, /* @__PURE__ */ React23.createElement(Brand, null), /* @__PURE__ */ React23.createElement("nav", { className: "gl-nav", "aria-label": "Gal\xE8re" }, Object.keys(pages2).map((k) => /* @__PURE__ */ React23.createElement(
+    state ? /* @__PURE__ */ React23.createElement("div", { className: "gl-frame", ref: frame, onFocus: revealFocus }, /* @__PURE__ */ React23.createElement("div", { className: "gl-head" }, /* @__PURE__ */ React23.createElement(Brand, null), /* @__PURE__ */ React23.createElement(
+      "select",
+      {
+        ref: projectSelector,
+        className: "gl-project-selector",
+        "aria-label": "Project",
+        value: project,
+        title: project ? projectName(state, project) : "All projects",
+        disabled: pending || !state.projects.length || !installation && !projectPages[page],
+        onChange: (e) => chooseProject(e.target.value)
+      },
+      /* @__PURE__ */ React23.createElement("option", { value: "" }, "All projects"),
+      projectOptions(state).map(([id2, name]) => /* @__PURE__ */ React23.createElement("option", { key: id2, value: id2 }, name))
+    ), /* @__PURE__ */ React23.createElement("nav", { className: "gl-nav", "aria-label": "Gal\xE8re" }, Object.keys(pages2).map((k) => /* @__PURE__ */ React23.createElement(
       "button",
       {
         key: k,
         "aria-current": activePage === k ? "page" : void 0,
         disabled: pending,
-        onClick: () => go(k)
+        onClick: () => go(k === "Projects" && project ? "Overview" : k)
       },
       /* @__PURE__ */ React23.createElement(Icon, { name: k }),
       /* @__PURE__ */ React23.createElement("span", null, k),
@@ -9437,7 +9700,7 @@ function App({ ctx, selection }) {
       {
         className: "gl-signal",
         disabled: pending,
-        title: "View scheduling for this installation",
+        title: status + " \xB7 View scheduling for this installation",
         onClick: () => go("Settings", "System")
       },
       /* @__PURE__ */ React23.createElement("i", { className: live ? "on" : "" }),

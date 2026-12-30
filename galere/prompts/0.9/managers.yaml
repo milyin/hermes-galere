@@ -1,4 +1,4 @@
-# Fixed wording for workflow formats 1, 2 and 3.
+# Fixed wording for workflow formats 1–6.
 staff_chat: |-
   Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.
 staff_mention: |-
@@ -121,7 +121,7 @@ github_permissions: |-
 github_rate_limit: |-
   Wait for the GitHub rate limit to reset before retrying.
 github_installation: |-
-  Check the installation ID and grant this App access to the selected repositories.
+  Check the repository names and installation ID with GitHub access → Find installation, then Verify access.
 github_throttled: |-
   Wait before retrying this request.
 github_connection: |-
@@ -139,4 +139,42 @@ github_registration: |-
 github_slug: |-
   Use that slug or check the App ID.
 github_scope: |-
-  Check which repositories the installation can access.
+  Check GitHub access → Find installation, then Verify access.
+github_repository: |-
+  If required, add it under Project resources with its destination branch and App. Use GitHub access → Find installation, then Verify access on the draft.
+github_grant: |-
+  Check the assigned App under GitHub access → Verify access.
+github_verify_access: |-
+  Run GitHub access → Verify access.
+github_lookup: |-
+  Retry the lookup.
+project_reload: |-
+  Reload before saving.
+github_targets: |-
+  Reassess the current targets.
+github_child: |-
+  Reassess the required task.
+github_assessment: |-
+  Request a fresh Architect assessment and independent review.
+github_merge_history: |-
+  Check the merge history again.
+github_discussion: |-
+  Check the current discussion.
+github_reopen: |-
+  Check for a reopen.
+github_umbrella_decision: |-
+  The operator must close the umbrella as completed or approve it in a comment.
+project_merge_again: |-
+  Merge again before saving.
+github_check_missing: |-
+  Verify access again.
+github_permission_gap: |-
+  Ask the operator to grant the missing permissions.
+github_branch: |-
+  Check the branch name and the App’s Contents access.
+github_login: |-
+  Check the operator’s personal account name.
+github_label: |-
+  Create the intake label or select an existing label.
+github_umbrella_label: |-
+  Create the umbrella label so the Architect can maintain project plans.

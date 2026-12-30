@@ -109,16 +109,19 @@ def integration_lab(tmp_path, monkeypatch, repo, *, policy=None, second=None, pa
         lab.forge.pulls[PR + "1"]["base"].update(ref="feature", sha=repo.head)
     lab.tool("confirm", card=card)
     forge = lab.forge
-    forge.grants = {n: "fixture-grant" for n in remotes}
+    # This fixture only supplies queue access. The Manager reads real Git tips
+    # when the test explicitly checks closure through its separate interface.
+    forge.target = lambda repo: remotes[repo["name"]].tip()
+    forge.advanced = lambda name, base, head, *, require_comparison=False: remotes[name].landed(base)
     forge.protected = False
     forge.writes = []
     original = forge.pull
 
-    def pull(url):
+    def pull(url, *, verify_counts=False):
         remote, head = mapping[url]
         if remote.landed(head) and not forge.pulls[url]["merged"]:
             forge.pulls[url].update(merged=True, state="closed", merge_commit_sha=remote.tip())
-        return original(url)
+        return original(url, verify_counts=verify_counts)
 
     def api(name, path, method="GET", body=None):
         remote = remotes[name]
@@ -162,7 +165,9 @@ def integration_lab(tmp_path, monkeypatch, repo, *, policy=None, second=None, pa
     def run():
         r = lab.engine.reserve_next(lab.project)
         assert r and r["kind"] == "merge" and r["session"] is None
-        runtime.supervise(lab.store, r["id"], apps=Apps(), prepare=checkout)
+        with monkeypatch.context() as queue:
+            queue.setattr(forge, "grants", {n: "fixture-grant" for n in remotes})
+            runtime.supervise(lab.store, r["id"], apps=Apps(), prepare=checkout)
         assert lab.engine.collect(r["request"])
         with lab.store.transaction(read=True) as tx:
             result = tx.run(r["id"])

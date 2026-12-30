@@ -21,7 +21,7 @@ def _inspect(manager, repo, base, head):
         with tempfile.TemporaryDirectory(prefix="galere-merge-") as root:
             env = workspace.git_environment(manager.store, Path(root))
             env.update(GIT_COMMITTER_NAME=actor, GIT_COMMITTER_EMAIL=actor + "@users.noreply.github.com")
-            git = Candidate(root, env)
+            git = Candidate(root, env, analyze=manager.cfg.get("mergeability_analysis"))
             git.git("init", "--quiet")
             with git_auth(manager.gh.grants.get(name), actor) as auth:
                 git.git("fetch", "--no-tags", workspace.repository(name), base, head, extra=auth)
@@ -32,7 +32,7 @@ def _inspect(manager, repo, base, head):
         raise RetryLater("github_verify", "Could not check the delivery against its destination.") from exc
 
 
-def check(manager, card, url, pull):
+def check(manager, card, url, pull, *, remember=True, fresh=None):
     """A GitHub hint can avoid work, but only Git can establish a source conflict."""
     repo = reference(manager.cfg, url, "pull")[0]
     branch = repo["branch"]
@@ -40,14 +40,15 @@ def check(manager, card, url, pull):
     head = pull["head"]["sha"]
     if pull["state"] != "open" or pull.get("merged") or pull.get("draft"):
         return
-    if parent["ref"] == branch:
-        if pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
-            return
-        base = parent.get("sha") or manager.gh.target(repo)
-    else:
+    stacked = parent["ref"] != branch
+    if not stacked and pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
+        return
+    # GitHub's PR base SHA can lag the branch or catch up during inspection.
+    # Use the live destination for both the trial merge and its cache key.
+    base = manager.gh.target(repo)
+    if stacked:
         # A stack may still depend on a separate delivery. Once that parent
         # lands, GitHub's mergeability against the parent says nothing about the target.
-        base = manager.gh.target(repo)
         if not parent.get("sha") or (
             parent["sha"] != base and not manager.gh.advanced(repo["name"], parent["sha"], base)
         ):
@@ -61,7 +62,9 @@ def check(manager, card, url, pull):
         if tx.option(key, {}).get(url) == pair:
             return
     conflict = _inspect(manager, repo, base, head)
-    current = manager.gh.pull_record(url)
+    # A collector may share reads before inspection. Recheck against GitHub afterwards.
+    fresh = fresh or manager.gh
+    current = fresh.pull_record(url)
     if (
         current["state"] != "open"
         or current.get("merged")
@@ -69,16 +72,18 @@ def check(manager, card, url, pull):
         or current.get("body") != pull.get("body")
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]
-        or current["base"].get("sha") != parent.get("sha")
-        or manager.gh.target(repo) != base
+        or (stacked and current["base"].get("sha") != parent["sha"])
+        or fresh.target(repo) != base
     ):
         raise RetryLater("github_verify", "Delivery or destination changed during the conflict check.")
     if conflict:
         details = conflict.details(manager.gh.grants.values())
         if "structural_conflicts" in details:
             problem = "Structural conflicts in " + details["structural_conflicts"]
-        else:
+        elif "source_conflicts" in details:
             problem = "Source conflicts in " + details["source_conflicts"]
+        else:
+            problem = "Merge conflict"
         return dict(
             reason=f"{url} at {head} against {repo['name']} {branch} {base}. {problem}.",
             rework=dict(
@@ -90,8 +95,9 @@ def check(manager, card, url, pull):
                 **details,
             ),
         )
-    with manager.store.transaction("supervisor") as tx:
-        tx.set_option(key, {**tx.option(key, {}), url: pair})
+    if remember:
+        with manager.store.transaction("supervisor") as tx:
+            tx.set_option(key, {**tx.option(key, {}), url: pair})
 
 
 def revise(manager, row, conflict):

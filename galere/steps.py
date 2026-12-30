@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import documents, prompt_templates
+from . import prompt_templates
 
 SLOT = "{{choices}}"
 
@@ -13,30 +13,30 @@ FIELD = re.compile(r"reason|links\.[A-Za-z][A-Za-z0-9_-]{0,63}")
 PLACEHOLDER = re.compile(r"(?<!\\)" + re.escape(SLOT))
 
 
-ROLE_PROMPTS = {
-    **{w["role"]: w["prompt"] for w in documents.defaults("workflow")["workers"].values()},
-    "Custom": "Contribute your specialist expertise to the project and make your findings reproducible.",
-}
-
-
-def role_prompt(worker):
-    """The operator can replace the shared goal independently of any card's steps."""
+def role_prompt(worker, texts):
+    """Only blank goals inherit the project's reviewed role default."""
     prompt = worker.get("prompt", "")
-    return prompt if prompt.strip() else ROLE_PROMPTS.get(worker.get("role"), ROLE_PROMPTS["Custom"])
+    if prompt.strip():
+        return prompt
+    return prompt_templates.render(texts, "role_" + worker.get("role", "Custom").lower())
 
 
 def render(template, contract, texts):
     """Literal expansion only. Choice text, including braces, is never interpreted."""
     parts = []
     for key, choice in contract.items():
-        required = choice.get("require", [])
-        fields = "\n  Required fields · " + ", ".join(required) if required else ""
-        parts.append(f"- {key} — {choice['description']}{fields}")
+        parts.append(
+            prompt_templates.render(texts, "choice", {"name": key, "description": choice["description"]})
+        )
+        if required := choice.get("require"):
+            parts.append(
+                "  " + prompt_templates.render(texts, "required_fields", {"fields": ", ".join(required)})
+            )
         if choice.get("quiet_host") and "quiet_host" in texts:
             limits = {"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}}
             parts.append("  " + prompt_templates.render(texts, "quiet_host", {"example": limits}))
     before, after = PLACEHOLDER.split(template, maxsplit=1)
-    choices = "Choose one result\n" + "\n".join(parts)
+    choices = prompt_templates.render(texts, "choices", {"choices": "\n".join(parts)})
     return before.replace("\\" + SLOT, SLOT) + choices + after.replace("\\" + SLOT, SLOT)
 
 

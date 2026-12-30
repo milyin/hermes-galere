@@ -157,7 +157,8 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                     tabs = app.get_by_role("tablist", name="Project pages")
                     if not tabs.count():
                         nav("Projects")
-                        app.locator(".gl-projects .gl-name").first.click()
+                        if not app.locator(".gl-project-selector").input_value():
+                            app.locator(".gl-projects .gl-name").first.click()
                     tabs.get_by_role(
                         "tab", name="Settings" if name == "Project" else name, exact=True
                     ).click()
@@ -513,7 +514,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             nav("Services")
             assert app.get_by_role("button", name="Chat with ").count() == 2
             nav("Projects")
-            button("Activation check")
+            expect(app.locator(".gl-breadcrumb strong")).to_have_text("Activation check")
             nav("Project")
             button("Remove project")
             button("Remove project")
