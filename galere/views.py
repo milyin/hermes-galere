@@ -7,7 +7,7 @@ from collections import defaultdict
 from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, queues, terminal
 from .app_settings import service_apps
 from .config import settings
-from .scheduler import WORKER_SLOT, slots
+from .scheduler import WORKER_SLOT, quota_threshold, slots
 from .store import Error
 from .usage import merge as merge_usage
 
@@ -477,6 +477,17 @@ def status_changes(tx, project, start, end):
         )
 
 
+def _samples(tx, start, end):
+    allowance = settings(tx)["codex_allowance_percent"]
+    for row in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end):
+        metrics = row["metrics"]
+        for window in metrics.get("quotas", {}).get("codex", {}).values():
+            threshold = quota_threshold(window, allowance, row["at"])
+            if threshold is not None:
+                window["threshold"] = threshold
+        yield dict(at=row["at"], **metrics)
+
+
 def stats(tx, project="", start=None, end=None):
     start = tx.at - 86400 if start is None else float(start)
     end = tx.at if end is None else float(end)
@@ -608,8 +619,5 @@ def stats(tx, project="", start=None, end=None):
             {"project": p, "worker": w, "tokens": None, "token_status": None, **v}
             for (p, w), v in usage.items()
         ],
-        "samples": [
-            dict(at=r["at"], **r["metrics"])
-            for r in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
-        ],
+        "samples": list(_samples(tx, start, end)),
     }

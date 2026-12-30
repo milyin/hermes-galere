@@ -366,8 +366,8 @@ def scenarios(w):
     home.engine.sample(
         quotas={
             "codex": {
-                "primary": {"remaining": 70, "minutes": 300},
-                "secondary": {"remaining": 0, "minutes": 10080},
+                "primary": dict(remaining=70, minutes=300, resets_at=home.now + 1800),
+                "secondary": dict(remaining=0, minutes=10080, resets_at=home.now + 6 * 86400),
             }
         }
     )
@@ -386,7 +386,20 @@ def scenarios(w):
         chart.press("PageUp")
     expect(chart).to_have_attribute("aria-valuetext", re.compile("Developer .*Architect"))
     w.audit("token-overlap")
-    home.service.operator("settings", dict(settings=dict(cpu_temperature_c=90)))
+    home.service.operator("settings", dict(settings=dict(cpu_temperature_c=90, codex_allowance_percent=150)))
+    w.click("Refresh")
+    expect(primary.locator("path")).to_have_count(2)
+    expect(primary.locator("path[stroke-dasharray]")).to_have_count(1)
+    primary.press("End")
+    expect(primary).to_have_attribute(
+        "aria-valuetext", re.compile("70 % remaining.*Used · 30 %.*Allowed so far · 135 %")
+    )
+    primary.press("Home")
+    expect(primary).to_have_attribute("aria-valuetext", re.compile("Used · 15 %.*Allowed so far · —"))
+    expect(w.root.get_by_role("slider", name="Codex secondary · 7d readings")).to_have_attribute(
+        "aria-valuetext", re.compile("Used · 100 %.*Allowed so far · 21.429 %")
+    )
+    w.audit("quota-allowance")
     for readings in ({"Package": 57, "Core 0": 60}, {"Package": 65}, {"Package": 78, "Core 0": 81.5}):
         home.now += 1
         home.metrics["cpu_temperatures_c"] = readings
@@ -424,6 +437,7 @@ def scenarios(w):
     expect(w.root.locator(".gl-chart-limit")).to_have_count(0)
     expect(temperature).to_be_visible()
     expect(temperature).to_have_accessible_description("")
+    expect(primary.locator("path")).to_have_count(1)
     expect(paths).to_have_count(2)
     expect(primary).to_be_visible()
     home.now += 750
@@ -682,6 +696,42 @@ def scenarios(w):
     inspect_recovered_stall(w, preview)
     inspect_queued_approval(w)
     inspect_decisions_and_waits(w)
+    check_quota_polling(w)
+
+
+def check_quota_polling(w):
+    home = w.home
+    home.scheduler(None, True, 5)
+    home.service.operator("settings", dict(settings=dict(codex_allowance_percent=100)))
+    home.now += 3600
+    reset = home.now + 29 * 60
+    for i in range(13):
+        if i:
+            home.now += 300
+        if i == 11:  # No scheduler pulse.
+            continue
+        if i == 8:  # Pulse with a failed account poll.
+            home.engine.sample(quotas={"codex": {}})
+            continue
+        if i == 6:
+            reset += 300 * 60
+        remaining = 30 - i * 4 if i < 6 else 100 - (i - 6) * 3
+        window = dict(remaining=remaining, minutes=300, resets_at=reset)
+        home.engine.sample(quotas={"codex": {"primary": window}})
+
+    # Changing the schedule must not disconnect older five-minute readings.
+    home.scheduler(None, True, 1)
+    w.click("Refresh")
+    w.nav("Stats")
+    w.field("Interval").select_option("3600")
+    chart = w.root.get_by_role("slider", name="Codex primary · 5h readings")
+    expect(chart).to_have_attribute("aria-valuemax", "11")
+    paths = chart.locator("path")
+    expect(paths).to_have_count(2)
+    for path in paths.all():
+        # Five segments before reset, then separate runs around both missed readings.
+        assert "".join(re.findall("[ML]", path.get_attribute("d"))) == "MLLLLLMLMLM"
+    w.audit("quota-polling")
 
 
 def inspect_recovered_stall(w, project):
@@ -1125,7 +1175,9 @@ def card_tree(w, project, manual, manual_title):
     toolbar = w.field("Search all cards")
     for term in ("IDLE-58", "58"):
         toolbar.fill(term)
-        expect(rows.filter(has_text="IDLE-58")).to_contain_text("#58 Check spelling")
+        # A second matching card may mention IDLE-58 among its dependencies.
+        match = rows.filter(has=w.page.get_by_role("button", name="Copy card name IDLE-58", exact=True))
+        expect(match).to_contain_text("#58 Check spelling")
     toolbar.fill("")
     expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
     expect(references.first).to_have_text(f"Filtered open {', '.join(labels)}, closed IDLE-58")
