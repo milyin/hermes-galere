@@ -273,8 +273,10 @@ def detail(tx, card):
             session["card_name"] = row["name"]
             if command := terminal.resume_command(session):
                 session["command"] = command
+    view = card_views(tx, row["project"])[card]
     return {
-        "card": card_views(tx, row["project"])[card],
+        "card": view,
+        "quiet_host_run": None if view["run"] else cards.quiet_host_run(tx, row),
         "restart": {
             "pipeline": name,
             "entry": cfg["pipelines"].get(name, {}).get("entry"),

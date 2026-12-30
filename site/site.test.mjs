@@ -3,12 +3,55 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import MarkdownIt from 'markdown-it'
 import { parse } from 'parse5'
 import { build, root } from './build.mjs'
 import { origin, production } from './templates.mjs'
 import { documentation, topics } from '../ui/docs.mjs'
 
 const read = (file) => readFileSync(file, 'utf8')
+
+function multiSentenceListLines(markdown) {
+  const sentences = new Intl.Segmenter('en', { granularity: 'sentence' })
+  const lines = []
+  let depth = 0
+  for (const token of new MarkdownIt({ html: true }).parse(markdown, {})) {
+    if (token.tag === 'li') depth += token.nesting
+    if (!depth || token.type !== 'inline') continue
+    // Keep source line breaks but exclude markup, link destinations and commands.
+    const prose = token.children
+      .map((child) => {
+        if (child.type === 'text') return child.content
+        if (child.type === 'softbreak' || child.type === 'hardbreak') return '\n'
+        return child.type === 'code_inline' ? 'Code' : ''
+      })
+      .join('')
+    for (const [offset, line] of prose.split('\n').entries()) {
+      if ([...sentences.segment(line)].length > 1) lines.push(token.map[0] + offset + 1)
+    }
+  }
+  return lines
+}
+
+test('Testing guide list items keep independent sentences on separate lines', () => {
+  const lines = multiSentenceListLines(read(join(root, 'docs/TESTING.md')))
+  assert.equal(lines.length, 0, 'Use one sentence per line in docs/TESTING.md at lines ' + lines.join(', '))
+})
+
+test('The guide check counts list prose, including continuations, and skips code', () => {
+  const sample = [
+    'Outside the list. Still outside.',
+    '- Run `first. Second` and check [the result](report.html).',
+    '  Read it. Check it.',
+    '1. **Start here.** Follow the link.',
+    '',
+    '```sh',
+    '- Inside a fence. Ignore this.',
+    '```',
+  ]
+  assert.deepEqual(multiSentenceListLines(sample.join('\n')), [3, 4])
+})
+
 function* elements(node) {
   if (node.tagName) yield [node.tagName, Object.fromEntries(node.attrs.map((a) => [a.name, a.value]))]
   for (const child of node.childNodes || []) yield* elements(child)

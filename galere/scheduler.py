@@ -771,6 +771,8 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
+        if local:
+            context["installation_templates"] = prompt_templates.local_instructions(self.store.root)
         if not project and staff:
             context["base_prompts"] = prompts.installation_instructions(name)
         if project:
@@ -805,6 +807,7 @@ class Scheduler:
                 if "prompt_version" in snap:
                     agent["prompt_version"] = snap["prompt_version"]
             if name == "GitHubManager":
+                context["project"]["mergeability_analysis"] = cfg.get("mergeability_analysis", False)
                 for key in ("default_pipeline", "external_issues", "umbrella_pipeline"):
                     context["project"][key] = cfg[key]
             if not staff and job:
@@ -856,7 +859,7 @@ class Scheduler:
                     )
                 ]
         elif not staff and (job or local):
-            context["contract"] = protocol.schedule()
+            context["contract"] = protocol.schedule(context.get("prompt_templates"))
         if card:
             context["source"] = card["source"]
             if card["purpose"] == "resend" and card["reason"]:
@@ -1669,6 +1672,14 @@ class Scheduler:
                 result=outcome,
                 finish=reply["finish"],
             )
+        if run["kind"] == "merge" and outcome == "ready":
+            from . import completion
+
+            try:
+                completion.after_merge(self, run)
+            except Error:
+                # The merge result is durable. A later scan retries verification with fresh grants.
+                pass
         if memory and self.memory:
             try:
                 self.memory(project, run["worker"], memory)

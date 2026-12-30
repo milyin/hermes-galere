@@ -5,6 +5,7 @@ import re
 from unittest.mock import patch
 
 from playwright.sync_api import expect
+from ruamel.yaml import YAML
 
 from galere import documents, updates
 from galere.projects import History
@@ -51,6 +52,8 @@ def workflow(w, history):
     expect(w.button("Save changes")).to_have_count(0)
     w.field("Instructions for").select_option("ProjectManager")
     w.field("Base prompt").fill("Help maintain our local workflow.")
+    w.field("Template").select_option("ollama_after_tool")
+    w.field("Conditional prompt").fill("Summarize the checklist. {{reply}} Task · {{task}}")
     w.field("Template").select_option("reply_status")
     w.field("Conditional prompt").fill("Select one result from {{choices}}.")
     w.field("Template").select_option("quiet_host")
@@ -67,10 +70,13 @@ def workflow(w, history):
     w.tab("workflow.yaml")
     text = area.input_value()
     assert "Our lab limits · {{example}}" in text
+    assert "Summarize the checklist. {{reply}} Task · {{task}}" in text
     assert "Select one result from {{choices}}." in text
     assert "Help maintain our local workflow." in text
     assert "Preserve compatibility" in text and "Check the migration." in text
-    assert "operator:" not in text and "apps:" not in text
+    workflow_fields = YAML(typ="safe").load(text)
+    assert {"operator", "apps"}.isdisjoint(workflow_fields)
+    assert "{{operator}}" in workflow_fields["prompt_templates"]["operator"]
     w.audit("workflow-yaml")
     area.fill(text + "loop_limit: 2\n")
     w.click("Validate")
@@ -125,6 +131,11 @@ def workflow(w, history):
     expect(w.button("Save changes")).to_have_count(0)
     w.field("Instructions for").select_option("ProjectManager")
     expect(w.field("Base prompt")).to_have_value("Help maintain our local workflow.")
+    w.field("Template").select_option("ollama_after_tool")
+    expect(w.field("Conditional prompt")).to_have_value("Summarize the checklist. {{reply}} Task · {{task}}")
+    w.field("Template").select_option("reply_status")
+    expect(w.field("Conditional prompt")).to_have_value("Select one result from {{choices}}.")
+    w.field("Template").select_option("quiet_host")
     expect(w.field("Conditional prompt")).to_have_value("Our lab limits · {{example}}")
     w.click("Edit Developer")
     expect(w.field("Role prompt")).to_have_value("Preserve compatibility across releases.")

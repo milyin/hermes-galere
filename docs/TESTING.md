@@ -104,6 +104,30 @@ The lost acknowledgement replay interrupts the scan after GitHub has closed the 
 
 The tests also change an operator’s delivery list after verification and run a Manager refresh. Neither an old automatic selection nor an old Manager selection can release work against a conflicting list. Plain task references remain valid. Quoted and code-only references provide no proof. A mixed Worker reply stays blocked when the delivery lands and another need remains.
 
+### Replay completion after queue success
+
+Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.
+
+Use the [completion handler](../galere/completion.py) with an accepted fixture to compare decisions before allowing writes.
+
+```python
+from galere import completion, intake
+
+scan = intake.collect(manager)
+expected = {"https://github.com/demo/project/issues/1": "close"}
+assert not intake.compare(completion.reconcile(manager, scan, apply=False), expected)
+```
+
+With writes enabled, `completion.reconcile(manager, scan)` collects each proposed close separately after any earlier writes. The two-task replay changes the second task during the first PATCH. A dismissed approval, a new inline hold, a reopened requirement or a reopened task leaves the second dependent waiting. The unchanged control completes both tasks.
+
+Automatic and explicit closure both check conversation and inline counts separately. They also check issue comment counts before writing and when confirming the result. Recovery reads the issue again before local completion, even if it was already closed. An open operator-authored PR with approval after its recorded push stays at `wait` until landing.
+
+The branch movement tests replace the library tip while reading the consumer PR, or replace a required external merge while reading the task. Both automatic and explicit closure defer on a changed tip. The next check compares the merge commit with the new tip. A confirmed divergence keeps the dependent waiting. A confirmed advance permits one close and one dependent dispatch. A missing comparison (404) preserves approval for retry, just like a temporary outage (503).
+
+For an external prerequisite, a 503 returns `retry`, a reopened issue returns `wait` and closure as not planned returns `inconsistent`. All three block completion. A pause or changed generation invalidates the scan. The handler leaves reports with the Architect. It uses the existing objective checks for an approved umbrella, including one the operator has already closed.
+
+After queue success the scheduler checks only that generation with GitHub Manager access. The initial collection stops at 32 distinct GETs. Final branch checks and issue closure use fresh requests. The single-delivery fixture makes 12 GETs and one PATCH in total. The large discussion fixture reaches the collection limit without writing. A later scan finishes it. If a close request may have succeeded, the same generation can finish from verified closed state. A still-open issue needs investigation before another write.
+
 ### Pipelines and project planning
 
 Run `python -m tests.replay docs/scenarios/workflow-at-dispatch.yaml` to change the Reviewer from Codex to Copilot and add a new result while a second card waits for the same slot. The [dispatch tests](../tests/test_dispatch.py) change pipeline defaults, instructions and Worker names before and after the first reservation. They check shared definitions, rollback after an interrupted start, dependency gates, current permissions and operator conversations with a retired Worker. The [pipeline tests](../tests/test_pipelines.py) rename pipelines and Workers, change the route after a declined review, capture a project revision and replay a custom testing step. They check malformed replies, outage recovery and retry limits. The [conditional testing replay](scenarios/conditional-testing.yaml) is a short example of how to exercise a project-specific result.
@@ -116,7 +140,7 @@ The [template upgrade test](../tests/test_documents.py) merges the supplied work
 
 The [discussion tests](../tests/test_reports.py) accept ordinary prose, including a quotation of an earlier proposal. They also exercise a held card from an older release, repeated corrections, concurrent planning, edited messages, stale consent, multiple umbrellas and lost closure responses. The process test for this route uses independent simulated GitHub identities. It checks every write and confirms that the same real CLI session handles review, revision and application. It runs once with a Codex Architect and once with a Copilot Architect.
 
-The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths. It follows a held report through release, proposal, operator approval and the verified plan link.
+The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings and navigation from an objective to its tasks. At 320 and 1280 pixels it checks Tree indentation, plan order, accessible descriptions and keyboard return from a filtered member. It follows a held report through release, proposal, operator approval and the verified plan link.
 
 ### Merge queues
 
@@ -163,33 +187,140 @@ python -m tests.forum_browser --firefox
 python -m tests.layout --firefox
 ```
 
-- [Browser tasks](../tests/usability.py) drive the committed desktop bundle with Playwright, React, the [test host](../ui/test-host.mjs) and the real FastAPI router. SQLite and project Git run in a temporary directory. HTTP requests to GitHub use a strict local transport. Backups use the [loopback Git origin](../tests/local_git.py). The model, credentials, clock, profile provisioning and scheduler switch are fixtures. The browser aborts outside requests. A delayed response checks that the page waits for a slow gateway and accepts its reply before polling again. Add `--screenshots test-results/walk` to keep a PNG of each checkpoint.
-- Run `npm test --prefix ui` for the bundle check and [draft tests](../ui/pipeline-draft.test.mjs). These cover references during a rename, entry and branch insertion, the required fields in a preview, concurrent changes and round trips through the project format.
-- The [Projects walk](../tests/projects_browser.py) follows two simulated projects through pause, startup checks, keyboard navigation, draft protection, card editing, saved filters and project-specific run history. At 320 and 1280 pixels it searches for issue 42 across projects from a List shortcut and a filtered Tree. It checks name and ID searches, focus after search actions disappear, dismissal with one Escape and restoration of the previous view. It follows **Processing** to the filtered cards and **Stats · Worker slots** to the timeline from both Projects and Overview, checks that **Running tasks only** and **Shared statistics** toggle independently by keyboard and refreshes as work finishes. It covers reservations, completed cards and Staff activity. During a verification retry, it clears the running filter and checks that the saved token count reappears with the task. It checks navigation height at 668 and 1280 pixels. The gallery generates `projects.png`, `overview.png`, `all-cards.png`, `project-approvals.png`, `project-navigation.png` and `running-cards.png`.
-- At 320 × 700 and 1280 × 700 the Projects walk advances the browser clock to trigger the 15-second Stats poll. It finishes two Harbor tasks in turn with focus on the title, the lane or the open run dialog. It checks focus on **Running tasks only**, uses Space to reveal the task, inspects the status change and run by ID, and compares the project, interval, folds, slot tracks and token total. A delayed reply tests focus moved to another lane’s dialog or the Runs heading. Use `--screenshots test-results/walk` to capture `running-task-focus.png` for the [Timeline guide](SCHEDULES.md#investigate-a-time-interval).
-- At 320 and 1280 pixels the Projects walk pauses Handbook under **Not paused** with Portside still listed and with a search for `team/docs` that leaves no matches. It checks focus on **Filter**, reopens it with Enter and starts Handbook from **Paused** using simulated repository checks. It also checks the startup dialog, the surviving button under **All projects** and focus moved to **Add project** during a delayed refresh. Use `--screenshots test-results/walk` to capture `project-filter-focus.png` for the [WebApp guide](WEBAPP.md#is-this-the-right-project).
-- At 320 × 610 the Projects walk checks focus immediately after Escape on Cards with a saved project filter and with a project shortcut. A matching edit and a discarded rename return to the opener. A rename that removes the row returns to Filter. With toolbar search active, a delayed refresh removes the opener after Escape and moves focus to Search all cards. The walk also edits a title in Tree view at 1280 × 860. After each row disappears, it changes the query by keyboard and verifies the reopened card’s permanent ID. Use `--screenshots test-results/walk` to capture `card-filter-focus.png` for the [Cards guide](CARDS.md#card-names).
-- The [Waiting for walk](../tests/waiting_browser.py) follows issue 13 through intake in two repositories at 1280 and 320 pixels. It checks keyboard selection, Escape, temporary toolbar search, the Filter query and exact rows after reopening List and Tree, the dependent’s permanent ID and the empty result when the wait ends. Two projects also admit the same issue at different times. The walk checks each project’s name and the combined and individual choices. It opens a project count, searches within it and restores the saved issue and query by dismissing the shortcut or returning to Cards. Use `--screenshots test-results/walk` to capture `waiting-for.png` and `waiting-shared.png` for the [Cards guide](CARDS.md#follow-a-prerequisite-through-intake).
-- The [token walk](../tests/token_stats_browser.py) compares four 45-second Forum turns at six hours and 15 minutes. It checks installation ownership, the standalone Ollama lane, keyboard access to adjacent turns, partial windows, gaps and measured zero. At 320 and 1280 pixels it folds Shared statistics, inspects the local run by keyboard and checks the totals after reopening the charts. At 320 pixels it checks token shares before and after filtering and the warning when no pie is possible. It also checks an unclaimed launch and follows a verification retry through Events, Inspect and a session refresh during reservation and after claim. The gallery generates `verification-session.png`, `token-lanes.png`, `stats.png`, `stats-navigation.png` and `agent-usage.png`.
-- The [Stats walk](../tests/stats_browser.py) compares Worker slot blocks with card and scheduled runs, checks overlapping runs and slot reuse, and tests keyboard inspection and time windows. At 1280 and 320 pixels it checks that each arrow and title share a line and that a shortened project name keeps its full accessible name. It folds a project, its sections, Installation Staff and Shared statistics by keyboard. It checks focus and expanded state, verifies that hidden charts leave the tab order and compares readings and token totals after reopening. It also opens a card in the other project and reopens the same run. The walk includes a Staff run, a refused start, a skip and an idle project. It checks token totals, stacked agent colors, both quota windows, card name selection and copying, ID copying in the card, current destinations and saved Cards settings. Two approved cards at the same merge step exercise combined filters, links to the current step and the decision that produced the last outcome, and navigation to a blocking prerequisite. A queued card switches routes while the only Worker slot is occupied. The walk checks that the last outcome still links to the original check and that both previews focus the selected step. Use `--screenshots test-results/walk` to capture `merge-cards.png`, `outcome-route.png` and `queued-route.png` for the Cards guide. The [chart tests](../ui/token-usage.test.mjs) check partial runs, simultaneous work and missing readings.
-- In the same Stats walk, use Enter to inspect simultaneous status changes and runs at 320 and 1280 pixels. Escape returns to the selected event and then the task lane. The walk checks approval and completion, both moves through a conflicting decision and five benchmark marks after a lost reply. It also inspects a stall after a retry and a queued step change. Reusing the entry key for approval and sending verified feedback exercises the status labels, attribution and repeated routing to the same Worker. With `--screenshots test-results/walk`, copy `status-change-320.png`, `verified-approval-320.png`, `verified-feedback-320.png` and `reused-step-320.png` into `docs/images` without the `-320` suffix, together with `recovered-stall.png` and `queued-approval.png`.
-- The [scratch directory walk](../tests/scratch_browser.py) checks cleanup failures and retries for a card and a scheduled job in the Runs journal. It verifies the project pause message and inspects both low disk space and an unavailable directory in Stats tooltips and event details.
-- The [configuration walk](../tests/document_browser.py) moves the same draft between forms and both YAML tabs. It checks exact bytes after save, links to invalid lines, cross-tab undo and redo, template comparisons, conflict markers and the Repair Service proposal. The [file tests](../tests/test_documents.py) cover YAML validation, backups and linked choices. The [history tests](../tests/test_history.py) check filters, skips and pagination behind **Stats → Runs and skips**.
-- The [pipeline editor walk](../tests/pipeline_browser.py) renames all three workflows in one Git revision, edits shared choices across multiple placements, checks missing routes, clones an operation, inserts and removes steps, redirects incoming routes, undoes and redoes changes, and checks both unrelated and conflicting changes in another session. It previews replies, rejects self-review, follows a custom Tester branch in the scheduler and checks the captured history. The narrow-screen checks include the dark theme and keyboard navigation. The [step tests](../tests/test_steps.py) check captured prompts, publication requirements, Git rollback and repeated visits.
-- The [session walk](../tests/session_browser.py) checks a Copilot-only setup, assigns different CLIs to Developer and Reviewer, checks the model picker, copies the command for one of two Workers, tests a blocked clipboard on a phone and runs the copied command with a simulated terminal. It checks the WebApp during the hold and after disconnect. [Terminal tests](../tests/test_terminal.py) cover partial IDs, turn handoff, reconnection, card scratch directory preservation, credential scope and conflicting actions.
-- The [Forum walk](../tests/forum_browser.py) follows an operator question, a new participant, the linked run and an answer in a closed topic. At 1280 and 320 pixels it switches between two projects by keyboard, checks that five newer topics elsewhere cannot hide a project’s only topic and opens the linked card through **My topics**. It checks draft safety, the installation-wide inbox and the unread badge after reading a closed topic. The [Forum tests](../tests/test_forum.py) use distinct managed identities, two projects and a deterministic clock to check visibility, concurrent mentions, failure handling and automatic turn limits.
-- [Planning tests](../tests/test_planning.py) replay an approved breakdown with open work, changing priorities, Reviewer findings and invalidated closure evidence. The [planning browser walk](../tests/planning_browser.py) converts an existing card and checks the order, navigation, log and mobile view. Capture `objectives.png` with that walk to update `docs/images/planning.png`.
-- Run the browser tasks again with `--stale-dashboard`. The test host now answers only the initial read through an older HTTP API. The WebApp must use the current gateway handler for the rest of the workflow, including key import, project setup, card edits and recovery.
-- [Copilot process tests](../tests/test_copilot.py) use the installed CLI in a temporary home. A [launcher](../tests/copilot_provider.py) simulates the login and model list and points the real CLI at a local Responses endpoint in offline mode. A Copilot Reviewer follows a Codex Developer, runs a shell command outside its checkout, checks Git and `gh` credentials, then resumes for an operator question. The [delivery tests](../tests/test_delivery.py) run the same case with Codex only, a mixed team and Copilot only.
-- [Codex process tests](../tests/test_codex.py) set a read-only personal default with interactive approvals in a disposable home. The prerequisite probe starts no model turn. A new task and a resumed turn each use a local model fixture to request a command. That command opens a loopback connection and writes the operating system user ID outside the checkout, inside the temporary home. Verify the user ID and the unchanged Codex configuration after each turn.
-- [Prerequisite tests](../tests/test_prerequisites.py) check local tools, saved App identities and the server-side rules for creating and restoring projects. Tests simulate a missing intake label, forbidden and inconclusive reads, a stale draft, lost access between verification and creation, and a concurrent edit while starting. [Operation tests](../tests/test_diagnostics.py) exercise live Staff output with full pipes and bound the log history. The browser walk starts with no keys. It tests a suspended installation, a backup-only App, a signed-out Codex account, permission changes during setup and a late success arriving after a newer failure.
-- In Settings → System, the browser walk simulates installing the GitHub CLI at 1280 pixels and removing it at 320 pixels. It holds the first check while pressing Enter on Refresh. The new CLI result arrives before the overview on desktop and after it on the phone. Once both results appear, the walk releases the original reply and triggers a background poll. The profile must update without another check, and the CLI row, connection availability and focus must stay correct. Use `--screenshots test-results/walk` to capture `refresh-installed.png` for the setup guide.
-- At each checkpoint inspect WCAG A/AA rule violations reported by [axe-core](https://github.com/dequelabs/axe-core), unexpected page or dialog overflow, JavaScript exceptions and console warnings. The walk checks keyboard focus and actual actions as well as layout. Inspect the screenshots visually. An automated pass cannot demonstrate that a human understands the instructions.
-- [Layout](../tests/layout.py) tries long names and URLs across the project pages, both YAML tabs and installation settings at widths of 320, 640 and 840 CSS pixels. It also checks the navigation bar at 92 widths from 320 to 1,200 pixels, including either side of the layout changes. It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.
-- [Gallery](../tests/gallery.py) runs a separate busy-project scenario. It also follows [Add a testing step](PIPELINES.md#add-a-testing-step), validates the exact sample in that guide and generates `pipeline.png`, `step.png` and `test-reply.png`. The gallery also takes a card through three review cycles and checks the **Stalled**, **Blocked** and **Ready to start** shortcuts in `stalled-overview.png` and `stalled-cards.png`. Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board. The Staff walkthrough compares main and managed settings, refreshes after a terminal change and saves a project draft and a shared service using manual IDs. The Ollama walkthrough checks that switching harnesses clears shell access. Review the captures, including `card-search.png`, `staff-models.png`, `staff-persistent.png`, `ollama-worker.png`, `card-filter.png`, `card-columns.png`, `event-filter.png`, `forum.png`, `runs.png` and `workflow-yaml.png`, before replacing `docs/images`.
-- To update the two setup examples, run the browser tasks with `--screenshots test-results/walk`. Review `missing-label.png` and `starting.png` before copying them to `docs/images/project-prerequisites.png` and `docs/images/starting.png`. Use the simulated repository and credentials throughout.
+- [Browser tasks](../tests/usability.py) drive the committed desktop bundle with Playwright, React, the [test host](../ui/test-host.mjs) and the real FastAPI router.
+  SQLite and project Git run in a temporary directory.
+  HTTP requests to GitHub use a strict local transport.
+  Backups use the [loopback Git origin](../tests/local_git.py).
+  The model, credentials, clock, profile provisioning and scheduler switch are fixtures.
+  The browser aborts outside requests.
+  A delayed response checks that the page waits for a slow gateway and accepts its reply before polling again.
+  Add `--screenshots test-results/walk` to keep a PNG of each checkpoint.
+- Run `npm test --prefix ui` for the bundle check and [draft tests](../ui/pipeline-draft.test.mjs).
+  These cover references during a rename, entry and branch insertion, the required fields in a preview, concurrent changes and round trips through the project format.
+- The [Projects walk](../tests/projects_browser.py) follows two simulated projects through pause, startup checks, keyboard navigation, draft protection, card editing, saved filters and project-specific run history.
+  At 320 and 1280 pixels it checks that the project selector stays in place across Cards, Merge Queues, all six Stats tabs and Projects, and stays visible but disabled in Forum and installation Settings.
+  It opens Overview, restores the project list, cancels a switch with a draft and searches for issue 42 across projects from a List shortcut and a filtered Tree.
+  It checks name and ID searches, focus after search actions disappear, dismissal with one Escape and restoration of the previous view.
+  It follows **Processing** to the filtered cards and **Stats · Worker slots** to the timeline from both Projects and Overview, checks that **Running tasks only** and **Shared statistics** toggle independently by keyboard and refreshes as work finishes.
+  It covers reservations, completed cards and Staff activity.
+  During a verification retry, it clears the running filter and checks that the saved token count reappears with the task.
+  It checks navigation height at 668 and 1280 pixels.
+  The gallery generates `projects.png`, `overview.png`, `all-cards.png`, `project-approvals.png`, `project-navigation.png` and `running-cards.png`.
+- At 320 × 700 and 1280 × 700 the Projects walk advances the browser clock to trigger the 15-second Stats poll.
+  It finishes two Harbor tasks in turn with focus on the title, the lane or the open run dialog.
+  It checks focus on **Running tasks only**, uses Space to reveal the task, inspects the status change and run by ID, and compares the project, interval, folds, slot tracks and token total.
+  A delayed reply tests focus moved to another lane’s dialog or the Runs heading.
+  Use `--screenshots test-results/walk` to capture `running-task-focus.png` for the [Timeline guide](SCHEDULES.md#investigate-a-time-interval).
+- At 320 and 1280 pixels the Projects walk pauses Handbook under **Not paused** with Portside still listed and with a search for `team/docs` that leaves no matches.
+  It checks focus on **Filter**, reopens it with Enter and starts Handbook from **Paused** using simulated repository checks.
+  It also checks the startup dialog, the surviving button under **All projects** and focus moved to **Add project** during a delayed refresh.
+  Use `--screenshots test-results/walk` to capture `project-filter-focus.png` for the [WebApp guide](WEBAPP.md#is-this-the-right-project).
+- At 320 × 610 the Projects walk checks focus immediately after Escape on Cards with a project selected in the header and with a project shortcut.
+  A matching edit and a discarded rename return to the opener.
+  A rename that removes the row returns to Filter.
+  With toolbar search active, a delayed refresh removes the opener after Escape and moves focus to Search all cards.
+  The walk also edits a title in Tree view at 1280 × 860.
+  After each row disappears, it changes the query by keyboard and verifies the reopened card’s permanent ID.
+  Use `--screenshots test-results/walk` to capture `card-filter-focus.png` for the [Cards guide](CARDS.md#card-names).
+- At 320 and 1280 pixels the Projects walk retries a blocked step from **Open cards** and **Blocked or waiting**.
+  It checks visible focus on **Close** when **Retry step** disappears, then on the original row or **Filter** after one Escape.
+  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**. The walk checks cancellation, validation and return to the surviving opener.
+  Use `--screenshots test-results/walk` to capture `card-retry-focus.png` for the [Cards guide](CARDS.md#retry-park-restart-or-delete).
+- The [Waiting for walk](../tests/waiting_browser.py) follows issue 13 through intake in two repositories at 1280 and 320 pixels.
+  It checks keyboard selection, Escape, temporary toolbar search, the Filter query and exact rows after reopening List and Tree, the dependent’s permanent ID and the empty result when the wait ends.
+  Two projects also admit the same issue at different times.
+  The walk checks each project’s name and the combined and individual choices.
+  It opens a project count, searches within it and restores the saved issue and query by dismissing the shortcut or returning to Cards.
+  Use `--screenshots test-results/walk` to capture `waiting-for.png` and `waiting-shared.png` for the [Cards guide](CARDS.md#follow-a-prerequisite-through-intake).
+- The [token walk](../tests/token_stats_browser.py) compares four 45-second Forum turns at six hours and 15 minutes.
+  It checks installation ownership, the standalone Ollama lane, keyboard access to adjacent turns, partial windows, gaps and measured zero.
+  At 320 and 1280 pixels it folds Shared statistics, inspects the local run by keyboard and checks the totals after reopening the charts.
+  At 320 pixels it checks token shares before and after filtering and the warning when no pie is possible.
+  It also checks an unclaimed launch and follows a verification retry through Events, Inspect and a session refresh during reservation and after claim.
+  The gallery generates `verification-session.png`, `token-lanes.png`, `stats.png`, `stats-navigation.png` and `agent-usage.png`.
+- The [Stats walk](../tests/stats_browser.py) compares Worker slot blocks with card and scheduled runs, checks overlapping runs and slot reuse, and tests keyboard inspection and time windows.
+  At 1280 and 320 pixels it checks that each arrow and title share a line and that a shortened project name keeps its full accessible name.
+  It folds a project, its sections, Installation Staff and Shared statistics by keyboard.
+  It checks focus and expanded state, verifies that hidden charts leave the tab order and compares readings and token totals after reopening.
+  It also opens a card in the other project and reopens the same run.
+  The walk includes a Staff run, a refused start, a skip and an idle project.
+  It checks token totals, stacked agent colors, both quota windows, card name selection and copying, ID copying in the card, current destinations and saved Cards settings.
+  Two approved cards at the same merge step exercise combined filters, links to the current step and the decision that produced the last outcome, and navigation to a blocking prerequisite.
+  A queued card switches routes while the only Worker slot is occupied.
+  The walk checks that the last outcome still links to the original check and that both previews focus the selected step.
+  Use `--screenshots test-results/walk` to capture `merge-cards.png`, `outcome-route.png` and `queued-route.png` for the Cards guide.
+  The [chart tests](../ui/token-usage.test.mjs) check partial runs, simultaneous work and missing readings.
+- In the same Stats walk, use Enter to inspect simultaneous status changes and runs at 320 and 1280 pixels.
+  Escape returns to the selected event and then the task lane.
+  The walk checks approval and completion, both moves through a conflicting decision and five benchmark marks after a lost reply.
+  It also inspects a stall after a retry and a queued step change.
+  Reusing the entry key for approval and sending verified feedback exercises the status labels, attribution and repeated routing to the same Worker.
+  With `--screenshots test-results/walk`, copy `status-change-320.png`, `verified-approval-320.png`, `verified-feedback-320.png` and `reused-step-320.png` into `docs/images` without the `-320` suffix, together with `recovered-stall.png` and `queued-approval.png`.
+- The [scratch directory walk](../tests/scratch_browser.py) checks cleanup failures and retries for a card and a scheduled job in the Runs journal.
+  It verifies the project pause message and inspects both low disk space and an unavailable directory in Stats tooltips and event details.
+- The [configuration walk](../tests/document_browser.py) moves the same draft between forms and both YAML tabs.
+  It checks exact bytes after save, links to invalid lines, cross-tab undo and redo, template comparisons, conflict markers and the Repair Service proposal.
+  The [file tests](../tests/test_documents.py) cover YAML validation, backups and linked choices.
+  The [history tests](../tests/test_history.py) check filters, skips and pagination behind **Stats → Runs and skips**.
+- The [pipeline editor walk](../tests/pipeline_browser.py) renames all three workflows in one Git revision, edits shared choices across multiple placements, checks missing routes, clones an operation, inserts and removes steps, redirects incoming routes, undoes and redoes changes, and checks both unrelated and conflicting changes in another session.
+  It previews replies, rejects self-review, follows a custom Tester branch in the scheduler and checks the captured history.
+  The narrow-screen checks include the dark theme and keyboard navigation.
+  The [step tests](../tests/test_steps.py) check captured prompts, publication requirements, Git rollback and repeated visits.
+- The [session walk](../tests/session_browser.py) checks a Copilot-only setup, assigns different CLIs to Developer and Reviewer, checks the model picker, copies the command for one of two Workers, tests a blocked clipboard on a phone and runs the copied command with a simulated terminal.
+  It checks the WebApp during the hold and after disconnect.
+  [Terminal tests](../tests/test_terminal.py) cover partial IDs, turn handoff, reconnection, card scratch directory preservation, credential scope and conflicting actions.
+- The [Forum walk](../tests/forum_browser.py) follows an operator question, a new participant, the linked run and an answer in a closed topic.
+  At 1280 and 320 pixels it switches between two projects by keyboard, checks that five newer topics elsewhere cannot hide a project’s only topic and opens the linked card through **My topics**.
+  It submits topics for a Harbor card found from Portside, both after canceling the first form and through **All topics for this card**.
+  It verifies the saved card and project IDs and the selection on return to Cards.
+  It checks draft safety, the installation-wide inbox and the unread badge after reading a closed topic.
+  The [Forum tests](../tests/test_forum.py) use distinct managed identities, two projects and a deterministic clock to check visibility, concurrent mentions, failure handling and automatic turn limits.
+- [Planning tests](../tests/test_planning.py) replay an approved breakdown with open work, changing priorities, Reviewer findings and invalidated closure evidence.
+  The [planning browser walk](../tests/planning_browser.py) converts an existing card and checks the order, navigation, log and mobile view.
+  Capture `objectives.png` with that walk to update `docs/images/planning.png`.
+- Run the browser tasks again with `--stale-dashboard`.
+  The test host now answers only the initial read through an older HTTP API.
+  The WebApp must use the current gateway handler for the rest of the workflow, including key import, project setup, card edits and recovery.
+- [Copilot process tests](../tests/test_copilot.py) use the installed CLI in a temporary home.
+  A [launcher](../tests/copilot_provider.py) simulates the login and model list and points the real CLI at a local Responses endpoint in offline mode.
+  A Copilot Reviewer follows a Codex Developer, runs a shell command outside its checkout, checks Git and `gh` credentials, then resumes for an operator question.
+  The [delivery tests](../tests/test_delivery.py) run the same case with Codex only, a mixed team and Copilot only.
+- [Codex process tests](../tests/test_codex.py) set a read-only personal default with interactive approvals in a disposable home.
+  The prerequisite probe starts no model turn.
+  A new task and a resumed turn each use a local model fixture to request a command.
+  That command opens a loopback connection and writes the operating system user ID outside the checkout, inside the temporary home.
+  Verify the user ID and the unchanged Codex configuration after each turn.
+- [Prerequisite tests](../tests/test_prerequisites.py) check local tools, saved App identities and the server-side rules for creating and restoring projects.
+  Tests simulate a missing intake label, forbidden and inconclusive reads, a stale draft, lost access between verification and creation, and a concurrent edit while starting.
+  [Operation tests](../tests/test_diagnostics.py) exercise live Staff output with full pipes and bound the log history.
+  The browser walk starts with no keys.
+  It tests a suspended installation, a backup-only App, a signed-out Codex account, permission changes during setup and a late success arriving after a newer failure.
+- In Settings → System, the browser walk simulates installing the GitHub CLI at 1280 pixels and removing it at 320 pixels.
+  It holds the first check while pressing Enter on Refresh.
+  The new CLI result arrives before the overview on desktop and after it on the phone.
+  Once both results appear, the walk releases the original reply and triggers a background poll.
+  The profile must update without another check, and the CLI row, connection availability and focus must stay correct.
+  Use `--screenshots test-results/walk` to capture `refresh-installed.png` for the setup guide.
+- At each checkpoint inspect WCAG A/AA rule violations reported by [axe-core](https://github.com/dequelabs/axe-core), unexpected page or dialog overflow, JavaScript exceptions and console warnings.
+  The walk checks keyboard focus and actual actions as well as layout.
+  Inspect the screenshots visually.
+  An automated pass cannot demonstrate that a human understands the instructions.
+- [Layout](../tests/layout.py) tries long names and URLs across the project pages, both YAML tabs and installation settings at widths of 320, 640 and 840 CSS pixels.
+  It also checks the navigation bar at 92 widths from 320 to 1,200 pixels, including either side of the layout changes.
+  It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.
+- [Gallery](../tests/gallery.py) runs a separate busy-project scenario.
+  It also follows [Add a testing step](PIPELINES.md#add-a-testing-step), validates the exact sample in that guide and generates `pipeline.png`, `step.png` and `test-reply.png`.
+  The gallery also takes a card through three review cycles and checks the **Stalled**, **Blocked** and **Ready to start** shortcuts in `stalled-overview.png` and `stalled-cards.png`.
+  Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board.
+  The Staff walkthrough compares main and managed settings, refreshes after a terminal change and saves a project draft and a shared service using manual IDs.
+  The Ollama walkthrough checks that switching harnesses clears shell access.
+  Review the captures, including `card-search.png`, `staff-models.png`, `staff-persistent.png`, `ollama-worker.png`, `card-filter.png`, `card-columns.png`, `event-filter.png`, `forum.png`, `forum-card-owner.png`, `runs.png` and `workflow-yaml.png`, before replacing `docs/images`.
+- To update the two setup examples, run the browser tasks with `--screenshots test-results/walk`.
+  Review `missing-label.png` and `starting.png` before copying them to `docs/images/project-prerequisites.png` and `docs/images/starting.png`.
+  Use the simulated repository and credentials throughout.
 - [API guidance tests](../tests/test_guidance.py) exercise the documented read examples, scoped Staff help, recoverable validation, GitHub discovery and failed checks as part of the Python suite.
-- [Site checks](SITE.md) build the production and PR paths, validate help links, exercise search and check the documentation at multiple widths. The [browser walk](../tests/site.py) serves the built files from a temporary directory with external requests blocked.
+- [Site checks](SITE.md) build the production and PR paths, validate help links, exercise search and check the documentation at multiple widths.
+  The [browser walk](../tests/site.py) serves the built files from a temporary directory with external requests blocked.
 
 ### Terminal and installation prompts
 
@@ -331,11 +462,29 @@ Store references, status codes and selected structured fields. Exclude credentia
 
 ### How to build the case
 
-1. **Find the first wrong effect.** Follow its request back to the last known good state. Include relevant earlier events, such as a different project consuming a resource. A screenshot or a final card alone can suggest a case but cannot establish event order.
-2. **Reconstruct the inputs.** Match a recorded reply to the observed request by role, task, session, attempt and relevant arguments. Do not assign responses by global call number. If a changed request makes the recording inapplicable, show the difference. Never substitute the next convenient reply.
-3. **Write an independent expectation.** Keep the observed failure in the incident note. Derive the assertion from the agreed rule. A recording in which two Reviewers started should yield an assertion requiring one. If the correct behavior is unsettled, keep the case as a reproducer until the operator settles it.
-4. **Reduce and vary.** Remove unrelated events one at a time, keeping each request with its reply and preserving the same first failing assertion. Move one relevant event across a boundary or change one data value to create a control. Preserve the original reproducer.
-5. **Verify and retain.** Where an affected build is available, demonstrate the intended failure there, then repeat against the proposed fix in clean environments. A scenario that fails to load on the old build has not reproduced the incident. Keep the case and the tested versions with the local repair. Rerun it when assessing a newer upstream release.
+1. **Find the first wrong effect.**
+   Follow its request back to the last known good state.
+   Include relevant earlier events, such as a different project consuming a resource.
+   A screenshot or a final card alone can suggest a case but cannot establish event order.
+2. **Reconstruct the inputs.**
+   Match a recorded reply to the observed request by role, task, session, attempt and relevant arguments.
+   Do not assign responses by global call number.
+   If a changed request makes the recording inapplicable, show the difference.
+   Never substitute the next convenient reply.
+3. **Write an independent expectation.**
+   Keep the observed failure in the incident note.
+   Derive the assertion from the agreed rule.
+   A recording in which two Reviewers started should yield an assertion requiring one.
+   If the correct behavior is unsettled, keep the case as a reproducer until the operator settles it.
+4. **Reduce and vary.**
+   Remove unrelated events one at a time, keeping each request with its reply and preserving the same first failing assertion.
+   Move one relevant event across a boundary or change one data value to create a control.
+   Preserve the original reproducer.
+5. **Verify and retain.**
+   Where an affected build is available, demonstrate the intended failure there, then repeat against the proposed fix in clean environments.
+   A scenario that fails to load on the old build has not reproduced the incident.
+   Keep the case and the tested versions with the local repair.
+   Rerun it when assessing a newer upstream release.
 
 Use `recorded` only when the relevant inputs and order are known. With missing data, explicitly reconstruct the gaps, label the case `adapted` and describe the assumptions. Use `constructed` for a new hypothesis. If a portable case needs another external behavior, add a small fixture operation and a contract check, leaving existing cases intact. A contract change that alters the meaning of older data needs a new fixture version or an explicit migration.
 
@@ -366,11 +515,28 @@ The simulation proves what happens **given** a particular judgment. For example,
 
 ## One run
 
-1. Validate the scenario and resolve its fixture version. Create a fresh home, project, store and local checkouts. Start from known configuration, memory and synthetic identities. Deny external connections and inherited credentials. Local integration tests can open only their own loopback endpoints and sockets.
-2. Set virtual time. Advance directly to the next input or due timer. Drive the real scheduler through its usual wake-up path. Give the harness control over wall time, elapsed time, random values, generated identifiers and completion order. There are no sleeps in a scenario.
-3. Deliver one input. Run all immediately runnable work until every remaining operation is waiting for time, a reply or an explicit release. A Worker can remain active at this point. Check assertions at that instant, before delivering the next input.
-4. On a simulated gateway failure, discard gateway memory and pending callbacks. Preserve only actual durable state, independent Worker processes represented by the double, and external state. Boot a fresh gateway component against that store. Let Galère discover survivors itself.
-5. Compare the observed actions and views with the assertions. Run once more from an empty home with identical inputs. Compare normalized traces and final views. A repeatable wrong outcome still fails the assertions.
+1. Validate the scenario and resolve its fixture version.
+   Create a fresh home, project, store and local checkouts.
+   Start from known configuration, memory and synthetic identities.
+   Deny external connections and inherited credentials.
+   Local integration tests can open only their own loopback endpoints and sockets.
+2. Set virtual time.
+   Advance directly to the next input or due timer.
+   Drive the real scheduler through its usual wake-up path.
+   Give the harness control over wall time, elapsed time, random values, generated identifiers and completion order.
+   There are no sleeps in a scenario.
+3. Deliver one input.
+   Run all immediately runnable work until every remaining operation is waiting for time, a reply or an explicit release.
+   A Worker can remain active at this point.
+   Check assertions at that instant, before delivering the next input.
+4. On a simulated gateway failure, discard gateway memory and pending callbacks.
+   Preserve only actual durable state, independent Worker processes represented by the double, and external state.
+   Boot a fresh gateway component against that store.
+   Let Galère discover survivors itself.
+5. Compare the observed actions and views with the assertions.
+   Run once more from an empty home with identical inputs.
+   Compare normalized traces and final views.
+   A repeatable wrong outcome still fails the assertions.
 
 At equal timestamps, deliver already due timers in stable registration order and then scenario steps in file order. Run newly due work after each input. To test the reverse order, hold an observable event at its boundary and release it after the competing action. For example, deliver the old Worker's reply just before and just after **Restart Card**. Save the chosen order with the case. A random seed alone cannot reproduce a race.
 
@@ -384,11 +550,19 @@ Use stable names for generated IDs and paths while preserving identity, actor, o
 
 Check these properties after every settled step and examine the entire trace for prohibited actions.
 
-- A card step has at most one active owner. A stale reply cannot progress a restarted, parked, deleted or operator-controlled card.
-- Worker slots equal the active card and scheduled Workers per project. The installation total also includes standalone Ollama Workers. Staff, refusals and skipped occurrences contribute zero. A gateway outage preserves the occupancy of surviving Workers.
-- No dependency cycle is committed. A dependency can stop a transition after a successful Worker reply.
-- A missed cron occurrence leaves no pending run. A refused card stays eligible for a later attempt. Neither event creates a runtime block.
-- In GitHub cases, require evidence of the operator's agreement before closure and verify delivery where a merge is required. Inspect the simulated external records as well as the card.
+- A card step has at most one active owner.
+  A stale reply cannot progress a restarted, parked, deleted or operator-controlled card.
+- Worker slots equal the active card and scheduled Workers per project.
+  The installation total also includes standalone Ollama Workers.
+  Staff, refusals and skipped occurrences contribute zero.
+  A gateway outage preserves the occupancy of surviving Workers.
+- No dependency cycle is committed.
+  A dependency can stop a transition after a successful Worker reply.
+- A missed cron occurrence leaves no pending run.
+  A refused card stays eligible for a later attempt.
+  Neither event creates a runtime block.
+- In GitHub cases, require evidence of the operator's agreement before closure and verify delivery where a merge is required.
+  Inspect the simulated external records as well as the card.
 
 On failure, show the first divergent step, virtual time, triggering input, expected and actual observation, relevant card and run IDs, active sessions, occupied slots and pending timers. Include a short surrounding trace and the exact scenario revision, parameters and event order needed to repeat it.
 

@@ -558,7 +558,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             gh = GitHub(run["context"]["project"], grants, apps.client)
             manager = Manager(store, run["project"], gh, run["context"]["project"], apps=apps)
             if "forum" not in run["context"]:
-                manager.reconcile()
+                manager.reconcile(check)
                 check()
             with channel.serve(store, run, manager):
                 raw = _staff(store, run, log, check, github_commands=manager_commands(*auth))

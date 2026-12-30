@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useListFocus,
+  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useFocusFallback,
 } from './common'
 import { FilterFields, ListTable, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
@@ -18,7 +18,7 @@ export function Metric({ metric, project, cards, compact }) {
   return (
     <div className="gl-metric">
       <button className="gl-metric-count" aria-label={compact ? label + ' · ' + owner + ' · ' + rows.length : undefined}
-        onClick={() => shortcut ? showCards(shortcut) : go('Merge Queues', { project: project.id }, project.id)}>
+        onClick={() => shortcut ? showCards(shortcut) : go('Merge Queues', { project: project.id })}>
         {!compact && <span>{label}</span>}
         <strong>{rows.length}</strong>
       </button>
@@ -111,7 +111,7 @@ export function Projects() {
   const { state, go, open } = useApp()
   const [filters, change] = useState({})
   const filterButton = useRef()
-  const onListFocus = useListFocus(filterButton)
+  const onListFocus = useFocusFallback(filterButton)
   const rows = state.projects.filter((p) =>
     (!filters.status || filters.status === (p.paused ? 'paused' : 'enabled')) &&
     matchesSearch(filters.query || '', p.name, ...state.boards[p.id].resources.flatMap((r) => [r.name, r.branch]))

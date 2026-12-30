@@ -24,9 +24,27 @@ The installer adds the `galere-ollama-cpu` symlink to the active Hermes home’s
 
 The helper checks the manifest, template digest, model family, file sizes and GGUF header before use. After an Ollama update, check library compatibility before rebuilding. Using headers from a different revision can cause a crash.
 
+## Tool instructions
+
+Galère includes the [project’s tool instructions](../../docs/CONFIGURATION.md#ollama-instructions) and shell definition in the system message while calls are available. The runner supplies ChatML delimiters and returns the generated text. Galère parses and validates a tool call before executing it. Older helpers also take this text-only path when Galère sends no separate tools array. Upgrade the plugin before replacing an older helper.
+
 ## Check the backend
 
-The list command reports `backend`. A completed task reports `metrics.backend`. A value of `http` means Ollama handled the request. A value of `cpu` means the helper used the local Ollama libraries directly. The Worker only selects the helper on a connection failure during model discovery. An error response, missing tag or failed generation stops the task. Use `--http-only` to require the service.
+The list command reports `backend`. For the backend used by the last standalone task, including a failed one, check `metrics.backend` in `hermes galere-local --status --json`. A value of `http` means Ollama handled the request. A value of `cpu` means the helper used the local Ollama libraries directly. The Worker only selects the helper on a connection failure during model discovery. An error response, missing tag or failed generation stops the task. Use `--http-only` to require the service.
+
+## Refresh an existing helper
+
+Updating Galère leaves the installed helper unchanged. After upgrading the plugin, build from the matching checkout. Use the same Hermes user, `HERMES_HOME` setting and matching llama.cpp headers as for installation. When no CPU task is running, rerun the build to replace the runner and binary. Compare the installed runner with the checkout and check discovery.
+
+```sh
+contrib/ollama-cpu/build.sh ../llama.cpp
+cmp contrib/ollama-cpu/runner.py "${HERMES_HOME:-$HOME/.hermes}/bin/galere-ollama-cpu"
+hermes galere-local --list --json
+```
+
+A successful `cmp` prints nothing. With the refreshed helper, a run that hits the output limit or returns a malformed tool call still fails. Stats keeps the token counts reported for that call. Earlier missing counts cannot be recovered by refreshing.
+
+## Disable the helper
 
 To disable the helper for one installation, use the same `HERMES_HOME` setting you used for the build and remove just its symlink.
 

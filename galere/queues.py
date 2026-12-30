@@ -202,6 +202,7 @@ def next_card(tx, project):
 def reserve(tx, proj, card):
     cfg, snap = proj["config"], card["snapshot"]
     project = {k: cfg[k] for k in ("name", "resources", "apps", "operator", "label")}
+    project["mergeability_analysis"] = cfg.get("mergeability_analysis", False)
     config = dict(
         pipeline=snap["active"],
         step=snap["state"],

@@ -35,16 +35,19 @@ function useLibrary() {
     const worker =
       Object.keys(cfg.workers).find((n) => cfg.workers[n].role === 'Custom') ||
       Object.keys(cfg.workers)[0]
+    const defaults =
+      cfg.prompt_templates?.new_operation != null ? cfg.prompt_templates : catalog.operation_defaults
     const s = original
       ? copy(original)
       : {
           worker,
-          prompt: slot,
+          // Keep escaped choice markers for the operation renderer.
+          prompt: defaults.new_operation.replace(/\\\{\{(?!choices\}\})/g, '{{'),
           choices: {
-            ready: { name: 'ready', prompt: 'The work is complete. Include the relevant evidence.' },
+            ready: { name: 'ready', prompt: defaults.new_ready.replaceAll('\\{{', '{{') },
             blocked: {
               name: 'blocked',
-              prompt: 'An obstacle prevents completion. Explain what you need.',
+              prompt: defaults.new_blocked.replaceAll('\\{{', '{{'),
               require: ['reason'],
             },
           },
@@ -239,7 +242,7 @@ function Preview({ id }) {
     const handle = setTimeout(() => {
       read('preview', payload)
         .then((info) => {
-          if (!cancelled) set({ fingerprint, prompt: info.prompt, goal: info.role_prompt })
+          if (!cancelled) set({ fingerprint, prompt: info.instructions })
         })
         .catch((e) => {
           if (!cancelled) set({ fingerprint, error: e.message })
@@ -263,7 +266,7 @@ function Preview({ id }) {
       ) : preview.error ? (
         <Problem>{preview.error}</Problem>
       ) : (
-        <pre tabIndex={0}>{'Role prompt\n' + preview.goal + '\n\nOperation prompt\n' + preview.prompt}</pre>
+        <pre tabIndex={0}>{preview.prompt}</pre>
       )}
     </section>
   )

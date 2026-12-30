@@ -56,13 +56,79 @@ CORRECTIONS = {
     "reply_interrupted": (),
     "reply_lost": (),
 }
+WORKER = {
+    "app_access": (),
+    "checkouts": ("resources",),
+    "operator": ("operator", "label"),
+    "attribution": ("signature",),
+    "git_history": ("history",),
+    "dialogue": (),
+    "role_prompt": ("goal",),
+    "operation_prompt": ("operation",),
+    "private_evidence": ("choices", "folder"),
+    "restart_review": ("links",),
+    "conflict_review": ("choices", "comparison"),
+    "fresh_review": (),
+    "quiet_resume": ("limits",),
+    "planning_context": ("planning",),
+    "held_issues": ("issues",),
+    "assessment": ("outcomes",),
+    "assessment_exceptions": (),
+    "plan_header": ("marker",),
+    "verification": ("targets",),
+    "verify_exceptions": (),
+    "memory": ("memory",),
+    "named_links": ("links",),
+    "dependencies": ("sources",),
+    "agreement": ("evidence",),
+    "current_step": ("pipeline", "step", "definition"),
+    "choices": ("choices",),
+    "choice": ("name", "description"),
+    "required_fields": ("fields",),
+    "scheduled_ready": (),
+    "scheduled_blocked": (),
+    "reply": ("statuses", "contract", "links", "memory", "example"),
+    "card_links": (),
+    "scheduled_links": (),
+    "discussion_memory": (),
+    "optional_memory": (),
+    "example_link": (),
+    "example_reason": (),
+    "role_developer": (),
+    "role_reviewer": (),
+    "role_architect": (),
+    "role_custom": (),
+    "new_operation": ("choices",),
+    "new_ready": (),
+    "new_blocked": (),
+}
+OLLAMA = {
+    "ollama_system": (),
+    "ollama_shell": (),
+    "ollama_read_only": (),
+    "ollama_shell_reply": (),
+    "ollama_read_only_reply": (),
+    "ollama_dialogue": (),
+    "ollama_history": ("history", "current"),
+    "ollama_task": ("task",),
+    "ollama_plan": ("request",),
+    "ollama_reply": ("request",),
+    "ollama_after_tool": ("reply", "task"),
+    "ollama_tool": (),
+    "ollama_cpu_tools": ("tools",),
+    "ollama_limit": (),
+}
 WORKFLOWS = {
     1: {},
     2: {"quiet_host": ("example",)},
     3: {"quiet_host": ("example",), **CORRECTIONS},
+    4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
+    5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
-INSTALLATION = {"forum": ()}
+LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
+INSTALLATION = {"forum": (), "ollama": ()}
+OLLAMA_FILE = "ollama-v1.md"
 TOKEN = re.compile(r"\\\{\{|\{\{([a-z][a-z0-9_]*)\}\}|\{\{")
 
 
@@ -111,12 +177,59 @@ def validate(texts, schema=None):
     elif not isinstance(texts, dict) or texts.keys() != schema.keys():
         raise Error("Supply exactly these prompt templates · " + ", ".join(schema))
     for name, slots in schema.items():
-        render(texts, name, dict.fromkeys(slots, ""), schema=schema)
+        value = render(texts, name, dict.fromkeys(slots, ""), schema=schema)
+        if name == "example_link" and any(ord(c) < 32 for c in value):
+            raise Error(f"{name} · Use a single line without control characters.")
+        limit = LIMITS.get(name, 32000)
+        if len(value) > limit:
+            raise Error(f"{name} · Limit the text to {limit:,} characters.")
     return texts
 
 
+@lru_cache
+def _old_ollama():
+    texts = YAML(typ="safe", pure=True).load(ROOT / "0.9/ollama.yaml")
+    return validate(texts, OLLAMA)
+
+
+def ollama_text(context, name, **values):
+    texts = context.get("prompt_templates", {})
+    if "ollama_system" not in texts:
+        texts = _old_ollama()
+    return render(texts, name, values)
+
+
 def installation():
-    return validate({"forum": (ROOT / "forum-v1.md").read_text(encoding="utf-8").strip()}, INSTALLATION)
+    return validate(
+        {
+            "forum": (ROOT / "forum-v1.md").read_text(encoding="utf-8").strip(),
+            "ollama": (ROOT / OLLAMA_FILE).read_text(encoding="utf-8").strip(),
+        },
+        INSTALLATION,
+    )
+
+
+def local_instructions(root):
+    """Select the installation override at reservation. Never consult a project."""
+    from .logs import redact
+    from .safe_text import public
+
+    try:
+        text = (root / OLLAMA_FILE).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        text = installation()["ollama"]
+    except (OSError, UnicodeError):
+        raise Error(f"Cannot read {OLLAMA_FILE}. Check permissions and UTF-8 encoding.") from None
+    validate({"ollama": public(text)}, {"ollama": INSTALLATION["ollama"]})
+    return {"ollama": redact(text)}
+
+
+def local_system(context):
+    texts = context.get("installation_templates")
+    if texts is None:
+        # Standalone reservations before capture used the fixed 0.9 wording.
+        texts = {"ollama": (ROOT / "ollama-v1.md").read_text(encoding="utf-8").strip()}
+    return render(texts, "ollama", schema=INSTALLATION)
 
 
 def legacy_installation(role):
@@ -138,6 +251,20 @@ def legacy(quiet_host):
     if quiet_host:
         return {"quiet_host": (ROOT / "quiet-host-0.9.md").read_text(encoding="utf-8").strip()}
     return {}
+
+
+@lru_cache(maxsize=1)
+def _archived_worker():
+    """Fixed wording supplied by code in workflow formats 1–3."""
+    archive = ROOT / "0.9" / "worker.yaml"
+    return validate(YAML(typ="safe", pure=True).load(archive), WORKER)
+
+
+def worker(texts):
+    """Keep earlier project edits and never fill historical gaps from the live workflow."""
+    if not texts or texts.keys() <= WORKFLOWS[3].keys():
+        return {**_archived_worker(), **(texts or {})}
+    return texts
 
 
 @lru_cache(maxsize=1)

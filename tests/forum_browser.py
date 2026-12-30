@@ -30,12 +30,12 @@ def project_topics(w, project, card, call):
 
     def overview(name):
         press("Projects")
-        press(name)
+        w.root.locator(".gl-project-selector").select_option(label=name)
         expect(w.root.locator(".gl-breadcrumb strong")).to_have_text(name)
 
     def check_filter(scope, audience, status):
         press("Filter")
-        expect(w.field("Project")).to_have_value(scope)
+        expect(w.dialog("Filter").get_by_label("Project", exact=True)).to_have_value(scope)
         expect(w.field("Participants")).to_have_value(audience)
         expect(w.field("Status")).to_have_value(status)
         press("Done")
@@ -96,6 +96,63 @@ def project_topics(w, project, card, call):
     for key in [*others, installation]:
         app.operator("forum.close", dict(topic=key))
     w.page.set_viewport_size(viewport)
+
+
+def cross_project_topics(w, portside):
+    """The card owns the filtered inbox even when the header points elsewhere."""
+    app = w.home.service
+    harbor = w.home.create(name="Harbor")
+    card = app.operator(
+        "card.create",
+        dict(
+            project=harbor,
+            title="Check the lock",
+            links={"task": "https://github.com/demo/project/issues/42"},
+        ),
+    )
+    w.click("Refresh")
+    w.nav("Cards")
+    header = w.root.locator(".gl-project-selector")
+    header.select_option(portside)
+    owner = w.root.locator("main").get_by_label("Project", exact=True)
+    picker = w.field("Link a card (optional)")
+
+    def check_form():
+        expect(owner).to_be_disabled()
+        expect(owner).to_have_value(harbor)
+        expect(picker).to_be_disabled()
+        expect(picker).to_have_value(card)
+        expect(picker.locator("option:checked")).to_have_text("HARB-42 · Check the lock")
+
+    for entry, width in (("New topic", 1280), ("All topics for this card", 320)):
+        if entry == "All topics for this card":
+            # The sixth topic exposes the link to the full inbox.
+            for n in range(5):
+                app.operator("forum.create", dict(project=harbor, card=card, body=f"@Technician Check {n}"))
+        w.page.set_viewport_size(dict(width=width, height=800))
+        w.field("Search all cards").fill("HARB-42")
+        w.click("Open card Check the lock")
+        w.click(entry)
+        if entry == "New topic":
+            check_form()
+            w.click("Cancel")
+        expect(w.button("Copy card name HARB-42")).to_be_visible()
+        expect(header).to_be_disabled()
+        expect(header).to_have_value(portside)
+        w.click("New topic")
+        check_form()
+        title = f"Check lock via {entry}"
+        w.field("Topic title (optional)").fill(title)
+        w.field("Message").fill("@Technician Please advise.")
+        w.click("Create topic")
+        expect(w.button("Card · Check the lock")).to_be_visible()
+        topic = app.read("forum.list", {"card": card})["rows"][0]
+        assert topic["project"] == harbor and topic["card"] == card
+        assert topic["title"] == title
+        w.nav("Cards")
+        expect(header).to_have_value(portside)
+        expect(w.button("Open card Update release notes")).to_be_visible()
+        expect(w.button("Open card Check the lock")).to_have_count(0)
 
 
 def scenarios(w):
@@ -433,6 +490,8 @@ def scenarios(w):
     expect(w.button("Apply local patch")).to_have_count(0)
     assert not set(home.actions).intersection({"repair_apply", "repair_publish"})
     assert not home.errors
+    w.page.evaluate("window.chat = null")
+    cross_project_topics(w, project)
 
 
 if __name__ == "__main__":

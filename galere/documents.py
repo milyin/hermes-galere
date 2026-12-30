@@ -35,6 +35,7 @@ PROJECT = (
     "priority",
     "project_scratch_directory",
     "external_issues",
+    "mergeability_analysis",
     "instructions",
     "resources",
     "apps",
@@ -224,6 +225,7 @@ def seed():
 def separate(cfg):
     from .config import Worker
 
+    cfg = {"mergeability_analysis": False, **cfg}
     project = {"version": 1, **{k: cfg[k] for k in PROJECT if k != "worker_apps"}}
     workflow = {"version": 1, **{k: cfg[k] for k in WORKFLOW if k not in {"operations", "prompt_templates"}}}
     if "prompt_templates" in cfg:
@@ -383,6 +385,9 @@ def validate_base(name, text):
     try:
         _, values = _load(name, text)
         required = set(GROUPS[name])
+        if name == "project":
+            # Saved project bases predating this opt-in still accompany format 4 workflows.
+            required.remove("mergeability_analysis")
         if name == "workflow":
             if values["version"] == 1:
                 required.remove("prompt_templates")

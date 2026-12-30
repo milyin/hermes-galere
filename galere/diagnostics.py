@@ -63,6 +63,7 @@ ACTIONS = {
     "card.take",
     "card.release",
     "card.retry",
+    "card.quiet_host",
     "card.route",
     "card.repair",
     "card.accept",
