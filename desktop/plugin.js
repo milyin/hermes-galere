@@ -1,4 +1,4 @@
-const GALERE_BUILD = "aad1363a1860572b";
+const GALERE_BUILD = "5328c064d353cba3";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4821,7 +4821,6 @@ function taskHint(card, report, disk) {
 function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe: describe2, lines }) {
   const [selected, select] = useState9();
   const span = stats.end - stats.start;
-  const gap = 180;
   const x = (at2) => (at2 - stats.start) * 1e3 / span;
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value));
   const height = 46;
@@ -4833,13 +4832,13 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     return (lines || [{ color }]).map(({ name, color: color2, dashed }) => {
       let d = "";
       let previous;
-      for (const [at2, value, gapBefore, channels] of points) {
+      for (const [at2, value, gapBefore, channels, maxGap = 180] of points) {
         const v = name ? channels[name] : value;
         if (v == null) {
           previous = void 0;
           continue;
         }
-        if (previous == null || gapBefore || at2 - previous > gap) d += "M" + x(at2) + " " + y(v) + "h0.3";
+        if (previous == null || gapBefore || at2 - previous > maxGap) d += "M" + x(at2) + " " + y(v) + "h0.3";
         else d += "L" + x(at2) + " " + y(v);
         previous = at2;
       }
@@ -5072,7 +5071,7 @@ function TokenChart({ stats, color }) {
     }
   );
 }
-function QuotaCharts({ stats, allowance }) {
+function QuotaCharts({ stats, allowance, pollMinutes }) {
   const samples = stats.samples;
   if (!samples.some((s) => s.quotas?.codex)) return null;
   return /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("div", { className: "gl-group" }, allowance ? "Codex quota used \xB7 shared \xB7 " + count(allowance) + "% allowance" : "Codex quota remaining \xB7 shared"), ["primary", "secondary"].map((key) => {
@@ -5088,7 +5087,8 @@ function QuotaCharts({ stats, allowance }) {
       }
       const gap = missing || minutes !== window2.minutes || reset !== window2.resets_at;
       const values = { Used: 100 - window2.remaining, "Allowed so far": window2.threshold };
-      points.push([sample.at, window2.remaining, gap, values]);
+      const cadence = sample.poll_seconds ?? (pollMinutes || 1) * 60;
+      points.push([sample.at, window2.remaining, gap, values, cadence + 15]);
       max = Math.max(max, window2.threshold ?? 0);
       reset = window2.resets_at;
       minutes = window2.minutes;
@@ -5373,7 +5373,14 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
         folded: folded.shared,
         onToggle: () => setFolded({ ...folded, shared: !folded.shared })
       },
-      () => /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React11.createElement(QuotaCharts, { stats, allowance: state.settings.codex_allowance_percent }), /* @__PURE__ */ React11.createElement(HealthCharts, { stats, projects, limits: state.settings }))
+      () => /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React11.createElement(
+        QuotaCharts,
+        {
+          stats,
+          allowance: state.settings.codex_allowance_percent,
+          pollMinutes: state.cron.minutes
+        }
+      ), /* @__PURE__ */ React11.createElement(HealthCharts, { stats, projects, limits: state.settings }))
     )))
   );
 }

@@ -721,9 +721,11 @@ class Scheduler:
         value = self.probe()
         if disks := workspace_disks(self.store):
             value["workspace_disks"] = disks
-        if quotas:
-            value["quotas"] = quotas
         with self.store.transaction() as tx:
+            if quotas:
+                value["quotas"] = quotas
+                # Preserve the expected spacing even if the operator changes the schedule.
+                value["poll_seconds"] = tx.option("cron", {}).get("minutes", 1) * 60
             value["slots"] = {
                 r["id"]: slots(tx, r["id"]) for r in tx.all("SELECT id FROM projects WHERE removed IS NULL")
             }

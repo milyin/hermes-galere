@@ -696,6 +696,42 @@ def scenarios(w):
     inspect_recovered_stall(w, preview)
     inspect_queued_approval(w)
     inspect_decisions_and_waits(w)
+    check_quota_polling(w)
+
+
+def check_quota_polling(w):
+    home = w.home
+    home.scheduler(None, True, 5)
+    home.service.operator("settings", dict(settings=dict(codex_allowance_percent=100)))
+    home.now += 3600
+    reset = home.now + 29 * 60
+    for i in range(13):
+        if i:
+            home.now += 300
+        if i == 11:  # No scheduler pulse.
+            continue
+        if i == 8:  # Pulse with a failed account poll.
+            home.engine.sample(quotas={"codex": {}})
+            continue
+        if i == 6:
+            reset += 300 * 60
+        remaining = 30 - i * 4 if i < 6 else 100 - (i - 6) * 3
+        window = dict(remaining=remaining, minutes=300, resets_at=reset)
+        home.engine.sample(quotas={"codex": {"primary": window}})
+
+    # Changing the schedule must not disconnect older five-minute readings.
+    home.scheduler(None, True, 1)
+    w.click("Refresh")
+    w.nav("Stats")
+    w.field("Interval").select_option("3600")
+    chart = w.root.get_by_role("slider", name="Codex primary · 5h readings")
+    expect(chart).to_have_attribute("aria-valuemax", "11")
+    paths = chart.locator("path")
+    expect(paths).to_have_count(2)
+    for path in paths.all():
+        # Five segments before reset, then separate runs around both missed readings.
+        assert "".join(re.findall("[ML]", path.get_attribute("d"))) == "MLLLLLMLMLM"
+    w.audit("quota-polling")
 
 
 def inspect_recovered_stall(w, project):

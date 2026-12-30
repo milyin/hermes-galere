@@ -32,8 +32,22 @@ from galere.store import Error, encode
 from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
+from .stats_browser import check_quota_polling
 from .token_stats_browser import forum_turns, standalone
 from .usability import browser
+
+
+def quota_polling(w, folder):
+    w.home.create(name="Portside")
+    check_quota_polling(w)
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.page.set_viewport_size(dict(width=1280, height=1500))
+    header = w.root.locator(".gl-group").filter(has_text="Codex quota used").bounding_box()
+    primary = w.root.locator(".gl-axis-row").filter(has_text="Codex primary").bounding_box()
+    header["height"] = primary["y"] + primary["height"] - header["y"]
+    w.page.screenshot(path=folder / "quota-polling.png", clip=header)
+    assert not w.failures
 
 
 def token_lanes(w, folder):
@@ -1107,6 +1121,8 @@ if __name__ == "__main__":
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         token_lanes(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        quota_polling(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         review_evidence(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:

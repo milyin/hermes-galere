@@ -105,7 +105,6 @@ function taskHint(card, report, disk) {
 function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe, lines }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
-  const gap = 180
   const x = (at) => ((at - stats.start) * 1000) / span
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
   const height = 46
@@ -118,13 +117,13 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     return (lines || [{ color }]).map(({ name, color, dashed }) => {
       let d = ''
       let previous
-      for (const [at, value, gapBefore, channels] of points) {
+      for (const [at, value, gapBefore, channels, maxGap = 180] of points) {
         const v = name ? channels[name] : value
         if (v == null) {
           previous = undefined
           continue
         }
-        if (previous == null || gapBefore || at - previous > gap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
+        if (previous == null || gapBefore || at - previous > maxGap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
         else d += 'L' + x(at) + ' ' + y(v)
         previous = at
       }
@@ -436,7 +435,7 @@ function TokenChart({ stats, color }) {
   )
 }
 
-function QuotaCharts({ stats, allowance }) {
+function QuotaCharts({ stats, allowance, pollMinutes }) {
   const samples = stats.samples
   if (!samples.some((s) => s.quotas?.codex)) return null
   return (
@@ -457,7 +456,9 @@ function QuotaCharts({ stats, allowance }) {
           }
           const gap = missing || minutes !== window.minutes || reset !== window.resets_at
           const values = { Used: 100 - window.remaining, 'Allowed so far': window.threshold }
-          points.push([sample.at, window.remaining, gap, values])
+          // Allow the same 15 seconds of scheduler jitter as timer admission.
+          const cadence = sample.poll_seconds ?? (pollMinutes || 1) * 60
+          points.push([sample.at, window.remaining, gap, values, cadence + 15])
           max = Math.max(max, window.threshold ?? 0)
           reset = window.resets_at
           minutes = window.minutes
@@ -937,7 +938,11 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
             {() => (
               <>
                 <TokenChart stats={stats} color={color} />
-                <QuotaCharts stats={stats} allowance={state.settings.codex_allowance_percent} />
+                <QuotaCharts
+                  stats={stats}
+                  allowance={state.settings.codex_allowance_percent}
+                  pollMinutes={state.cron.minutes}
+                />
                 <HealthCharts stats={stats} projects={projects} limits={state.settings} />
               </>
             )}
