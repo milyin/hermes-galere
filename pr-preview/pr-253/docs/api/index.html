@@ -536,11 +536,11 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.read</code></td>
-<td>Pass the card’s <code>generation</code> and boolean <code>read</code> while the card awaits operator attention. The card exposes <code>decision_read</code> only while eligible. Opening it in the dashboard sends <code>false</code> if previously read.</td>
+<td>Pass <code>card.generation</code> as <code>generation</code>, the top-level <code>decision_revision</code> from the same <code>detail</code> response and boolean <code>read</code> while the card awaits operator attention. The card exposes <code>decision_read</code> only while eligible. Opening it in the dashboard sends <code>false</code> if previously read.</td>
 </tr>
 <tr>
 <td><code>card.ci</code></td>
-<td>For an open GitHub delivery pass <code>generation</code> and <code>ignore_failed_ci</code> as <code>true</code>, <code>false</code> or <code>null</code> to inherit. The <code>detail</code> response includes this override and <code>project_ignore_failed_ci</code>. Wait for any active merge attempt to finish before changing the override.</td>
+<td>While <code>detail.ci_choice</code> is true at approval or in the queue, pass <code>generation</code>, <code>decision_revision</code> and <code>ignore_failed_ci</code> as <code>true</code>, <code>false</code> or <code>null</code> to inherit. The <code>detail</code> response includes this override and <code>project_ignore_failed_ci</code>. Wait for any active merge attempt to finish before changing the override.</td>
 </tr>
 <tr>
 <td><code>card.track</code></td>
@@ -592,6 +592,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
+<p>For both controls, refresh <code>detail</code> after a transition and let the operator confirm any new choice. For example, an earlier <code>card.ci</code> request with <code>{&quot;generation&quot;:1,&quot;ignore_failed_ci&quot;:true}</code> now requires <code>{&quot;generation&quot;:1,&quot;decision_revision&quot;:4,&quot;ignore_failed_ci&quot;:true}</code> if the displayed revision is 4. A delayed request cannot mark the next decision read or change its CI setting, even if the PR URL and generation stay the same.</p>
 <p>If <code>card.park</code>, <code>card.restart</code> or <code>card.delete</code> reports a saved result or a running Ollama background command, the action did not take effect. Retry after the scheduler collects the reply and the card’s commands exit.</p>
 <h3 id="coding-tool-checks">Coding tool checks<a class="permalink" href="#coding-tool-checks" aria-label="Link to Coding tool checks">#</a></h3>
 <p>A single-tool <code>check_tools</code> result includes <code>model</code>, <code>approval: &quot;never&quot;</code> and <code>access</code> (<code>dangerFullAccess</code> for <a href="/hermes-galere/pr-preview/pr-253/docs/setup/#how-codex-runs">Codex</a>, <code>allow-all</code> for <a href="/hermes-galere/pr-preview/pr-253/docs/setup/#how-copilot-runs">Copilot</a>). Both CLIs return <code>models</code>, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is <code>{&quot;harnesses&quot;:{&quot;codex&quot;:{…},&quot;copilot&quot;:{…}}}</code>.</p>
@@ -770,9 +771,9 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <li>After authorization call <code>upstream.publish</code> with only <code>topic</code>. The owner profile checks the App grant and creates a single commit from the reviewed changes. The service verifies the remote tree, parent, commit message, PR author, branches and text. It returns <code>url</code> and <code>head</code> and saves them as <code>pull_request</code> and <code>upstream_head</code> on the repair. Repeating a completed request returns the saved result.</li>
 </ol>
 <p>The audit trail records the proposal in <code>repair.upstream_requested</code>, each attempted GitHub write and authorization post in <code>repair.upstream_write</code>, and the verified result in <code>repair.published</code>. A partial attempt can leave a public branch. Retry the same topic to check for that branch and any existing PR, including closed ones. The service refuses conflicting evidence and never force-pushes, reopens or merges.</p>
-<p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/f476445d57afdc456e6cab153bedcf4f2d034bef/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/f476445d57afdc456e6cab153bedcf4f2d034bef/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/f476445d57afdc456e6cab153bedcf4f2d034bef/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/f476445d57afdc456e6cab153bedcf4f2d034bef/galere/staff.py">Staff roles</a>.</p>
+<p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/47ed1b1014552fe21608114aab84de34640e2694/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/47ed1b1014552fe21608114aab84de34640e2694/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/47ed1b1014552fe21608114aab84de34640e2694/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/47ed1b1014552fe21608114aab84de34640e2694/galere/staff.py">Staff roles</a>.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/f476445d57afdc456e6cab153bedcf4f2d034bef/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/47ed1b1014552fe21608114aab84de34640e2694/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-253/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/pr-preview/pr-253/docs/contracts/"><span>Next</span>Runtime contracts</a>
         </nav>
