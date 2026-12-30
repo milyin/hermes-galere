@@ -528,9 +528,13 @@ def permission_gaps(roles, grants):
     elif roles & {"Architect", "Reviewer", "GitHubManager"}:
         expected["contents"] = "read"
     if roles & {"GitHubManager", "Developer", "Reviewer", "Architect", "MergeQueue"}:
-        expected["pull_requests"] = "write" if roles & {"Developer", "MergeQueue"} else "read"
+        expected["pull_requests"] = (
+            "write" if roles & {"Developer", "MergeQueue", "GitHubManager"} else "read"
+        )
+    if roles & {"GitHubManager", "MergeQueue"}:
+        expected.update(checks="read", statuses="read")
     return [
-        f"{key.replace('_', ' ')} ({level})"
+        f"{'commit statuses' if key == 'statuses' else key.replace('_', ' ')} ({level})"
         for key, level in expected.items()
         if grants.get(key) not in {level, "write", "admin"}
     ]
@@ -645,15 +649,22 @@ class GitHub:
             raise MissingGrant(repo)
         return request(self.client, method, f"/repos/{repo}/{path}", token, body)
 
-    def pages(self, repo, path):
+    def pages(self, repo, path, *, key=None):
         sep = "&" if "?" in path else "?"
         result = []
         for n in range(1, 101):
             page = self.api(repo, f"{path}{sep}per_page=100&page={n}")
+            if key:
+                if not isinstance(page, dict) or type(page.get("total_count")) is not int:
+                    raise Unavailable("GitHub did not report the result count.")
+                count = page["total_count"]
+                page = page.get(key)
             if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
                 raise Unavailable("GitHub returned an incomplete page. Retry the lookup.")
             result.extend(page)
-            if len(page) < 100:
+            if len(page) < 100 or (key and len(result) == count):
+                if key and len(result) != count:
+                    raise Unavailable("GitHub returned an incomplete result.")
                 return result
         raise Error("GitHub result exceeds 10,000 entries. Narrow the intake label.")
 
@@ -709,6 +720,27 @@ class GitHub:
         if verify_counts and "comments" in record and len(record["comments_log"]) != record["comments"]:
             raise Unavailable("The discussion changed while reading comments.")
         return record
+
+    def set_draft(self, url, pull, *, draft):
+        repo, _, _ = reference(self.cfg, url, "pull")
+        token = self.grants.get(repo["name"])
+        if not token or not pull.get("node_id"):
+            raise Error("Missing GitHub access or PR identity.")
+        mutation = "convertPullRequestToDraft" if draft else "markPullRequestReadyForReview"
+        query = (
+            """mutation($id: ID!) {
+            %s(input: {pullRequestId: $id}) {
+                pullRequest { id isDraft }
+            }
+        }"""
+            % mutation
+        )
+        request(self.client, "POST", "/graphql", token, dict(query=query, variables={"id": pull["node_id"]}))
+        # Read back the live PR even if GitHub returned a GraphQL error.
+        current = self.pull_record(url)
+        if current.get("draft") is not draft or current["head"]["sha"] != pull["head"]["sha"]:
+            raise Unavailable("Could not confirm PR readiness at the expected revision.")
+        return current
 
     def pull_record(self, url):
         repo, _, number = reference(self.cfg, url, "pull")

@@ -692,10 +692,12 @@ def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
 
 def earlier_workflow(current, version):
     header, templates = current.split("\nprompt_templates:")
-    header = header.replace("version: 5", f"version: {version}", 1)
+    header = header.replace("version: 6", f"version: {version}", 1)
     if version == 1:
         return header
-    start = "  # Shared Worker instructions" if version == 4 else "  # Conditional choice guidance."
+    start = {5: "  # Local Ollama instructions", 4: "  # Shared Worker instructions"}.get(
+        version, "  # Conditional choice guidance."
+    )
     templates = templates[templates.index(start) :]
     if version == 2:
         templates = templates.split("\n  # Corrections and recovery.")[0].rstrip() + "\n"
@@ -789,7 +791,7 @@ def test_upgrade_keeps_local_guidance_and_archived_worker_text_until_save(tmp_pa
     save(lab, dict(saved, workflow=merged), merged={"workflow": draft["template"]})
     assert edit(lab, "updates") is None
     templates = config(lab)["config"]["prompt_templates"]
-    assert prompt_templates.workflow_version(templates) == 5
+    assert prompt_templates.workflow_version(templates) == 6
     assert local.items() <= templates.items()
     assert "Pick a result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
     with lab.store.transaction(read=True) as tx:
