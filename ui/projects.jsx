@@ -183,9 +183,10 @@ export function Decisions({ scoped = false }) {
             <div className="gl-grow">
               <span className="gl-eyebrow">
                 {projectName(state, n.project)} · {n.kind}{n.card_name && ' · ' + n.card_name}
+                {n.decision_read != null && (n.decision_read ? ' · Read' : ' · Unread')}
               </span>
               <h4>{n.title}</h4>
-              <DeliveryChecks results={n.ci} />
+              <DeliveryChecks results={n.ci} compact />
               {n.kind === 'proposal' && (
                 <p>Reply on the issue to approve the plan, ask a question or suggest changes.</p>
               )}

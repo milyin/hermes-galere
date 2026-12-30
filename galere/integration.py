@@ -5,10 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from . import cards, host, issue_dependencies, logs, queues
+from . import cards, ci, host, issue_dependencies, logs, queues
 from .github import GitHubResponseError, InvalidAgreement, Unavailable, cli_environment, reference
 from .merge_git import Candidate, MergeConflict, MissingGenerators, Rework
 from .store import Error, encode
+
+
+class PendingCI(Error):
+    """Wait for GitHub without charging an integration retry."""
 
 
 class Paused(Error):
@@ -77,14 +81,52 @@ class Integration:
                 raise Paused("Project settings changed. Recheck under the new revision.")
             return row
 
-    def live(self):
+    def live(self, *, promote=False):
         row = self.guard()
         if row["issue_dependencies"]:
             issue_dependencies.refresh(self.manager, row["id"])
             row = self.guard()
         if not row["source"] or not row["acceptance"].get("pulls"):
             raise InvalidAgreement("Expected an approved pull request delivery.")
+        if promote and "conflict_review" in row["acceptance"]:
+            pulls = self.manager.preflight(row, retained_drafts=True)
+            for url in pulls:
+                pull = pulls[url]
+                if pull.get("draft") and not pull["merged"]:
+                    self.guard()
+                    self.gh.set_draft(url, pull, draft=False)
+                    pulls = self.manager.preflight(self.guard(), retained_drafts=True)
+            if any(p.get("draft") for p in pulls.values()):
+                raise InvalidAgreement("A delivery returned to draft during verification.")
+            return pulls
         return self.manager.preflight(row)
+
+    def check_ci(self, pulls):
+        # Re-read all outstanding heads before each publication, including after
+        # a stacked PR changes target. The override only applies to known failures.
+        current = {url: p for url, p in pulls.items() if not p["merged"]}
+        results = ci.inspect(self.gh, self.manager.cfg, current)
+        self.metrics["ci"] = results
+        ignore = self.run["context"].get("ignore_failed_ci") is True
+        for result in results:
+            if result["state"] == "Failed" and not ignore:
+                failed = next(p for p in result["problems"] if p["state"] in ci.FAILURES)
+                landed = [url for url, p in pulls.items() if p["merged"]]
+                guidance = (
+                    " Resubmit only outstanding PRs. Already merged " + ", ".join(landed) if landed else ""
+                )
+                raise Rework(
+                    f"{result['url']} at {result['head']} failed CI. "
+                    f"{failed['name']} · {failed['state']} · {failed['url']}.{guidance}"
+                )
+        for result in results:
+            states = {p["state"] for p in result["problems"]}
+            if result["state"] == "Unknown" or "unavailable" in states:
+                raise Unavailable(
+                    f"Cannot verify CI for {result['url']}. Check Checks and Commit statuses read access."
+                )
+            if states & ci.PENDING:
+                raise PendingCI(f"Waiting for CI on {result['url']}. Recheck in 30 seconds.")
 
     def plan(self, pulls, prepare, access):
         config = self.manager.cfg
@@ -179,7 +221,11 @@ class Integration:
 
     def generated_target(self, d, pull, base):
         target = self.gh.api(d.repo, "branches/" + quote(d.branch, safe=""))
-        if target.get("protected") is not False or pull.get("mergeable_state") in {"blocked", "unstable"}:
+        if (
+            target.get("protected") is not False
+            or pull.get("mergeable_state") == "blocked"
+            or (pull.get("mergeable_state") == "unstable" and not self.run["context"].get("ignore_failed_ci"))
+        ):
             raise Error("Generated conflicts require an unprotected destination. Check branch rules.")
         if target["commit"]["sha"] != base:
             raise Unavailable("Destination changed before publishing regenerated files.")
@@ -234,7 +280,8 @@ class Integration:
             head=d.head,
             destination=queues.destination(d.repo, d.branch),
         )
-        pull = self.live()[d.url]
+        pulls = self.live()
+        pull = pulls[d.url]
         if pull["merged"]:
             raise Unavailable("A delivery landed during preparation. Reconcile all destinations.")
         self.verify_base(d.git, d.branch, base)
@@ -244,11 +291,21 @@ class Integration:
                 raise InvalidAgreement("The stacked PR base changed before publication.")
             self.guard()
             self.gh.api(d.repo, f"pulls/{d.number}", "PATCH", {"base": d.branch})
-            pull = self.live()[d.url]
+            pulls = self.live()
+            pull = pulls[d.url]
             if pull["base"]["ref"] != d.branch or pull["merged"]:
                 raise InvalidAgreement("The PR could not be retargeted to the approved branch.")
             self.verify_base(d.git, d.branch, base)
 
+        self.check_ci(pulls)
+        # A peer can move during the paginated CI reads.
+        fresh = self.live()
+        if any(
+            fresh[url]["merged"] != p["merged"] or fresh[url]["base"]["ref"] != p["base"]["ref"]
+            for url, p in pulls.items()
+        ):
+            raise Unavailable("Delivery changed during CI verification.")
+        pull = fresh[d.url]
         receipt = dict(
             destination=queues.destination(d.repo, d.branch),
             url=d.url,
@@ -317,8 +374,9 @@ class Integration:
 
     def deliver(self, prepare):
         self.progress("Checking approvals and previous landings")
-        pulls = self.live()
+        pulls = self.live(promote=True)
         self.reconcile(pulls)
+        self.check_ci(pulls)
         with cli_environment(self.gh.grants, self.run["config"]["identity"]) as access:
             plan = self.plan(pulls, prepare, access)
             # Validate the entire set before the first publication. Each write
@@ -349,6 +407,8 @@ def execute(manager, run, check, log, prepare):
             job.metrics["missing_generators"] = exc.names
         elif isinstance(exc, Rework):
             outcome = "decline"
+        elif isinstance(exc, PendingCI):
+            outcome = "ci_pending"
         elif isinstance(exc, Paused):
             outcome = "paused"
         elif (

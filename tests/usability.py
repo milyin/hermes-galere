@@ -648,6 +648,7 @@ def prerequisites(w):
     fields = parse_qs(link.query)
     assert fields["public"] == fields["webhook_active"] == ["false"]
     assert {k for k, v in fields.items() if v == ["write"]} == {"contents", "issues", "pull_requests"}
+    assert fields["checks"] == fields["statuses"] == ["read"]
     w.root.get_by_text("Restoring a configuration backup?", exact=True).click()
     backup_only = w.field("Request only Contents access for backups")
     backup_only.check()

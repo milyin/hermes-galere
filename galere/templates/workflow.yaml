@@ -59,6 +59,7 @@ operations:
     choices:
       ready:
         prompt: |-
+          Create delivery PRs with gh pr create --draft. Before revising your existing PR, return it to draft with gh pr ready URL --undo. Keep it in draft through independent review. Galère marks it ready at operator decision.
           Test your work, publish the exact revision with reproducible checks and link the delivery from the task. Return links.delivery and every other current delivery link, including any PRs for documentation or measurements.
         publish: delivery
       report:

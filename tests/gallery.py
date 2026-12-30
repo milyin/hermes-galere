@@ -301,6 +301,8 @@ def verification_retry(w, folder):
 
 def delivery_ci(w, folder):
     home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
     home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
     api = Actions(forge)
     api.checks[SECOND] = [action(200, "Integration tests", "failure", SECOND)]
@@ -314,6 +316,7 @@ def delivery_ci(w, folder):
     home.engine.dispatch()
     for url in (PR, OTHER):
         forge.publish(home.pending[0], url)
+        forge.pulls[url]["draft"] = True
     home.finish(links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
     home.engine.dispatch()
     for url in (PR, OTHER):
@@ -322,18 +325,44 @@ def delivery_ci(w, folder):
     manager.reconcile()
     w.click("Refresh")
     w.nav("Overview")
-    panel = w.root.locator(".gl-panel").filter(has_text="Outstanding CI checks")
-    expect(panel).to_contain_text("One retry requested")
-    expect(panel).to_contain_text("Integration tests")
-    expect(panel.get_by_role("link", name="Build on macos-latest")).to_have_attribute(
-        "href", action()["details_url"]
+    panel = w.root.locator(".gl-panel").filter(has_text="Needs your decision")
+    expect(panel).to_contain_text("CI · Passed")
+    expect(panel).to_contain_text("CI · Failed")
+    expect(panel.get_by_role("link", name="Integration tests")).to_have_attribute(
+        "href", api.checks[SECOND][0]["details_url"]
     )
     w.audit("delivery-ci")
     panel.screenshot(path=folder / "delivery-ci.png")
     w.click("View card")
-    expect(w.root.locator(".gl-advice")).to_contain_text("No hosted runner")
+    dialog = w.dialog("Card PORT-1")
+    expect(dialog).to_contain_text("Integration tests")
+    expect(dialog).to_contain_text("Ready")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("delivery-card")
+    dialog.screenshot(path=folder / "delivery-card.png")
+    w.field("Failed CI at merge").select_option("true")
+    expect(w.field("Failed CI at merge")).to_have_value("true")
+    w.click("Mark read")
+    w.click("Mark unread")
+    w.click("Mark read")
+    w.button("Mark unread").wait_for()
+    w.close()
+    expect(panel).to_contain_text("Read")
+    w.click("View card")
+    w.button("Mark read").wait_for()
+    expect(w.field("Failed CI at merge")).to_have_value("true")
     w.page.set_viewport_size(dict(width=390, height=844))
     w.audit("delivery-ci-phone")
+    w.close()
+    w.page.set_viewport_size(dict(width=1280, height=1000))
+    w.nav("Project")
+    policy = w.field("Ignore failed CI by default when merging")
+    expect(policy).not_to_be_checked()
+    policy.check()
+    w.click("Save changes")
+    w.has("Saved to project Git")
+    assert home.overview()["project"]["config"]["ignore_failed_ci"]
+    policy.locator("..").screenshot(path=folder / "delivery-default.png")
     assert not w.failures
 
 

@@ -701,6 +701,27 @@ class GitHub:
             raise Unavailable("The discussion changed while reading comments.")
         return record
 
+    def set_draft(self, url, pull, *, draft):
+        repo, _, _ = reference(self.cfg, url, "pull")
+        token = self.grants.get(repo["name"])
+        if not token or not pull.get("node_id"):
+            raise Error("Missing GitHub access or PR identity.")
+        mutation = "convertPullRequestToDraft" if draft else "markPullRequestReadyForReview"
+        query = (
+            """mutation($id: ID!) {
+            %s(input: {pullRequestId: $id}) {
+                pullRequest { id isDraft }
+            }
+        }"""
+            % mutation
+        )
+        request(self.client, "POST", "/graphql", token, dict(query=query, variables={"id": pull["node_id"]}))
+        # Read back the live PR even if GitHub returned a GraphQL error.
+        current = self.pull_record(url)
+        if current.get("draft") is not draft or current["head"]["sha"] != pull["head"]["sha"]:
+            raise Unavailable("Could not confirm PR readiness at the expected revision.")
+        return current
+
     def pull_record(self, url):
         repo, _, number = reference(self.cfg, url, "pull")
         record = self.api(repo["name"], f"pulls/{number}")

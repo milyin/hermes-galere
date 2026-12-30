@@ -574,6 +574,16 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
             check()
+            if (
+                run["context"].get("source")
+                and run["purpose"] != "dialogue"
+                and steps.has(run["config"], "delivery")
+            ):
+                cfg = run["context"]["project"]
+                Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_delivery(
+                    run, check
+                )
+                check()
             if run["context"].get("fresh_review"):
                 cfg = run["context"]["project"]
                 Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_review(run)

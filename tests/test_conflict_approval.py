@@ -34,6 +34,9 @@ def test_queue_tests_and_lands_only_the_reviewed_resolution(tmp_path, monkeypatc
     repo.git("-C", "src", "push", repo.url, "feature")
     repo.head = repo.git("-C", "src", "rev-parse", "HEAD")
     repo.git("-C", "src", "switch", "main")
+    lab.forge.pulls[PR]["draft"] = False
+    Manager(lab.store, lab.project, lab.forge).before_delivery(lab.active("Developer"), lambda: None)
+    assert lab.forge.pulls[PR]["draft"]
     republish(lab, repo.head)
     review = lab.active("Reviewer")
     prompt = prompts.worker(review, "", [])
@@ -53,6 +56,7 @@ def test_queue_tests_and_lands_only_the_reviewed_resolution(tmp_path, monkeypatc
     lab.boot()
     result, log = run()
     assert result["result"] == "ready", log
+    assert not lab.forge.pulls[PR]["draft"]
     assert repo.landed(repo.head) and len(lab.forge.writes) == 1
     assert lab.tool("close", card=card)
 

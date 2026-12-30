@@ -492,6 +492,7 @@ class _CheckTransition:
     conflict: dict | None = None
     retained: dict | None = None
     problems: list | None = None
+    drafts: tuple | None = None
 
     @classmethod
     def request(cls, tx, row, review, destination, checked, links=None):
@@ -618,6 +619,17 @@ def checked_transition(store, apps, apply, *, github=None):
     while True:
         result = apply(checked)
         if not isinstance(result, _CheckTransition):
+            if checked and checked.drafts:
+                manager, pulls = checked.drafts
+                card, generation, source, links, _ = checked.delivery
+                # The transition is durable now. Never publish readiness for an
+                # abandoned transition, a held card or an obsolete delivery.
+                try:
+                    row = manager.card(card)
+                    if row["generation"] == generation and row["links"] == links and row["source"] == source:
+                        manager.refresh_pulls(row, pulls)
+                except Error:
+                    pass  # The scheduled Manager reconciles pending drafts.
             return result
         checked = result
         cfg = checked.project["config"]
@@ -643,7 +655,9 @@ def checked_transition(store, apps, apply, *, github=None):
                         manager.preflight(dict(row, links=links, acceptance=proposed), review=checked.review)
                         checked.retained = proposed
                 if not checked.conflict and not checked.retained:
-                    checked.problems = ci.inspect(manager, pulls)
+                    checked.problems = ci.inspect(gh, cfg, pulls)
+                    if any(p["draft"] for p in checked.problems):
+                        checked.drafts = manager, pulls
             except Error:
                 # An inaccessible PR cannot establish a conflict. The Manager
                 # still has to verify the complete delivery before confirmation.
@@ -1456,7 +1470,9 @@ class Scheduler:
                 detail = reason or reply["metrics"].get("detail", "")
                 if result == "retry" and row["failures"] >= settings(tx)["retries"]:
                     result = "blocked"
-                if result in {"paused", "retry"}:
+                if result == "ci_pending":
+                    tx.set_option("ci-after-" + card, tx.at + 30)
+                if result in {"paused", "retry", "ci_pending"}:
                     cards.change(tx, row, reason=detail, failures=row["failures"] + int(result == "retry"))
                     tx.event("merge.deferred", project, card=card, run=key, reason=detail)
                 else:

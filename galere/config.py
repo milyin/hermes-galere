@@ -327,6 +327,7 @@ class Project(Document):
     prompt_templates: dict[Name, Prompt] = Field(default_factory=dict, validate_default=False)
     instructions: Prompt = ""
     mergeability_analysis: bool = False
+    ignore_failed_ci: bool = False
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
 

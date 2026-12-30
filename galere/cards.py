@@ -17,7 +17,7 @@ from . import (
     terminal,
 )
 from . import pipelines as flow
-from .github import canonical
+from .github import canonical, pull_links
 from .store import Error, encode
 
 DEPENDENCY_FIELDS = {"dependencies", "require_closed", "merge_evidence"}
@@ -629,6 +629,12 @@ def feedback(tx, row):
     return tx.option("worker-feedback-" + row["id"], {})
 
 
+def attention(row):
+    return row["phase"] in {"approval", "report_decision"} or (
+        row["phase"] == "blocked" and bool(row["links"].get("question"))
+    )
+
+
 def change(tx, row, *, feedback=None, **fields):
     for key in fields:
         if key not in {
@@ -674,6 +680,17 @@ def change(tx, row, *, feedback=None, **fields):
         tx.execute("DELETE FROM options WHERE name=?", "quiet-host-" + row["id"])
     if row["phase"] == "approval" and ("phase" in fields or "links" in fields):
         tx.execute("DELETE FROM options WHERE name=?", "ci-" + row["id"])
+    if "phase" in fields or "generation" in fields or ("links" in fields and fields["links"] != row["links"]):
+        tx.execute("DELETE FROM options WHERE name=?", "read-" + row["id"])
+    if (
+        "generation" in fields
+        or fields.get("phase") == "closed"
+        or ("links" in fields and set(pull_links(fields["links"])) != set(pull_links(row["links"])))
+        or ("phase" in fields and steps.has(current(row | fields), "delivery"))
+    ):
+        tx.execute("DELETE FROM options WHERE name=?", "ignore-ci-" + row["id"])
+    if row["phase"] == "delivery" and "phase" in fields:
+        tx.execute("DELETE FROM options WHERE name=?", "ci-after-" + row["id"])
     row.update(fields)
     if fields.get("source"):
         _bind_dependencies(tx, row)

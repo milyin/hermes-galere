@@ -865,23 +865,28 @@ export function Tabs({ label, items, selected, choose, context, focusOnMount = f
   )
 }
 
-export function DeliveryChecks({ results }) {
+export function DeliveryChecks({ results, compact = false }) {
   if (results?.unavailable) return <p>CI unavailable. Check every delivery on GitHub.</p>
   if (!results?.length) return null
   return (
     <div className="gl-stack gl-delivery-checks">
-      <strong>Outstanding CI checks</strong>
-      {results.map(({ pull, url, head, problems }) => (
+      {results.map(({ pull, url, head, draft, state, problems }) => (
         <div key={url}>
-          <Link url={url}>{pull}{head && ' · ' + head.slice(0, 8)}</Link>
-          <ul>
-            {problems.map(({ name, url, state, message }, i) => (
-              <li key={i}>
-                <Link inline url={url}>{name}</Link> · <b>{state.replaceAll('_', ' ')}</b>
-                {message && ' · ' + message}
-              </li>
-            ))}
-          </ul>
+          <div className="gl-row">
+            <Link url={url}>{pull}</Link>
+            <Tag>{draft == null ? 'Readiness unknown' : draft ? 'Draft' : 'Ready'}</Tag>
+            <Tag tone={state === 'Passed' ? 'good' : state === 'Failed' ? 'red' : 'dim'}>CI · {state}</Tag>
+            {!compact && head && <code>{head.slice(0, 8)}</code>}
+          </div>
+          {problems.length > 0 && (
+            <ul>
+              {problems.map(({ name, url, state }, i) => (
+                <li key={i}>
+                  <Link inline url={url}>{name}</Link> · {state.replaceAll('_', ' ')}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ))}
     </div>

@@ -308,7 +308,7 @@ If you decide against new work, approve the proposal to record that conclusion. 
 
 ## Approval and delivery
 
-For a GitHub card, follow the links in **Task and results**. Check the target branches, actual changes, tests and review. A PR’s **head** is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.
+For a GitHub card, follow the links in **Pull requests** and **Task and results**. Check the target branches, actual changes, tests and review. A PR’s **head** is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.
 
 - **Accept code.** Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as `Fixes #42` that could close the issue early.
 - **Approve a PR you opened yourself.** After the latest push, use your configured operator account to post a clear approval on the PR’s **Conversation** tab. “Approved” or “Looks good, please merge” is enough. You can leave out the commit ID. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval unless the Reviewer has preserved it for a trivial queue conflict. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.
@@ -316,13 +316,21 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 - **Approve a whole goal.** After the [latest independent review](#when-can-i-close-a-goal), close the umbrella as **completed** or approve the whole goal in an issue comment.
 - **Review a report without a PR.** [Discuss the next steps with the Architect](#decide-what-to-do-with-a-report) and approve the final plan on the original issue.
 
-**What if CI is still running or failed?** Check **Outstanding CI checks** in **Needs your decision** or on the card. Galère lists pending and unsuccessful checks and commit statuses for each delivery head. Follow the job links to inspect failures. Missing access appears as a warning. The list is a snapshot, refreshed on GitHub Manager scans. It does not change the approval or merge rules.
+**Which PRs need attention?** Open **Pull requests** near the top of the card. Each PR shows its current revision, Draft or Ready state and CI result. Follow a failing check to the GitHub Actions job or the PR checks page. The card requests fresh data on opening and every minute. **Needs your decision** shows a snapshot from the handoff or the latest GitHub Manager scan.
 
-![A macOS job awaiting a runner retry and a separate integration test failure in the same approval request](images/delivery-ci.png)
+![Two delivery PRs with separate readiness and CI results](images/delivery-ci.png)
 
-For example, GitHub can cancel a macOS job before assigning a hosted runner. On a scheduled scan, the Manager checks GitHub’s allocation failure annotation, verifies that no runner or steps ran, and matches the completed pull request workflow to the reviewed revision in the same repository. It requests [one job retry](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run). GitHub also runs dependent jobs. Other affected jobs in that workflow wait for later scans. A failed test or a cancellation alone never triggers a retry.
+**Coming back later?** A decision starts unread. Opening the card also marks it unread. Choose **Mark read** when you have finished looking or **Mark unread** to flag it for another visit. These controls appear while the card awaits approval, a report decision or an answer to a linked question. They leave GitHub reviews and queue eligibility unchanged.
 
-The limit is one request per job name in a workflow run, including across restarts. If the request was denied, could not be confirmed or the retry failed to get a runner, check the latest attempt before retrying manually. The [Manager App permissions](SETUP.md#use-an-existing-app) control access. Retrying an unchanged commit preserves its review.
+![The card shows PR links, failed checks, the CI override and the read control above the activity log](images/delivery-card.png)
+
+**What if CI fails?** By default the merge queue returns the delivery for rework if any outstanding approved PR has a failed check or commit status. For example, to accept a known flaky test, choose **Failed CI at merge → Ignore failures** on that card before approving. To restore the project setting, select **Project default**. A new delivery round or restart clears the override.
+
+In project settings the operator can enable **Ignore failed CI by default when merging**. Use **Require passing CI** on a card to enforce checks even in that project. The queue checks all outstanding revisions before preparation and again before each publication. A pending check defers the attempt for 30 seconds without consuming a retry. **Unknown** blocks publication until GitHub returns complete results. **No checks** means both queries succeeded and found nothing. Neither override bypasses approvals, branch protection or the queue’s own tests. Galère does not diagnose or rerun failed jobs.
+
+![Project setting for ignoring failed CI by default](images/delivery-default.png)
+
+**When does a PR become ready?** The Developer opens bot-owned PRs with `gh pr create --draft` and returns them to draft with `gh pr ready URL --undo` for rework. Keep these instructions in customized workflows. After independent review the Manager checks the delivery heads and marks the drafts ready when the card reaches your decision. If a draft persists, check [App permissions](SETUP.md#use-an-existing-app) and the reviewed revisions. A later Manager scan can retry. A draft cannot receive final confirmation.
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 

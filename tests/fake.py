@@ -143,6 +143,10 @@ class Forge:
     def pages(self, repo, path, *, key=None):
         return []
 
+    def set_draft(self, url, pull, *, draft):
+        self.pulls[url]["draft"] = draft
+        return self.pull_record(url)
+
     def pull_record(self, url):
         return self.pull(url)
 

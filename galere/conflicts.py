@@ -40,7 +40,7 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
     branch = repo["branch"]
     parent = pull["base"]
     head = pull["head"]["sha"]
-    if pull["state"] != "open" or pull.get("merged") or pull.get("draft"):
+    if pull["state"] != "open" or pull.get("merged"):
         return
     stacked = parent["ref"] != branch
     if not stacked and pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
@@ -70,7 +70,7 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
     if (
         current["state"] != "open"
         or current.get("merged")
-        or current.get("draft")
+        or current.get("draft") != pull.get("draft")
         or current.get("body") != pull.get("body")
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]

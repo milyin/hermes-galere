@@ -81,6 +81,8 @@ def card_views(tx, project):
     for item in outcomes:
         row = rows[item["id"]]
         # Keep the scheduler's internal phase out of card read models.
+        if cards.attention(row):
+            row["decision_read"] = tx.option("read-" + row["id"], False)
         del row["phase"]
         row["unmet"] = [
             {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]}
@@ -210,12 +212,16 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
             if snap:
                 row["snapshot"] = tx.position(snap)
                 shared[snap["revision"]] = tx.workflows[selected, snap["revision"]]
-    notices = tx.all("""SELECT n.*, c.name AS card_name, o.settings AS payload
+    notices = tx.all("""SELECT n.*, c.name AS card_name, o.settings AS payload, r.settings AS settings
                          FROM notices n LEFT JOIN cards c ON c.id=n.card
+                         LEFT JOIN options r ON r.name='read-' || n.card
                          LEFT JOIN options o ON n.kind='approval' AND o.name='ci-' || n.card
                          WHERE n.resolved IS NULL AND (n.kind!='proposal' OR c.hold='')
                          ORDER BY n.created DESC""")
     for notice in notices:
+        read = notice.pop("settings")
+        if notice["kind"] in {"approval", "proposal"}:
+            notice["decision_read"] = bool(read)
         if evidence := notice.pop("payload"):
             notice["ci"] = evidence
     return {
@@ -279,6 +285,8 @@ def detail(tx, card):
     view = card_views(tx, row["project"])[card]
     return {
         "card": view,
+        "ignore_failed_ci": tx.option("ignore-ci-" + card),
+        "project_ignore_failed_ci": cfg.get("ignore_failed_ci", False),
         "quiet_host_run": None if view["run"] else cards.quiet_host_run(tx, row),
         "restart": {
             "pipeline": name,

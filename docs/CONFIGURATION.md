@@ -92,6 +92,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `github_card_name` | `issue` or `repository-issue` | Use the issue number by default, or include the repository name before it. See [Card names](CARDS.md#card-names). |
 | `project_scratch_directory` | Absolute folder path, empty | Optional [project scratch directory](#project-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
+| `ignore_failed_ci` | Boolean, `false` | Operator setting for [failed checks at merge](CARDS.md#approval-and-delivery). A card can override either default. Pending or unavailable CI still prevents publication. |
 | `mergeability_analysis` | Boolean, `false` | Let the GitHub Manager [report recurring source conflicts](#recurring-merge-conflicts). |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |

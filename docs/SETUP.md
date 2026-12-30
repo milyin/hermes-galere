@@ -160,7 +160,7 @@ You choose which repositories the App can access and what it can do there. Galè
 | Description and homepage URL | Keep the suggested description and public owner URL, e.g. `https://github.com/acme`. | Identifies the App without publishing private details. |
 | Callback URL, setup URL, user authorization, device flow | Leave optional URLs empty and options off. | The bot uses an installation token. |
 | Webhook | Clear **Active**. Leave URL, secret and subscriptions empty. | GitHub Manager checks periodically. No public webhook endpoint is required. |
-| Repository permissions | **Contents**, **Issues**, **Pull requests** set to **Read and write** for the standard team. Keep other optional permissions off. | See the permission breakdown below. |
+| Repository permissions | **Contents**, **Issues**, **Pull requests** set to **Read and write** for the standard team. Set **Checks** and **Commit statuses** to **Read-only**. | See the permission breakdown below. |
 | Where can this GitHub App be installed? | **Only on this account** | Restricts the App to this owner. |
 
 If the form fails to open, go to [personal GitHub Apps](https://github.com/settings/apps) or the organization’s **Settings → Developer settings → GitHub Apps**. Choose **New GitHub App** and use the same table. See the [registration screenshot](images/setup.png) and [GitHub’s registration guide](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
@@ -178,8 +178,7 @@ In [Prerequisites](#prerequisites), choose **Set up GitHub App** or **Add or che
 | Contents | Read and write | Clone, fetch, publish branches, merge approved work, optional configuration backup |
 | Issues | Read and write | Read tasks and comments, apply labels, create issues and confirm closure |
 | Pull requests | Read and write | Open and update PRs, publish reviews and integrate changes |
-| Checks and Commit statuses | Optional read | Show outstanding CI checks and commit statuses at approval |
-| Actions | Optional read, or read and write for retries | Verify job details and [retry jobs that could not get a hosted runner](CARDS.md#approval-and-delivery) with the GitHub Manager App |
+| Checks and Commit statuses | Read | Show [CI results on cards](CARDS.md#approval-and-delivery) and verify them before merging. Grant both to the GitHub Manager and merge queue Apps. |
 | Discussions | As required by your project | Read or publish in project discussion boards |
 | Workflows | Write only if required | Changes to workflow files |
 

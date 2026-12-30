@@ -196,7 +196,7 @@ class Manager:
                 if conflict:
                     conflicts.revise(self, row, conflict)
                 elif pulls:
-                    ci.refresh(self, row, pulls, check)
+                    self.refresh_pulls(row, pulls, check)
             except harness.Interrupted:
                 raise
             except Error:
@@ -209,6 +209,78 @@ class Manager:
         if any(r["phase"] == "verify" for r in table.values()):
             return completion.reconcile(self, prerequisite_problems=problems)
         return {}
+
+    @staticmethod
+    def delivery_receipt(tx, card, generation):
+        delivery = tx.one(
+            """SELECT metrics FROM runs WHERE card=? AND generation=?
+            AND state='finished' AND purpose!='dialogue' AND json_extract(metrics,'$.published')='delivery'
+            ORDER BY rowid DESC LIMIT 1""",
+            card,
+            generation,
+        )
+        return delivery["metrics"] if delivery else {}
+
+    def before_delivery(self, run, check):
+        """Return the Developer's own unchanged PRs to draft before rework begins."""
+        context = run["context"]
+        with self.store.transaction(read=True) as tx:
+            receipt = self.delivery_receipt(tx, run["card"], run["generation"])
+        heads = receipt.get("delivery_heads", {})
+        if not heads:
+            return
+        for url in deliveries(self.cfg, context["links"]):
+            if url not in heads:
+                continue
+            repo = reference(self.cfg, url, "pull")[0]["name"]
+            pull = self.gh.pull_record(url)
+            if (
+                pull.get("draft") is False
+                and pull["state"] == "open"
+                and actor(pull) == run["config"]["identity"][repo].casefold()
+                and linked(pull.get("body"), context["source"])
+                and pull["head"]["sha"] == heads[url]
+            ):
+                check()
+                self.gh.set_draft(url, pull, draft=True)
+
+    def refresh_pulls(self, row, pulls, check=lambda: None):
+        """Only promote drafts the Developer published, after committing the decision."""
+        if any(p and p.get("draft") for p in pulls.values()):
+            with self.store.transaction(read=True) as tx:
+                self.pending_decision(tx, row, ci=True)
+                latest = cards.latest_publication(tx, row["id"], row["generation"])
+                receipt = self.delivery_receipt(tx, row["id"], row["generation"])
+            heads = receipt.get("delivery_heads", {})
+            expected = latest.get("reviewed_heads", latest.get("delivery_heads"))
+            if heads == expected and heads.keys() == pulls.keys():
+                for url in receipt.get("drafts", []):
+                    if not (pulls[url] and pulls[url].get("draft")):
+                        continue
+                    check()
+                    try:
+                        # Recheck the whole set before each visible change, including peers.
+                        fresh = {u: self.gh.pull_record(u) for u in pulls}
+                        if any(
+                            p["state"] != "open"
+                            or p["head"]["sha"] != heads[u]
+                            or not linked(p.get("body"), row["source"])
+                            for u, p in fresh.items()
+                        ):
+                            break
+                        with self.store.transaction(read=True) as tx:
+                            self.pending_decision(tx, row, ci=True)
+                        pulls.update(fresh)
+                        if fresh[url].get("draft"):
+                            pulls[url] = self.gh.set_draft(url, fresh[url], draft=False)
+                    except Error:
+                        # A draft remains visible and cannot be approved. A later scan
+                        # reconciles a lost response by reading GitHub again.
+                        break
+        results = ci.inspect(self.gh, self.cfg, pulls)
+        with self.store.transaction("GitHubManager") as tx:
+            self.pending_decision(tx, row, ci=True)
+            tx.set_option("ci-" + row["id"], results)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -381,6 +453,7 @@ class Manager:
     def check_delivery(self, run, links):
         """Record the signed heads and any consent that predates an unreviewed correction."""
         heads = {}
+        drafts = []
         notes = []
         for url in deliveries(self.cfg, links):
             pull = self.gh.pull(url)
@@ -391,12 +464,21 @@ class Manager:
                 raise Error("Link the original task from each pull request.")
             try:
                 self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
+                if actor(pull) == run["config"]["identity"][repo].casefold():
+                    if pull.get("draft") is False:
+                        raise Error(
+                            f"Keep {url} in draft through independent review. Use gh pr ready {url} --undo."
+                        )
+                    if pull.get("draft"):
+                        drafts.append(url)
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
 
         # A delivery without a review step has no before_review hook. Pin
         # the republished set and exclude consent already present at publication.
         receipt = {"delivery_heads": heads}
+        if drafts:
+            receipt["drafts"] = drafts
         card = run["card"]
         if self._excluded_publications(card, run["generation"]) is not None and not self._assigned(
             self.card(card), "review"
@@ -866,7 +948,7 @@ class Manager:
         ]
         self._find_signed(authors, "Reviewer", repo, signed, head=record["head"])
 
-    def preflight(self, row, *, review=None):
+    def preflight(self, row, *, review=None, retained_drafts=False):
         """Return the exact live PRs covered by the current operator agreement."""
         pulls = {}
         try:
@@ -903,8 +985,20 @@ class Manager:
                 elif self._approval(pull, decision) != record["approval"]:
                     raise InvalidAgreement("The original approval changed after partial delivery.")
                 continue
-            if pull["head"]["sha"] != record["head"] or pull["state"] != "open" or pull.get("draft"):
+            if pull["head"]["sha"] != record["head"] or pull["state"] != "open":
                 raise InvalidAgreement("Delivery changed while waiting for integration")
+            if pull.get("draft"):
+                # A reviewed trivial resolution can retain approval and skip the
+                # operator wait. Only the exact republished draft is eligible.
+                with self.store.transaction(read=True) as tx:
+                    receipt = self.delivery_receipt(tx, row["id"], row["generation"])
+                if (
+                    not (review or retained_drafts)
+                    or "approved_head" not in record
+                    or url not in receipt.get("drafts", [])
+                    or receipt.get("delivery_heads", {}).get(url) != record["head"]
+                ):
+                    raise InvalidAgreement("Delivery changed while waiting for integration")
             if "approved_head" in record:
                 self._verify_retained(row, url, pull, record, decision, review)
                 continue
