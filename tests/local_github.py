@@ -68,7 +68,9 @@ class API:
             "fixture-architect": "architect[bot]",
         }
         self.rotate_key()
-        self.permissions = dict(issues="write", contents="write", pull_requests="write")
+        self.permissions = dict(
+            issues="write", contents="write", pull_requests="write", checks="read", statuses="read"
+        )
         self.issued = 0
         self.labels = {"build", "galere", "umbrella"}
 
@@ -119,6 +121,13 @@ class API:
         self.requests.append((method, path, actor))
         issue = self.forge.issues[ISSUE]
         pr = self.forge.pulls.get(PR, {})
+        if path == "/api/v3/graphql" and method == "POST":
+            assert actor == "manager[bot]"
+            mutation = "markPullRequestReadyForReview" if pr["draft"] else "convertPullRequestToDraft"
+            assert mutation in body["query"]
+            assert body["variables"] == {"id": pr["node_id"]}
+            pr["draft"] = not pr["draft"]
+            return {"data": {mutation: {"pullRequest": {"id": "P_2", "isDraft": pr["draft"]}}}}
         if path == "/api/graphql" and method == "POST":
             issue_info = dict(id="I_1", number=1, title=issue["title"], state=issue["state"].upper())
             pr_info = dict(
@@ -169,6 +178,12 @@ class API:
                 )
             if route == "activity":
                 return [dict(ref="refs/heads/feature", after=self.head, timestamp="2026-03-01T09:00:00Z")]
+            if route == f"commits/{self.head}/check-suites":
+                return dict(total_count=0, check_suites=[])
+            if route == f"commits/{self.head}/check-runs":
+                return dict(total_count=0, check_runs=[])
+            if route == f"commits/{self.head}/status":
+                return dict(total_count=0, statuses=[])
             if route == "pulls/2":
                 return pr
             if route == "pulls/2/reviews":
@@ -193,6 +208,8 @@ class API:
                 body["body"],
                 state="open",
                 title=body["title"],
+                node_id="P_2",
+                draft=body["draft"],
                 merged=False,
                 mergeable=True,
                 head=dict(sha=self.head, ref=body["head"], repo=dict(full_name="demo/project")),

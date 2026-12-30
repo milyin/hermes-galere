@@ -58,8 +58,15 @@ def item(user, url, body="", **attrs):
 
 def begin_turn(store, run, gh):
     """Run supervisor preflight before opening a simulated Architect session."""
-    if run["purpose"] != "dialogue" and run["context"].get("source") and steps.has(run["config"], "review"):
-        run["original"] = Manager(store, run["project"], gh, run["context"]["project"]).before_review(run)
+    if (
+        run["context"].get("source")
+        and run["purpose"] != "dialogue"
+        and steps.has(run["config"], "delivery", "review")
+    ):
+        manager = Manager(store, run["project"], gh, run["context"]["project"])
+        manager.before_delivery(run, lambda: None)
+        if steps.has(run["config"], "review"):
+            run["original"] = manager.before_review(run)
     report = run["config"].get("report_stage")
     assess = "assessment" in run["context"] and "publications" in run["config"]
     if run["purpose"] == "dialogue" or not (report or assess):
@@ -139,6 +146,13 @@ class Forge:
 
             raise GitHubResponseError(404, "GET", "/pulls/unknown")
         return copy.deepcopy(self.pulls[url])
+
+    def pages(self, repo, path, *, key=None):
+        return []
+
+    def set_draft(self, url, pull, *, draft):
+        self.pulls[url]["draft"] = draft
+        return self.pull_record(url)
 
     def pull_record(self, url):
         return self.pull(url)

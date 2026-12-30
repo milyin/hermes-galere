@@ -53,6 +53,41 @@ def renew(lab, manager, card):
     return note
 
 
+@pytest.mark.parametrize("outage", [False, True])
+def test_renewed_queue_review_restores_readiness_but_still_requires_scope(tmp_path, monkeypatch, outage):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card, _ = old_approval(lab, "queue")
+    for pull in lab.forge.pulls.values():
+        pull["draft"] = False
+    lab.tool("confirm", card=card, renew_review=True)
+    lab.engine.tick()
+    review = lab.active("Reviewer")
+    for url, pull in lab.forge.pulls.items():
+        assert pull["draft"]
+        lab.forge.report(review, url, pull["head"]["sha"])
+
+    def unavailable(*args, **kwargs):
+        raise Error("Unavailable")
+
+    with monkeypatch.context() as patch:
+        if outage:
+            patch.setattr(lab.forge, "set_draft", unavailable)
+        lab.act("Reviewer", "accept")
+    if outage:
+        assert all(p["draft"] for p in lab.forge.pulls.values())
+        lab.boot()
+        lab.reconcile_sources()
+    assert all(not p["draft"] for p in lab.forge.pulls.values())
+    row = lab.board()[card]
+    assert row["phase"] == "blocked"
+    manager = Landing(lab).manager
+    with pytest.raises(Error, match="scope"):
+        manager.preflight(row)
+    note = renew(lab, manager, card)
+    manager.confirm(dict(card=card, comment=note["html_url"]))
+    manager.preflight(lab.board()[card])
+
+
 @pytest.mark.parametrize("stage", ["queue", "landed", "lost"])
 @pytest.mark.parametrize("change", ["task", "second", "unchanged"])
 def test_upgrade_needs_one_explicit_scope_confirmation(tmp_path, stage, change):

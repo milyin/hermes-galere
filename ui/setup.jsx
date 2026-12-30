@@ -73,7 +73,7 @@ function registration(owner, org, restore) {
     webhook_active: 'false',
     request_oauth_on_install: 'false',
     contents: 'write',
-    ...(restore ? {} : { issues: 'write', pull_requests: 'write' }),
+    ...(restore ? {} : { issues: 'write', pull_requests: 'write', checks: 'read', statuses: 'read' }),
   })
   return appSettings(owner, org) + '/new?' + params
 }
@@ -99,6 +99,7 @@ export function AccessGuide({ backup = false }) {
           </>
         )}
       </ul>
+      {!backup && <p>Set <b>Checks</b> and <b>Commit statuses</b> to read access for CI.</p>}
       <p>GitHub also grants read access to metadata. Leave other permissions at their defaults.</p>
     </div>
   )

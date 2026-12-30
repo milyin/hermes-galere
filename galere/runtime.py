@@ -357,7 +357,10 @@ def _updates(manager, run, result):
 
 
 def _review_receipt(run, result, reviews):
-    receipt = {"reviewed_pulls": list(reviews), "review_evidence": reviews}
+    heads = {url: note["head"] for url, note in reviews.items()}
+    receipt = {"reviewed_pulls": list(reviews), "reviewed_heads": heads, "review_evidence": reviews}
+    if run["context"].get("scope_review"):
+        receipt["renewed_scope"] = True
     conflict = run["context"].get("conflict")
     if not conflict:
         return receipt
@@ -368,9 +371,7 @@ def _review_receipt(run, result, reviews):
         pipeline=run["config"]["pipeline"],
         step=run["config"]["step"],
     )
-    if not result.get("keep_approval") or conflict["heads"] != {
-        url: note["head"] for url, note in reviews.items()
-    }:
+    if not result.get("keep_approval") or conflict["heads"] != heads:
         return receipt
     previous = conflict["evidence"]
     pulls = {}
@@ -439,7 +440,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
         protocol.check_report_source(output, run["context"].get("source"))
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
-        except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess):
+        except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess, protocol.InvalidReply):
             raise
         except Error as exc:
             if isinstance(exc, GitHubResponseError) and exc.status != 404:
@@ -593,15 +594,23 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             checkout = prepare(store, run, auth)
             check()
             if (
-                run["purpose"] != "dialogue"
-                and run["context"].get("source")
-                and steps.has(run["config"], "review")
+                run["context"].get("source")
+                and run["purpose"] != "dialogue"
+                and steps.has(run["config"], "delivery", "review")
             ):
                 cfg = run["context"]["project"]
-                original = Manager(
-                    store, run["project"], GitHub(cfg, grants, apps.client), cfg
-                ).before_review(run)
+
+                # A dedicated Reviewer only needs read access to pull requests.
+                # Keep the Manager's write grant inside the supervisor.
+                def draft_writer():
+                    return GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
+
+                manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
+                manager.before_delivery(run, check, writer=draft_writer)
                 check()
+                if steps.has(run["config"], "review"):
+                    original = manager.before_review(run)
+                    check()
             if report_stage:
                 log.write(
                     "progress",

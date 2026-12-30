@@ -40,6 +40,27 @@ def route(replay):
     return decisions.apply(replay.manager, replay.scan(), ISSUE)
 
 
+def test_promoted_draft_keeps_evidence_for_automatic_confirmation(tmp_path):
+    lab = Lab(tmp_path)
+    card = intake(lab)
+    lab.forge.publish(lab.active("Developer"))
+    pull = lab.forge.pulls[PR]
+    pull["draft"] = True
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    lab.forge.report(lab.active("Reviewer"))
+    assert pull["draft"]
+    lab.act("Reviewer", "accept")
+    assert not pull["draft"]
+    lab.forge.approve()
+    replay = delivery_replay(lab)
+    assert route(replay) == "confirm"
+    row = lab.board()[card]
+    replay.manager.preflight(row)
+    pull["draft"] = True
+    with pytest.raises(InvalidAgreement):
+        replay.manager.preflight(row, retained_drafts=True)
+
+
 def test_confirm_exact_receipts_once_without_model_or_publication(tmp_path):
     lab = Lab(tmp_path)
     card = deliver(lab)

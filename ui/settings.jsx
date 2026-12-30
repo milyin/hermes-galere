@@ -377,6 +377,13 @@ function Project({ cfg, patch, errors }) {
             />
           </div>
           <Check
+            checked={!!cfg.ignore_failed_ci}
+            onChange={(ignore_failed_ci) => patch({ ignore_failed_ci })}
+          >
+            Ignore failed CI by default when merging
+          </Check>
+          <p>Each card can override this setting. The queue still waits for pending checks and respects branch protection.</p>
+          <Check
             checked={!!cfg.mergeability_analysis}
             onChange={(mergeability_analysis) => patch({ mergeability_analysis })}
           >

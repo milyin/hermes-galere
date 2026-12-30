@@ -124,6 +124,7 @@ WORKFLOWS = {
     3: {"quiet_host": ("example",), **CORRECTIONS},
     4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
     5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
+    6: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA, "reply_draft_delivery": ()},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}

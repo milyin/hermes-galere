@@ -18,6 +18,7 @@ from croniter import croniter
 
 from . import (
     cards,
+    ci,
     conflicts,
     forum,
     issue_dependencies,
@@ -519,6 +520,8 @@ class _CheckTransition:
     code: str = "workspace"
     conflict: dict | None = None
     retained: dict | None = None
+    problems: list | None = None
+    drafts: tuple | None = None
 
     @classmethod
     def request(cls, tx, row, review, destination, checked, links=None):
@@ -542,6 +545,11 @@ class _CheckTransition:
             and checked.root == root
             and checked.delivery == delivery
         ):
+            if delivery and not checked.error:
+                tx.set_option(
+                    "ci-" + row["id"],
+                    checked.problems if checked.problems is not None else {"unavailable": True},
+                )
             return checked
         return cls(review, project, root, delivery)
 
@@ -583,6 +591,22 @@ def _retry(tx, row, run, reason, fault, *, approval_changed=False):
     feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
     if approval_changed:
         feedback["approval_changed"] = True
+    if fault.get("code") == "draft_delivery" and "reply_draft_delivery" not in run["context"].get(
+        "prompt_templates", {}
+    ):
+        # The saved workflow cannot explain the draft requirement. Resume only
+        # on explicit retry, retaining findings but no unsupported correction.
+        feedback.pop("fault")
+        return _stall(
+            tx,
+            row,
+            run,
+            cause="Delivery needs draft PRs",
+            initiator=tx.actor,
+            purpose="resend",
+            reason=reason + " This saved workflow lacks draft guidance. After conversion, choose Retry step.",
+            feedback=feedback,
+        )
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
         _stall(
@@ -678,6 +702,17 @@ def checked_transition(store, apps, apply, *, github=None):
     while True:
         result = apply(checked)
         if not isinstance(result, _CheckTransition):
+            if checked and checked.drafts:
+                manager, pulls = checked.drafts
+                card, generation, source, links, _ = checked.delivery
+                # The transition is durable now. Never publish readiness for an
+                # abandoned transition, a held card or an obsolete delivery.
+                try:
+                    row = manager.card(card)
+                    if row["generation"] == generation and row["links"] == links and row["source"] == source:
+                        manager.refresh_pulls(row, pulls)
+                except Error:
+                    pass  # The scheduled Manager reconciles pending drafts.
             return result
         checked = result
         cfg = checked.project["config"]
@@ -696,12 +731,16 @@ def checked_transition(store, apps, apply, *, github=None):
             try:
                 gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
                 manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
-                checked.conflict = conflicts.find(manager, card, source, links)
+                checked.conflict, pulls = conflicts.find(manager, card, source, links)
                 if proposed and not checked.conflict:
                     row = manager.card(card)
                     if row["generation"] == generation and row["source"] == source:
                         manager.preflight(dict(row, links=links, acceptance=proposed), review=checked.review)
                         checked.retained = proposed
+                if not checked.conflict and not checked.retained:
+                    checked.problems = ci.inspect(gh, cfg, pulls)
+                    if any(p["draft"] for p in checked.problems):
+                        checked.drafts = manager, pulls
             except Error:
                 # An inaccessible PR cannot establish a conflict. The Manager
                 # still has to verify the complete delivery before confirmation.
@@ -1532,7 +1571,9 @@ class Scheduler:
                 detail = reason or reply["metrics"].get("detail", "")
                 if result == "retry" and row["failures"] >= settings(tx)["retries"]:
                     result = "blocked"
-                if result in {"paused", "retry"}:
+                if result == "ci_pending":
+                    tx.set_option("ci-after-" + card, tx.at + 30)
+                if result in {"paused", "retry", "ci_pending"}:
                     cards.change(tx, row, reason=detail, failures=row["failures"] + int(result == "retry"))
                     tx.event("merge.deferred", project, card=card, run=key, reason=detail)
                 else:

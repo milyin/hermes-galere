@@ -55,6 +55,13 @@ class Replay:
             name, number = url.removeprefix("https://github.com/").split("/pull/")
             path = name + "/pulls/" + number
             self.routes[path] = pull
+            # A stale agreement can return the delivery to an operator decision.
+            # That handoff refreshes CI through the same paginated GitHub client.
+            if head := pull.get("head", {}).get("sha"):
+                commit = f"{name}/commits/{head}"
+                self.routes[commit + "/check-suites"] = dict(total_count=0, check_suites=[])
+                self.routes[commit + "/check-runs"] = dict(total_count=0, check_runs=[])
+                self.routes[commit + "/status"] = dict(total_count=0, statuses=[])
             self.routes[path + "/reviews"] = pull.get("reviews", [])
             self.routes[path + "/comments"] = []
             self.routes[name + "/issues/" + number + "/comments"] = pull.get("comments_log", [])
@@ -79,7 +86,8 @@ class Replay:
         data = self.routes[path]
         if "page" in query:
             assert query["per_page"] == "100"
-            data = data[(page - 1) * 100 : page * 100]
+            if isinstance(data, list):
+                data = data[(page - 1) * 100 : page * 100]
         return httpx.Response(200, json=data)
 
     def scan(self):
