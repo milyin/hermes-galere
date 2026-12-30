@@ -533,6 +533,49 @@ def test_incomplete_branch_or_review_time(tmp_path, missing):
     assert not lab.board()[card]["acceptance"]
 
 
+@pytest.mark.parametrize("middle", ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"])
+@pytest.mark.parametrize("last", ["APPROVED", "CHANGES_REQUESTED"])
+def test_intervening_review_hold_survives_rescan(tmp_path, middle, last):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    for _ in range(3):
+        lab.forge.approve()
+    lab.boot()
+    replay = delivery_replay(lab)
+    reviews = lab.forge.pulls[PR]["reviews"]
+    reviews[1].update(state=middle, submitted_at="2026-03-01T10:30:00Z")
+    reviews[2].update(state=last, submitted_at="2026-03-01T11:00:00Z")
+    before = transitions(lab, card)
+    scan = replay.scan()
+    expected = "confirm" if last == "APPROVED" else "feedback"
+    assert decisions.preview(scan) == {ISSUE: expected}
+
+    reviews[1]["body"] = "Hold all work until tomorrow, regardless of review status."
+    assert decisions.apply(replay.manager, scan, ISSUE) in {"judgment", "retry"}
+    fresh = replay.scan()
+    preview = decisions.preview(fresh)
+    action = decisions.apply(replay.manager, fresh, ISSUE)
+    lab.engine.dispatch()
+    assert (preview[ISSUE], action, list(lab.pending)) == ("judgment", "judgment", [])
+    row = lab.board()[card]
+    assert row["phase"] == "approval" and not row["acceptance"] and "feedback" not in row["links"]
+    assert transitions(lab, card) == before
+
+
+def test_dismissed_review_with_instructions_blocks_feedback_on_another_pr(tmp_path):
+    lab = Lab(tmp_path)
+    second = PR + "1"
+    card = deliver(lab, (PR, second))
+    for url in (PR, second):
+        lab.forge.approve(url=url)
+    lab.forge.pulls[PR]["reviews"][0]["state"] = "CHANGES_REQUESTED"
+    lab.forge.pulls[second]["reviews"][0].update(state="DISMISSED", body="Hold all work until tomorrow.")
+    replay = delivery_replay(lab)
+    assert route(replay) == "judgment"
+    lab.engine.dispatch()
+    assert not lab.pending and lab.board()[card]["phase"] == "approval"
+
+
 def test_conditional_change_request_needs_judgment(tmp_path):
     lab = Lab(tmp_path)
     card = deliver(lab)

@@ -154,17 +154,18 @@ def _pull(url, pull, receipt, operator):
         or last.get("commit_id") != head
         or (last.get("updated_at") and last["updated_at"] != last.get("submitted_at"))
         or (last.get("submitted_at") or "") <= pull["pushed_at"]
-        or any(edited(n) > edited(last) for n in reviews[:-1])
+        # A later formal state cannot resolve instructions in an earlier review.
+        or any(n["body"] or edited(n) > edited(last) for n in reviews[:-1])
     ):
         return "judgment", None
     if last["state"] == "CHANGES_REQUESTED":
         if last["body"] and last["body"] != "Galère revise " + _pr(url, head):
             return "judgment", None
         return "feedback", last["html_url"]
+    if last["body"]:
+        return "judgment", None
     if last["state"] == "DISMISSED":
         return "wait", None
-    if last["body"] or any(n["body"] and n["state"] == "APPROVED" for n in reviews[:-1]):
-        return "judgment", None
     return "confirm", None
 
 
