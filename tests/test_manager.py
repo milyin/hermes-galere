@@ -1205,7 +1205,7 @@ def test_preflight_rechecks_push_time_even_if_the_branch_returns_to_the_same_com
         Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
 
 
-def test_new_head_needs_fresh_consent_even_after_independent_review(tmp_path):
+def test_new_head_needs_fresh_consent_and_renewed_independent_review(tmp_path):
     lab = Lab(tmp_path)
     card, pull, approval = self_authored(lab)
     new = "b" * 40
@@ -1217,7 +1217,8 @@ def test_new_head_needs_fresh_consent_even_after_independent_review(tmp_path):
         lab.tool("confirm", card=card, comment=approval["html_url"])
     fresh = item("operator", PR + "#issuecomment-4", "Ship it", created_at="2026-03-01T10:03:00Z")
     pull["comments_log"].append(fresh)
-    assert lab.tool("confirm", card=card, comment=fresh["html_url"])["pulls"][PR]["head"] == new
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card, comment=fresh["html_url"])
 
 
 @pytest.mark.parametrize(

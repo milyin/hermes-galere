@@ -757,6 +757,7 @@ def _restart_review(tx, row, pending):
 def _reset(tx, row, pending):
     forget_conflict(tx, row)
     _restart_review(tx, row, pending)
+    tx.execute("DELETE FROM options WHERE name=?", "scope-review-" + row["id"])
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
@@ -806,6 +807,8 @@ def track(tx, row, pipeline):
 def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None, feedback=None):
     """Expose the current state to existing board, notice and recovery consumers."""
     previous = current(row)
+    if steps.has(previous, "review"):
+        tx.execute("DELETE FROM options WHERE name=?", "scope-review-" + row["id"])
     state = flow.step(snap)
     if reason and feedback is None:
         # Automatic invalidations have an operator diagnostic, never Worker-authored findings.
@@ -877,13 +880,15 @@ def forget_conflict(tx, row):
     tx.execute("DELETE FROM options WHERE name=?", "conflict-approval-" + row["id"])
 
 
-def latest_publication(tx, card, generation):
+def latest_publication(tx, card, generation, *, include_review=True):
+    """A repeated review needs the delivery or report that preceded the first attempt."""
     latest = tx.one(
         """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
-           AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','review','report')
+           AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','report',?)
            ORDER BY rowid DESC LIMIT 1""",
         card,
         generation,
+        "review" if include_review else None,
     )
     return latest["metrics"] if latest else {}
 

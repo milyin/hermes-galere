@@ -638,11 +638,49 @@ def _restore_review(tx, row, review):
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
 
 
+def request_scope_review(tx, row):
+    """Repeat the independent check for an older approval whose review receipt is missing."""
+    snap = row["snapshot"]
+    review = _last_review(tx, row)
+    proof = row["acceptance"]
+    if (
+        not review
+        or not library.has(review["config"], "review")
+        or not any("review" not in p for p in proof["pulls"].values())
+        # On older releases only a restart or rework recorded the PR list.
+        or set(review["metrics"].get("reviewed_pulls", proof["pulls"])) != proof["pulls"].keys()
+    ):
+        raise Error("No matching independent review to renew.")
+    previous = dict(active=snap["active"], state=snap["state"], proof=proof, links=row["links"])
+    _restore_review(tx, row, review)
+    tx.set_option("scope-review-" + row["id"], previous)
+
+
+def _resume_scope(tx, row, run, result):
+    refs = result.get("links", row["links"])
+    # Resume the same operation with the incomplete agreement. A fresh
+    # review cannot itself approve the scope or release a queued delivery.
+    saved = tx.option("scope-review-" + row["id"])
+    if not saved or row["links"] != saved["links"] or refs != saved["links"]:
+        raise Error("The delivery set changed during scope review.")
+    previous = cards.status_position(row)
+    snap = dict(row["snapshot"], active=saved["active"], state=saved["state"])
+    cards.enter(tx, row, snap, approval=saved["proof"])
+    if cards.current(row).get("operation") == "merge":
+        cards.change(tx, row, phase="blocked", reason="Confirm the approved scope before retrying.")
+    cards.record_move(tx, row, previous, "approval.reviewed", run=run["id"])
+
+
 def _review_for(tx, row, destination):
     """Find the review that led through custom steps or local checks to this decision."""
     snap = row["snapshot"]
     if not snap or flow.phase(destination) != "approval":
         return None
+    return _last_review(tx, row)
+
+
+def _last_review(tx, row):
+    snap = row["snapshot"]
     review = tx.one(
         """SELECT * FROM runs WHERE card=? AND generation=? AND state='finished'
            AND result!='held' AND json_extract(config,'$.graph_revision')=?
@@ -914,6 +952,8 @@ class Scheduler:
                     context["restart_review"] = prior["links"]
                 elif conflict := cards.conflict_review(tx, card):
                     context["conflict"] = conflict
+            if library.has(state, "review") and (renew := tx.option("scope-review-" + card["id"])):
+                context["scope_review"] = {url: p["head"] for url, p in renew["proof"]["pulls"].items()}
             if library.has(state, "assessment"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))
             if library.has(state, "findings"):
@@ -1653,7 +1693,14 @@ class Scheduler:
                                     )
                                 if publication == "findings":
                                     tx.set_option("review-" + card, reply["metrics"]["review"])
-                            cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
+                            if (
+                                publication == "review"
+                                and run["context"].get("scope_review")
+                                and not pending.conflict
+                            ):
+                                _resume_scope(tx, row, run, result)
+                            else:
+                                cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
                             if pending and pending.conflict:
                                 cards.return_delivery(tx, row, pending.conflict)
                             elif pending and pending.retained:

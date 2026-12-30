@@ -176,6 +176,8 @@ class API:
                     if pr
                     else []
                 )
+            if route == "activity":
+                return [dict(ref="refs/heads/feature", after=self.head, timestamp="2026-03-01T09:00:00Z")]
             if route == f"commits/{self.head}/check-suites":
                 return dict(total_count=0, check_suites=[])
             if route == f"commits/{self.head}/check-runs":
@@ -210,7 +212,7 @@ class API:
                 draft=body["draft"],
                 merged=False,
                 mergeable=True,
-                head=dict(sha=self.head, ref=body["head"]),
+                head=dict(sha=self.head, ref=body["head"], repo=dict(full_name="demo/project")),
                 base=dict(ref="main"),
                 reviews=[],
                 comments_log=[],
