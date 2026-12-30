@@ -368,7 +368,13 @@ def test_verify_distinguishes_label_from_access(status, expected):
         apps = Apps(client=client, clock=lambda: 1)
         apps._grant = lambda *a, **kwargs: (
             "fictional",
-            {"contents": "write", "issues": "write", "pull_requests": "write"},
+            {
+                "contents": "write",
+                "issues": "write",
+                "pull_requests": "write",
+                "checks": "read",
+                "statuses": "read",
+            },
         )
         (group,) = apps.verify(cfg)
         assert group["label_status"] == expected

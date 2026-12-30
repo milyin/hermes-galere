@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   Button,
   CardRef,
+  DeliveryChecks,
   cardLabel,
   Check,
   Doc,
@@ -1190,6 +1191,7 @@ export function Cards() {
                     {row.title}
                   </button>
                   <p>
+                    {row.decision_read != null && <b>{row.decision_read ? 'Read · ' : 'Unread · '}</b>}
                     {projectName(state, row.project)} · <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
                     {isGoal(row) ? ' · Umbrella' : !tree && row.position ? ' · Plan item ' + row.position : ''}
                     {planItem && <> · Plan item {planItem.position} of {planItem.umbrella.name}</>}
@@ -1954,12 +1956,62 @@ export function RestartCard({ row, restart }) {
   )
 }
 
+function decisionFields(data) {
+  return { generation: data.card.generation, decision_revision: data.decision_revision }
+}
+
+function CardLinks({ data, send }) {
+  const row = data.card
+  const entries = Object.entries(row.links)
+  const isPull = ([name, url]) => !['feedback', 'question'].includes(name) &&
+    /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?(?:#.*)?$/.test(url)
+  const pulls = entries.filter(isPull)
+  const others = entries.filter((entry) => !isPull(entry))
+  const results = useQuery(pulls.length ? 'delivery_ci' : null, { card: row.id, ...decisionFields(data), pulls }, 60000)
+  const policy = data.project_ignore_failed_ci ? 'Ignore failures' : 'Require passing CI'
+  return (
+    <div className="gl-stack">
+      {!!pulls.length && (
+        <div className="gl-card-pulls">
+          <h3>Pull requests</h3>
+          {!results?.length && pulls.map(([key, url]) => <Link key={key} url={url} />)}
+          <DeliveryChecks results={results} />
+          {data.ci_choice && (
+            <Input
+              label="Failed CI at merge"
+              value={data.ignore_failed_ci == null ? 'default' : String(data.ignore_failed_ci)}
+              options={[['default', 'Project default · ' + policy], ['false', 'Require passing CI'], ['true', 'Ignore failures']]}
+              disabled={!!row.run && row.destination?.operation === 'merge'}
+              onChange={(v) => send('ci', { ...decisionFields(data), ignore_failed_ci: v === 'default' ? null : v === 'true' })}
+              note="Applies to this delivery. Pending checks, required approvals and branch protection still apply."
+            />
+          )}
+        </div>
+      )}
+      {!!others.length && (
+        <>
+          <h3>Task and results</h3>
+          <Pairs items={others.map(([k, url]) => [k, <Link url={url} />])} />
+        </>
+      )}
+    </div>
+  )
+}
+
 export function CardSheet({ card, target }) {
   const [selected, selectStep] = useState(target)
   const { state, open, close, act, ask, go } = useApp()
   const sessions = useRef()
   const data = useQuery('detail', { card }, 3500)
   const disk = useQuery('workspace_usage', { card }, 15000)
+  const opened = useRef()
+  useEffect(() => {
+    if (!data || opened.current === card) return
+    opened.current = card
+    if (data.card.decision_read) {
+      act('card.read', { project: data.card.project, card, ...decisionFields(data), read: false })
+    }
+  }, [card, data])
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
   const forumLink = { card, project: row.project, cardName: row.name }
@@ -2047,7 +2099,18 @@ export function CardSheet({ card, target }) {
           </Button>
         )}
       </div>
-      <h2>{row.title}</h2>
+      <div className="gl-row">
+        <h2 className="gl-grow">{row.title}</h2>
+        {row.decision_read != null && (
+          <>
+            <Tag>{row.decision_read ? 'Read' : 'Unread'}</Tag>
+            <Button tone="small" onClick={() => send('read', { ...decisionFields(data), read: !row.decision_read })}>
+              {row.decision_read ? 'Mark unread' : 'Mark read'}
+            </Button>
+          </>
+        )}
+      </div>
+      <CardLinks data={data} send={send} />
       <p>Card ID · <CardRef id={row.id} /></p>
       <p>
         {projectName(state, row.project)} · Card disk now · {cardDisk(disk, card)}
@@ -2100,8 +2163,6 @@ export function CardSheet({ card, target }) {
         target={selected?.generation === row.generation ? selected : undefined}
       />
       <NextAction row={row} queued={data.queued.length} terminal={data.terminal} />
-      <h3>Task and results</h3>
-      <Pairs items={Object.entries(row.links).map(([k, url]) => [k, <Link url={url} />])} />
       {!!row.plan?.children?.length && (
         <div className="gl-stack">
           <h3>Required work in priority order</h3>

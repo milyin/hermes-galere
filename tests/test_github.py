@@ -282,7 +282,10 @@ def test_scoped_app_on_local_https_origin(tmp_path, monkeypatch):
             api.permissions = dict(contents="read", issues="write", pull_requests="read")
             check = Apps(lambda: json.dumps({1: api.app_secret()}), http).verify(cfg)
             assert check[0]["checks"]["permissions"]["status"] == "missing"
-            assert check[0]["warning"] == "Check permissions for contents (write), pull requests (write)"
+            assert (
+                check[0]["warning"]
+                == "Check permissions for contents (write), pull requests (write), checks (read), commit statuses (read)"
+            )
             assert "fixture-grant" not in json.dumps(check)
 
 
@@ -290,13 +293,17 @@ def test_dedicated_app_check_uses_assigned_roles():
     from galere.github import permission_gaps
 
     read = dict(contents="read", issues="write", pull_requests="read")
-    assert not permission_gaps({"GitHubManager", "Reviewer"}, read)
+    ci = ["checks (read)", "commit statuses (read)"]
+    assert permission_gaps({"GitHubManager"}, read) == ["pull requests (write)", *ci]
+    manager = dict(read, pull_requests="write", checks="read", statuses="read")
+    assert not permission_gaps({"GitHubManager", "Reviewer"}, manager)
     assert not permission_gaps({"Architect", "Reviewer", "ProjectManager"}, read)
     assert permission_gaps({"Developer"}, read) == ["contents (write)", "pull requests (write)"]
     assert permission_gaps({"Reviewer"}, dict(read, issues="read")) == ["issues (write)"]
     publisher = dict(contents="write", pull_requests="write")
-    assert permission_gaps({"MergeQueue"}, publisher) == ["issues (read)"]
-    assert not permission_gaps({"MergeQueue"}, dict(publisher, issues="read"))
+    assert permission_gaps({"MergeQueue"}, publisher) == ["issues (read)", *ci]
+    assert permission_gaps({"MergeQueue"}, dict(publisher, issues="read")) == ci
+    assert not permission_gaps({"MergeQueue"}, dict(publisher, issues="read", checks="read", statuses="read"))
     assert not permission_gaps({"Custom"}, {})
 
 

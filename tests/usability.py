@@ -56,7 +56,9 @@ class BrowserHome:
         self.errors = []
         self.label = True
         self.umbrella = True
-        self.permissions = dict.fromkeys(["issues", "contents", "pull_requests"], "write")
+        self.permissions = dict(
+            issues="write", contents="write", pull_requests="write", checks="read", statuses="read"
+        )
         self.github = stack.enter_context(httpx.Client(transport=httpx.MockTransport(self.respond)))
         self.service = Service(self.store, apps=Apps(lambda: self.secret, self.github))
         self.service.projects.remote = self.reject
@@ -648,6 +650,7 @@ def prerequisites(w):
     fields = parse_qs(link.query)
     assert fields["public"] == fields["webhook_active"] == ["false"]
     assert {k for k, v in fields.items() if v == ["write"]} == {"contents", "issues", "pull_requests"}
+    assert fields["checks"] == fields["statuses"] == ["read"]
     w.root.get_by_text("Restoring a configuration backup?", exact=True).click()
     backup_only = w.field("Request only Contents access for backups")
     backup_only.check()

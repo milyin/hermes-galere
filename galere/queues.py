@@ -142,6 +142,8 @@ def _entries(tx):
             for key in dict.fromkeys(mapping.values()):
                 if paused(tx, key):
                     reasons.append("Paused · " + key)
+            if tx.option("ci-after-" + row["id"], 0) > tx.at:
+                reasons.append(row["reason"])
             if row["failures"] and not row["stop"] and row["changed"] + 30 > tx.at:
                 reasons.append(row["reason"] + " · Retry after 30 seconds")
             admitted = tx.one(
@@ -213,6 +215,7 @@ def reserve(tx, proj, card):
     )
     context = dict(
         project=project,
+        ignore_failed_ci=tx.option("ignore-ci-" + card["id"], cfg.get("ignore_failed_ci", False)),
         evidence=card["acceptance"],
         links=card["links"],
         destinations=sorted(set(card["targets"].values())),
