@@ -42,7 +42,11 @@ def reference(cfg, link, kind=None):
         raise Error("Expected a GitHub link to a configured repository")
     repo = next((r for r in cfg["resources"] if r["name"].lower() == match[1].lower()), None)
     if not repo:
-        raise Error("Repository is outside this project")
+        raise Error(
+            f"{match[1]} is outside this project. If required, add it under Project resources "
+            "with its destination branch and App. Installation access is unverified. "
+            "Use GitHub access → Find installation, then Verify access on the draft."
+        )
     return repo, match[2], int(match[3])
 
 
@@ -117,6 +121,14 @@ class Unavailable(Error):
     """Temporary failure while checking workspace evidence."""
 
 
+class MissingGrant(Error):
+    def __init__(self, repo):
+        super().__init__(
+            f"This run has no scoped grant for {repo}. Installation access is unverified. "
+            "Check the assigned App under GitHub access → Verify access."
+        )
+
+
 class GitHubResponseError(Error):
     def __init__(self, status, method, path):
         self.status = status
@@ -128,7 +140,10 @@ class GitHubResponseError(Error):
         elif status == 429:
             hint = "Wait for the GitHub rate limit to reset before retrying."
         elif status in {404, 422} and path.endswith("/access_tokens"):
-            hint = "Check the installation ID and grant this App access to the selected repositories."
+            hint = (
+                "Installation access is unverified. Check the repository names and installation ID "
+                "with GitHub access → Find installation, then Verify access."
+            )
         super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
 
 
@@ -297,7 +312,7 @@ class Apps:
                 deadline=deadline,
             )
             if not isinstance(result, dict) or not isinstance(result.get("repositories"), list):
-                raise Error("GitHub did not confirm repository access. Check again.")
+                raise Error("GitHub did not confirm repository access. Run GitHub access → Verify access.")
             names = {
                 str(r.get("full_name", "")).lower() for r in result["repositories"] if isinstance(r, dict)
             }
@@ -307,7 +322,8 @@ class Apps:
                 or not result["token"]
             ):
                 raise Error(
-                    "GitHub did not grant the requested repository scope. Check which repositories the installation can access."
+                    "GitHub did not confirm the requested repository scope. "
+                    "Check GitHub access → Find installation, then Verify access."
                 )
             token = result["token"]
             permissions = result.get("permissions")
@@ -626,7 +642,7 @@ class GitHub:
     def api(self, repo, path, method="GET", body=None):
         token = self.grants.get(repo)
         if not token:
-            raise Error("No GitHub Manager grant for " + repo)
+            raise MissingGrant(repo)
         return request(self.client, method, f"/repos/{repo}/{path}", token, body)
 
     def pages(self, repo, path, *, key=None):

@@ -362,6 +362,14 @@ Open **Projects → project name → Settings → General → Project resources*
 
 Each Worker gets a separate checkout for each repository in the [card scratch directory](CARDS.md#sessions-and-card-scratch-directories). Its prompt lists the resource types, destination branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
 
+**A task needs another repository.** Suppose a Worker sees only `acme/widget` and also needs `acme/workspace`. Each `gh` configuration covers only the project repositories assigned to that App for the role. Even `gh api installation/repositories` can omit a repository the installation already covers.
+
+1. Check **General → Project resources**. If the workspace is missing, add it to the draft with its destination branch and App.
+2. Under **GitHub access**, enter `acme/workspace` as the App’s **Lookup repository** and choose **Find installation**. Check the returned installation ID before saving, especially if other repositories share the alias.
+3. Run [**Verify access**](#review-the-connection) on the draft. If the App and permissions are ready but a label is missing, [create the missing label](#enter-repository-details). Check the destination branch, intake label and `umbrella` separately. An unverified result leaves access unresolved. Change the installation only for a confirmed gap.
+
+For existing projects, [review the workflow update](CONFIGURATION.md#upgrading-an-existing-workflow) to adopt the GitHub Manager and Worker guidance in `base_prompts.GitHubManager` and `prompt_templates.app_access`. Started cards keep their captured instructions.
+
 To assign a separate identity to the Reviewer, open **Projects → project name → Settings → GitHub access → Add App**.
 
 1. Choose a local alias such as `review`. Register a separate App or choose an existing one, enter its numeric **App ID** and select **Add to draft**.

@@ -108,6 +108,8 @@ def test_two_empty_scans_then_a_new_issue_without_a_staff_turn(tmp_path):
     replay.manager.gh.grants.clear()
     missing = replay.scan()
     assert missing["status"] == "partial" and not replay.reads
+    reason = missing["problems"]["demo/project/issues"]["reason"]
+    assert "no scoped grant for demo/project" in reason and "Verify access" in reason
     assert set(intake.preview(missing).values()) == {"unavailable"}
 
 
