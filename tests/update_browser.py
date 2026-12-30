@@ -21,6 +21,7 @@ def scenarios(w, folder=None):
     home.create(name="Handbook", resources=[dict(type="github_repository", name="team/docs")])
     home.service.projects.pause(first, False)
     calls = []
+    original = home.call
 
     async def simulate(route, body):
         action = (body or {}).get("action")
@@ -31,7 +32,9 @@ def scenarios(w, folder=None):
             response = await webapp_request(home.api, route)
             assert response.status_code == 200
             status = response.json()
-            if mode == "incomplete":
+            if mode == "malformed":
+                status["build"] = [OLD]
+            elif mode == "incomplete":
                 del status["installed_build"]
             elif mode != "current":
                 status["build"] = OLD
@@ -51,8 +54,6 @@ def scenarios(w, folder=None):
             return dict(ok=False, error="Pause refused")
         return await original(route, body)
 
-    original = home.call
-
     def open_tab(wait_for):
         calls.clear()
         with patch.object(home, "call", simulate):
@@ -66,6 +67,7 @@ def scenarios(w, folder=None):
         ("forbidden", "Access denied", [overview, status]),
         ("current", UNKNOWN, [overview, status]),
         ("incomplete", UNKNOWN, [overview, status]),
+        ("malformed", UNKNOWN, [overview, status]),
         ("status unavailable", UNKNOWN, [overview, status]),
     ):
         tab = open_tab(".gl-problem")
@@ -74,6 +76,7 @@ def scenarios(w, folder=None):
         tab.page.close()
 
     for mode in ("initial", "stale", "live"):
+        expected_writes = [("/action", "pause")] if mode == "initial" else []
         tab = open_tab(".gl-update" if mode == "stale" else ".gl-body")
         table = tab.root.get_by_role("table", name="Projects")
         if mode == "initial":
@@ -105,7 +108,7 @@ def scenarios(w, folder=None):
         tab.button("Handbook").press("Enter")
         expect(tab.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
         assert calls[-1] == gateway
-        assert [x for x in calls if x[0].endswith("/action")] in ([], [("/action", "pause")])
+        assert [x for x in calls if x[0].endswith("/action")] == expected_writes
         assert not tab.errors and not tab.failures
         tab.page.close()
 

@@ -76,8 +76,8 @@ async function staleDashboard(ctx, reply, timeoutMs) {
     } catch {
       return
     }
-    const buildId = /^[0-9a-f]{16}$/
-    if (!buildId.test(dashboard?.build) || !buildId.test(dashboard.installed_build)) return
+    const valid = (id) => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id)
+    if (dashboard?.ok === false || !valid(dashboard?.build) || !valid(dashboard.installed_build)) return
   } else if (!reply?.ok) return
   if (recoveryFor(dashboard) === 'restart') return dashboard
 }

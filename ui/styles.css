@@ -912,6 +912,10 @@
   user-select: all;
   color: var(--ink);
 }
+.gl-update .gl-flags {
+  display: inline-block;
+  max-width: 100%;
+}
 .gl-update-start {
   margin: auto;
   width: min(100%, 520px);

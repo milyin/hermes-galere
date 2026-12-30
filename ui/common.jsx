@@ -323,10 +323,11 @@ export function Message({ quiet = false }) {
                 The HTTP API is running build <code>{recovery.httpBuild}</code>. Galère has build{' '}
                 <code>{recovery.installedBuild}</code> installed. The gateway couldn’t load a matching overview.
               </p>
+              <p>Run this command in the default Hermes profile, then choose Check again.</p>
+              <code>hermes galere-check <span className="gl-flags">--refresh-http --require-http</span></code>
               <p>
-                In the default Hermes profile, run <code>hermes galere-check --refresh-http --require-http</code>,
-                then choose Check again. If the gateway itself is out of date, run{' '}
-                <code>hermes gateway restart</code> when safe and reload this tab.
+                If the gateway itself is out of date, run <code>hermes gateway restart</code> when safe and
+                reload this tab.
               </p>
             </>
           ) : recovery === 'incomplete' ? (

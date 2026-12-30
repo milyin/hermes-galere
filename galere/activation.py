@@ -318,7 +318,7 @@ def check_command(args):
         raise SystemExit("Open Galère in hermes webapp and run this check again.")
     if not matches(http, disk):
         notice = (
-            f"The standalone HTTP API is older (build {http['build']}). "
+            "The standalone HTTP API is older. "
             "If Galère won't open or you need direct HTTP access, run "
             "hermes galere-check --refresh-http --require-http."
         )
