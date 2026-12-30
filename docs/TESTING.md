@@ -217,6 +217,8 @@ python -m tests.layout --firefox
   It also opens a card in the other project and reopens the same run.
   The walk includes a Staff run, a refused start, a skip and an idle project.
   It checks token totals, stacked agent colors, both quota windows, card name selection and copying, ID copying in the card, current destinations and saved Cards settings.
+  It checks the dashed quota line, the usage and allowed percentages by keyboard, older samples with no reset time and disabling the allowance.
+  The [five-minute polling case](images/quota-polling.png) checks both lines for connected readings, breaks at a reset and missed polls, and continuity after a schedule change.
   Two approved cards at the same merge step exercise combined filters, links to the current step and the decision that produced the last outcome, and navigation to a blocking prerequisite.
   A queued card switches routes while the only Worker slot is occupied.
   The walk checks that the last outcome still links to the original check and that both previews focus the selected step.

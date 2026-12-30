@@ -422,6 +422,7 @@ class Settings(Document):
     disk_mib: int = Field(default=2048, ge=0)
     cpu_percent: int = Field(default=95, ge=0, le=100)
     cpu_temperature_c: int = Field(default=0, ge=0)
+    codex_allowance_percent: int = Field(default=0, ge=0)
     retries: int = Field(default=2, ge=0, le=10)
     detail_days: int = Field(default=30, ge=1, le=3650)
     detail_mib: int = Field(default=512, ge=1)

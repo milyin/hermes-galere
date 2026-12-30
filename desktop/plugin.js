@@ -1,4 +1,4 @@
-const GALERE_BUILD = "e71ac45c4f0cc783";
+const GALERE_BUILD = "31553d4a2e31c7ee";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -181,7 +181,8 @@ function skipReason(reason) {
     workspace_disk: "Free space on the project scratch disk was below the installation minimum.",
     workspace_unavailable: "Check the project scratch directory, mount and write permissions on the gateway.",
     cpu: "CPU usage reached the installation limit.",
-    cpu_temperature: "CPU temperature reached the installation limit."
+    cpu_temperature: "CPU temperature reached the installation limit.",
+    codex_quota: "Codex usage reached the current allowance. Check Shared statistics in Stats."
   };
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason;
 }
@@ -4777,6 +4778,9 @@ var titles = {
   floor_mib: "Available memory floor (MiB)",
   disk_floor_mib: "Free disk floor (MiB)",
   ceiling: "CPU ceiling (%)",
+  quota_window: "Codex window",
+  used_percent: "Quota used (%)",
+  threshold_percent: "Allowed so far (%)",
   cpu_percent: "CPU usage (%)",
   hottest_cpu_c: "Hottest CPU sensor (\xB0C)",
   temperature_limit_c: "CPU temperature limit (\xB0C)",
@@ -4785,6 +4789,7 @@ var titles = {
   available_mib: "Available memory (MiB)"
 };
 function reasonLabel(reason) {
+  if (reason === "codex_quota") return "Codex quota allowance reached";
   if (reason === "workspace_disk") return "Low free space on the project scratch disk";
   if (reason === "workspace_unavailable") return "Project scratch directory unavailable";
   return reason === "cpu" ? "CPU" : String(reason);
@@ -4819,7 +4824,6 @@ function taskHint(card, report, disk) {
 function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe: describe2, lines }) {
   const [selected, select] = useState9();
   const span = stats.end - stats.start;
-  const gap = 180;
   const x = (at2) => (at2 - stats.start) * 1e3 / span;
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value));
   const height = 46;
@@ -4828,16 +4832,16 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
   const limitY = y(threshold);
   const paths = React11.useMemo(() => {
     if (areas) return areas;
-    return (lines || [{ color }]).map(({ name, color: color2 }) => {
+    return (lines || [{ color }]).map(({ name, color: color2, dashed }) => {
       let d = "";
       let previous;
-      for (const [at2, value, gapBefore, channels] of points) {
+      for (const [at2, value, gapBefore, channels, maxGap = 180] of points) {
         const v = name ? channels[name] : value;
         if (v == null) {
           previous = void 0;
           continue;
         }
-        if (previous == null || gapBefore || at2 - previous > gap) d += "M" + x(at2) + " " + y(v) + "h0.3";
+        if (previous == null || gapBefore || at2 - previous > maxGap) d += "M" + x(at2) + " " + y(v) + "h0.3";
         else d += "L" + x(at2) + " " + y(v);
         previous = at2;
       }
@@ -4849,6 +4853,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
           fill: "none",
           stroke: color2,
           strokeWidth: "1.8",
+          strokeDasharray: dashed ? "5 3" : void 0,
           vectorEffect: "non-scaling-stroke",
           strokeLinejoin: "round",
           strokeLinecap: "round"
@@ -4874,7 +4879,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     }
     select(best);
   };
-  return /* @__PURE__ */ React11.createElement("div", { className: "gl-axis-row" }, /* @__PURE__ */ React11.createElement("div", null, /* @__PURE__ */ React11.createElement("b", null, caption), /* @__PURE__ */ React11.createElement("p", null, lines ? "Max " + reading : reading)), /* @__PURE__ */ React11.createElement(
+  return /* @__PURE__ */ React11.createElement("div", { className: "gl-axis-row" }, /* @__PURE__ */ React11.createElement("div", null, /* @__PURE__ */ React11.createElement("b", null, caption), /* @__PURE__ */ React11.createElement("p", null, lines && !describe2 ? "Max " + reading : reading)), /* @__PURE__ */ React11.createElement(
     "div",
     {
       className: lines ? "gl-track gl-sensor-track" : "gl-track",
@@ -5069,12 +5074,13 @@ function TokenChart({ stats, color }) {
     }
   );
 }
-function QuotaCharts({ stats }) {
+function QuotaCharts({ stats, allowance, pollMinutes }) {
   const samples = stats.samples;
   if (!samples.some((s) => s.quotas?.codex)) return null;
-  return /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("div", { className: "gl-group" }, "Codex quota remaining \xB7 shared"), ["primary", "secondary"].map((key) => {
+  return /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement("div", { className: "gl-group" }, allowance ? "Codex quota used \xB7 shared \xB7 " + count(allowance) + "% allowance" : "Codex quota remaining \xB7 shared"), ["primary", "secondary"].map((key) => {
     const points = [];
-    let minutes;
+    let minutes, reset;
+    let max = 100;
     let missing = false;
     for (const sample of samples) {
       const window2 = sample.quotas?.codex?.[key];
@@ -5082,12 +5088,19 @@ function QuotaCharts({ stats }) {
         missing = true;
         continue;
       }
-      points.push([sample.at, window2.remaining, missing || minutes !== window2.minutes]);
+      const gap = missing || minutes !== window2.minutes || reset !== window2.resets_at;
+      const values = { Used: 100 - window2.remaining, "Allowed so far": window2.threshold };
+      const cadence = sample.poll_seconds ?? (pollMinutes || 1) * 60;
+      points.push([sample.at, window2.remaining, gap, values, cadence + 15]);
+      max = Math.max(max, window2.threshold ?? 0);
+      reset = window2.resets_at;
       minutes = window2.minutes;
       missing = false;
     }
     if (!points.length && key === "secondary") return null;
     const duration2 = minutes && interval(minutes * 60);
+    const color = key === "primary" ? "var(--gl-blue)" : "var(--gl-green)";
+    const paced = allowance > 0 && points.length > 0;
     return /* @__PURE__ */ React11.createElement(
       Chart,
       {
@@ -5096,8 +5109,13 @@ function QuotaCharts({ stats }) {
         points,
         caption: "Codex " + key + (duration2 ? " \xB7 " + duration2 : ""),
         unit: "%",
-        color: key === "primary" ? "var(--gl-blue)" : "var(--gl-green)",
-        max: 100
+        color,
+        max,
+        lines: paced ? [
+          { name: "Used", color },
+          { name: "Allowed so far", color: "var(--gl-red)", dashed: true }
+        ] : void 0,
+        describe: paced ? (i) => count(points.at(i)[1]) + " % remaining" : void 0
       }
     );
   }));
@@ -5337,7 +5355,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
       name: "Timeline",
       sub: "Select a block or mark for details. Focus a lane and press Enter to inspect its events."
     },
-    /* @__PURE__ */ React11.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React11.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React11.createElement("p", null, "Select a project name on the left to fold or expand it. Within each project, use Tasks for cards, Runs for scheduled jobs and Stats for Worker slots. Press Enter or Space to toggle a heading. Use Shared statistics to hide or show token estimates, remaining quota and machine health together. Folding leaves token totals unchanged."), /* @__PURE__ */ React11.createElement("p", null, "Thin lines on a task mark status changes. Inspect one to see what changed and who initiated it. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. Overlapping Workers appear on separate tracks. Folding Tasks or Runs keeps their runs in Stats. Staff use no slots."), /* @__PURE__ */ React11.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the card name to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card scratch directory across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React11.createElement("p", null, "Lane counts include whole overlapping runs. Press Enter on a lane to inspect each turn. A question mark flags an incomplete or uncertain count in a short block. Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React11.createElement("p", null, "Machine charts show the latest value in the interval. Dashed red lines start with the current limits from Settings \u2192 System, even in earlier intervals. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values. When CPU sensors are available, the temperature chart shows each sensor and reports the hottest reading at the selected time."))),
+    /* @__PURE__ */ React11.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React11.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React11.createElement("p", null, "Select a project name on the left to fold or expand it. Within each project, use Tasks for cards, Runs for scheduled jobs and Stats for Worker slots. Press Enter or Space to toggle a heading. Use Shared statistics to hide or show token estimates, remaining quota and machine health together. Folding leaves token totals unchanged."), /* @__PURE__ */ React11.createElement("p", null, "Thin lines on a task mark status changes. Inspect one to see what changed and who initiated it. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. Overlapping Workers appear on separate tracks. Folding Tasks or Runs keeps their runs in Stats. Staff use no slots."), /* @__PURE__ */ React11.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the card name to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card scratch directory across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React11.createElement("p", null, "Lane counts include whole overlapping runs. Press Enter on a lane to inspect each turn. A question mark flags an incomplete or uncertain count in a short block. Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window. With an allowance in Settings \u2192 System, compare usage with the dashed red line showing how much is allowed so far."), /* @__PURE__ */ React11.createElement("p", null, "Machine charts show the latest value in the interval. Dashed red lines start with the current limits from Settings \u2192 System, even in earlier intervals. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values. When CPU sensors are available, the temperature chart shows each sensor and reports the hottest reading at the selected time."))),
     !stats.timeline.length && /* @__PURE__ */ React11.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React11.createElement("p", null, "No events here yet. Try a longer interval or check the project\u2019s schedules.")),
     /* @__PURE__ */ React11.createElement("div", { className: "gl-legend" }, [...colors.keys()].map((name) => /* @__PURE__ */ React11.createElement("span", { key: name }, /* @__PURE__ */ React11.createElement("i", { style: { background: color(name) } }), label(name))), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-stripe" }), "Waiting"), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-status" }), "Status change"), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-ref" }), "Refused"), /* @__PURE__ */ React11.createElement("span", null, /* @__PURE__ */ React11.createElement("i", { className: "gl-skip" }), "Skipped")),
     /* @__PURE__ */ React11.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React11.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React11.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React11.createElement("div", null, "Local time"), /* @__PURE__ */ React11.createElement("div", null, axis.map((n) => /* @__PURE__ */ React11.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), projects.map((proj) => /* @__PURE__ */ React11.createElement(
@@ -5358,7 +5376,14 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
         folded: folded.shared,
         onToggle: () => setFolded({ ...folded, shared: !folded.shared })
       },
-      () => /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React11.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React11.createElement(HealthCharts, { stats, projects, limits: state.settings }))
+      () => /* @__PURE__ */ React11.createElement(React11.Fragment, null, /* @__PURE__ */ React11.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React11.createElement(
+        QuotaCharts,
+        {
+          stats,
+          allowance: state.settings.codex_allowance_percent,
+          pollMinutes: state.cron.minutes
+        }
+      ), /* @__PURE__ */ React11.createElement(HealthCharts, { stats, projects, limits: state.settings }))
     )))
   );
 }
@@ -8835,6 +8860,12 @@ var limits = {
     null,
     "Wait when any CPU sensor reaches this temperature. Without readings, this check is skipped."
   ],
+  codex_allowance_percent: [
+    "Codex quota allowance (%)",
+    0,
+    null,
+    "At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped."
+  ],
   retries: [
     "Resend attempts",
     0,
@@ -8846,7 +8877,7 @@ var limits = {
     "Misses before repair",
     2,
     null,
-    "Skipped or failed jobs across services. Paused jobs are excluded."
+    "Skipped or failed jobs across services. Pauses and Codex quota waits are excluded."
   ],
   miss_minutes: [
     "Count misses over (minutes)",
@@ -8929,7 +8960,7 @@ function Limits() {
       name: "Machine limits and recovery",
       sub: /* @__PURE__ */ React21.createElement(React21.Fragment, null, /* @__PURE__ */ React21.createElement(Doc, { topic: "limits" }, "Machine limits"), " and ", /* @__PURE__ */ React21.createElement(Doc, { topic: "retention" }, "log retention"), " apply to all projects. Active work can finish when the machine is busy.")
     },
-    /* @__PURE__ */ React21.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React21.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React21.createElement("div", null, /* @__PURE__ */ React21.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React21.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("global_slots", "memory_mib", "disk_mib", "cpu_percent", "cpu_temperature_c"), /* @__PURE__ */ React21.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React21.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React21.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React21.createElement(React21.Fragment, null, /* @__PURE__ */ React21.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React21.createElement(
+    /* @__PURE__ */ React21.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React21.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React21.createElement("div", null, /* @__PURE__ */ React21.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React21.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("global_slots", "memory_mib", "disk_mib"), fields("cpu_percent", "cpu_temperature_c", "codex_allowance_percent"), /* @__PURE__ */ React21.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React21.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React21.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React21.createElement(React21.Fragment, null, /* @__PURE__ */ React21.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React21.createElement(
       Input,
       {
         label: "Technician scheduled prompt",
