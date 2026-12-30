@@ -44,7 +44,18 @@ SCOPED_FOLLOW_UPS = (
     "github_connection",
     "github_timeout",
 )
+APPROVAL_FOLLOW_UPS = (
+    "github_formal",
+    "github_fresh_review",
+    "github_after_closure",
+    "github_scope_reply",
+    "github_fresh_approval",
+    "github_separate_review",
+    "github_missing_scope",
+    "github_renew_review",
+)
 MANAGER_FOLLOW_UPS = (
+    *APPROVAL_FOLLOW_UPS,
     "github_targets",
     "github_child",
     "github_assessment",
@@ -219,7 +230,8 @@ WORKFLOWS = {
     5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
     6: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA, "reply_draft_delivery": ()},
 }
-WORKFLOWS[7] = {**WORKFLOWS[6], **MANAGERS}
+WORKFLOWS[7] = {**WORKFLOWS[6], **{k: v for k, v in MANAGERS.items() if k not in APPROVAL_FOLLOW_UPS}}
+WORKFLOWS[8] = {**WORKFLOWS[6], **MANAGERS}
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
 OLLAMA_FILE = "ollama-v1.md"

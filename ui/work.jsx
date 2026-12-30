@@ -1665,6 +1665,30 @@ function assigned(row, cfg, publication, signal) {
   return names.size === 1 ? [...names][0] : 'the assigned Worker'
 }
 
+function ApprovalReply({ url, text, pull }) {
+  const { announce } = useApp()
+  const field = useRef()
+  async function copyApproval() {
+    try {
+      await navigator.clipboard.writeText(text)
+      announce({ text: 'Approval copied. Post it as a new comment on GitHub.' })
+    } catch {
+      field.current.focus()
+      window.getSelection()?.selectAllChildren(field.current)
+      announce({ text: 'Approval selected. Press Ctrl+C or ⌘C to copy.' })
+    }
+  }
+  return (
+    <div className="gl-stack gl-approval-reply">
+      <div className="gl-row">
+        <Button tone="small" onClick={copyApproval}>Copy approval</Button>
+        <span>Post as a new comment on <Link url={url}>{pull ? url.split('github.com/')[1] : 'the issue'}</Link>.</span>
+      </div>
+      <code ref={field} tabIndex={0}>{text}</code>
+    </div>
+  )
+}
+
 function NextAction({ row, queued, terminal }) {
   const { project, state, live } = useApp()
   const owner = state.projects.find((p) => p.id === row.project)
@@ -1794,6 +1818,10 @@ function NextAction({ row, queued, terminal }) {
         {operation === 'subtasks' && <Doc topic="planning">Planning and independent review</Doc>}
         {report && <Doc topic="reports">How report decisions work</Doc>}
       </div>
+      {(!row.objective_closure || row.objective_closure.reason) &&
+        Object.entries(row.approval_replies || {}).map(([url, text]) => (
+          <ApprovalReply key={url} url={url} text={text} pull={wait === 'delivery'} />
+        ))}
       {wait === 'objective' && (
         <div className="gl-row">
           <Link url={row.source}>Open umbrella issue</Link>

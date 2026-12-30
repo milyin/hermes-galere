@@ -697,7 +697,11 @@ def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
 
 def earlier_workflow(current, version):
     header, templates = current.split("\nprompt_templates:")
-    header = header.replace("version: 7", f"version: {version}", 1)
+    header = header.replace("version: 8", f"version: {version}", 1)
+    if version == 8:
+        return current
+    if version == 7:
+        return header + "\nprompt_templates:" + templates.split("\n  # Approval recovery")[0].rstrip() + "\n"
     if version == 1:
         return header
     templates = templates.split("\n  # Project managers.")[0].rstrip() + "\n"
@@ -819,7 +823,7 @@ def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path,
     assert "Our Forum policy" in before and "Our Forum policy" in after
     cfg = config(lab)["config"]
     assert cfg["workers"]["Reviewer"]["prompt"] == "Local review"
-    assert prompt_templates.workflow_version(cfg["prompt_templates"]) == 7
+    assert prompt_templates.workflow_version(cfg["prompt_templates"]) == 8
     if version == 6:
         assert cfg["prompt_templates"]["reply_draft_delivery"] == "Our draft correction"
     assert not lab.operator("sync")
@@ -921,7 +925,7 @@ def test_upgrade_keeps_local_guidance_and_archived_worker_text_until_save(tmp_pa
     save(lab, dict(saved, workflow=merged), merged={"workflow": draft["template"]})
     assert edit(lab, "updates") is None
     templates = config(lab)["config"]["prompt_templates"]
-    assert prompt_templates.workflow_version(templates) == 7
+    assert prompt_templates.workflow_version(templates) == 8
     assert local.items() <= templates.items()
     assert "Pick a result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
     with lab.store.transaction(read=True) as tx:

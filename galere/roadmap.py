@@ -43,6 +43,11 @@ def fingerprint(*items):
     return hashlib.sha256(encode(items).encode()).hexdigest()
 
 
+def scope_revision(record):
+    """Issue and PR titles can carry instructions just like their descriptions."""
+    return fingerprint(record.get("title"), record["body"])
+
+
 def marker(label):
     return "Galère plan / " + label
 
@@ -336,6 +341,24 @@ def matches_review(saved, report, plan):
     )
 
 
+def _timestamp(value):
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        raise ValueError
+    return stamp
+
+
+def after_closure(issue, reply, *, strict=True):
+    """An edit to an old reply cannot override a later closure."""
+    try:
+        closed = _timestamp(issue.get("closed_at"))
+        created = reply.get("created_at") if strict else reply.get("created_at") or edited(reply)
+        return _timestamp(created) > closed
+    except (TypeError, ValueError):
+        # A Manager can assess prose when the closure time is unavailable.
+        return not strict
+
+
 def closure(issue, report, operator):
     """Describe the current closure for the card. Only live GitHub reads can authorize it."""
     if issue.get("state") != "closed":
@@ -348,21 +371,15 @@ def closure(issue, report, operator):
     if not closer or closer.casefold() != operator:
         return {"reason": "GitHub does not show a closure by the configured operator."}
 
-    def timestamp(value):
-        stamp = datetime.fromisoformat(value)
-        if stamp.tzinfo is None:
-            raise ValueError
-        return stamp
-
     try:
-        closed = timestamp(issue.get("closed_at"))
-        reviewed = timestamp(edited(report))
+        closed = _timestamp(issue.get("closed_at"))
+        reviewed = _timestamp(edited(report))
         if closed < reviewed:
             return {"reason": "The umbrella was closed before the latest review."}
         if closed == reviewed:
             return {"reason": "The closure and latest review happened in the same second."}
         if any(
-            actor(note) == operator and timestamp(edited(note)) >= closed for note in issue["comments_log"]
+            actor(note) == operator and _timestamp(edited(note)) >= closed for note in issue["comments_log"]
         ):
             return {"reason": "An operator comment may supersede the closure."}
     except (TypeError, ValueError):

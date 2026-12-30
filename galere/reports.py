@@ -19,6 +19,7 @@ from .github import (
     report_only,
     signed_by,
 )
+from .prompt_templates import diagnostic
 from .store import Error
 
 
@@ -81,7 +82,9 @@ def _publication(manager, row, issue, run=None, refs=None):
         _attribution(run, repo, proposal)
     else:
         manager._signed(row, "Architect", repo, [proposal])
-    return dict(report=_version(report), proposal=_version(proposal))
+    return dict(
+        report=_version(report), proposal=_version(proposal), task_revision=roadmap.scope_revision(issue)
+    )
 
 
 def _attribution(run, repo, note):
@@ -94,7 +97,9 @@ def current(manager, row, issue):
     with manager.store.transaction(read=True) as tx:
         saved = tx.option("proposal-" + row["id"])
     if not saved or saved != _publication(manager, row, issue):
-        raise AgreementFollowUp("github_decide_again", "The report or proposal changed.")
+        raise AgreementFollowUp(
+            "github_decide_again", "The report or proposal changed, or the task was edited."
+        )
     return saved
 
 
@@ -136,7 +141,7 @@ def reconcile(manager, table):
                     and latest["links"] == row["links"]
                     and latest["generation"] == row["generation"]
                 ):
-                    cards.discuss(tx, latest, reason=str(exc))
+                    cards.discuss(tx, latest, reason=diagnostic(exc) or "The proposal is no longer current.")
 
 
 def _active(manager, run):
@@ -164,6 +169,8 @@ def preflight(manager, run):
     row = _active(manager, run)
     issue = manager.gh.issue(row["source"])
     if run["config"]["report_stage"] == "apply":
+        if issue["state"] == "closed" and issue.get("state_reason") == "not_planned":
+            raise InvalidAgreement("The report was closed as not planned. Revisit the proposal on the issue.")
         accepted = row["acceptance"]
         if not accepted or decision(manager, row, issue, accepted["comment"]) != accepted:
             raise InvalidAgreement("The operator’s decision changed. Revisit the proposal on the issue.")
@@ -184,6 +191,7 @@ def before_turn(manager, run):
     row, issue = preflight(manager, run)
     if run["config"]["report_stage"] == "review":
         report = _version(_note(issue, row["links"]["report"]))
+        task_revision = roadmap.scope_revision(issue)
         # A signature can be identical across card generations. Remember which
         # comments already existed before the first attempt, using GitHub links
         # rather than comparing the gateway clock with the forge's clock.
@@ -193,8 +201,17 @@ def before_turn(manager, run):
                 raise Error("This review was cancelled or superseded.")
             key = "proposal-" + row["id"]
             snapshot = tx.option(key)
-            if not snapshot or snapshot.get("report") != report or "existing" not in snapshot:
-                snapshot = {"report": report, "existing": [c["html_url"] for c in issue["comments_log"]]}
+            if (
+                not snapshot
+                or snapshot.get("report") != report
+                or snapshot.get("task_revision") != task_revision
+                or "existing" not in snapshot
+            ):
+                snapshot = dict(
+                    report=report,
+                    task_revision=task_revision,
+                    existing=[c["html_url"] for c in issue["comments_log"]],
+                )
                 tx.set_option(key, snapshot)
             # A resend can recover an answer published after this snapshot.
             # A new discussion or restart clears it. Successful review replaces
@@ -254,6 +271,8 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
             raise Error(str(exc)) from exc
         if not original or proof["report"] != original["report"]:
             raise InvalidAgreement("The report changed while the Architect was reviewing it.")
+        if proof["task_revision"] != original.get("task_revision"):
+            raise InvalidAgreement("The task changed while the Architect was reviewing the report.")
         if refs["proposal"] in original["existing"]:
             raise Error(
                 "Publish a new proposal on the original issue for this review. The previous discussion is over."

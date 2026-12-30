@@ -173,7 +173,7 @@ def test_confirm_with_lagging_pr_base(tmp_path, monkeypatch, path, refresh):
             assert tx.option("checked-merge-" + card, {})[PR] == ["main", repo.base, repo.head]
 
 
-@pytest.mark.parametrize("race", ["head", "target", "body", "retarget", "parent", "hold", "access"])
+@pytest.mark.parametrize("race", ["head", "target", "title", "body", "retarget", "parent", "hold", "access"])
 def test_do_not_act_on_obsolete_or_incomplete_conflict_evidence(tmp_path, monkeypatch, race):
     repo = Repo(tmp_path / "repo", conflict="src.txt")
     lab, card, pull = review(tmp_path, monkeypatch, repo)
@@ -188,8 +188,8 @@ def test_do_not_act_on_obsolete_or_incomplete_conflict_evidence(tmp_path, monkey
             pull["head"]["sha"] = "c" * 40
         elif race == "target":
             lab.forge.targets[REPO] = "d" * 40
-        elif race == "body":
-            pull["body"] = "Different task"
+        elif race in {"title", "body"}:
+            pull[race] = "Different task"
         elif race == "retarget":
             pull["base"]["ref"] = "release"
         elif race == "parent":

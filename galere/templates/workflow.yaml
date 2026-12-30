@@ -1,4 +1,4 @@
-version: 7
+version: 8
 
 # Role prompts set goals across all assignments. App identities belong in project.yaml.
 workers:
@@ -805,7 +805,7 @@ prompt_templates:
   github_help_feedback: |-
     card, evidence (operator feedback permalink), optional worker in snapshot. When destination.wait is proposal, send corrections, rejection or questions to the Architect.
   github_help_confirm: |-
-    card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For an umbrella, omit comment if the operator closed it as completed after the latest successful review. Otherwise supply a fresh approval comment, even on a closed issue. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.
+    card. Check current operator PR reviews after the latest push. For a queued or landed approval missing scope, call without comment. If independent evidence is missing, pass renew_review=true once and wait for fresh acceptance before requesting the reply again. Check superseded attempts and the whole discussion. Ask the operator to verify the task and every PR and post the exact reply on the task, then pass its permalink as comment. After a typo or stale reply, repeat without comment for a new line. Respect holds and dismissals. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For an umbrella, omit comment if the operator closed it as completed after the latest successful review. Otherwise supply a fresh approval comment, even on a closed issue. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.
   github_help_close: |-
     card. Verify landing first.
   project_help_configure: |-
@@ -956,3 +956,21 @@ prompt_templates:
     Create the intake label or select an existing label.
   github_umbrella_label: |-
     Create the umbrella label so the Architect can maintain project plans.
+
+  # Approval recovery
+  github_formal: |-
+    Obtain formal approval after the current branch push.
+  github_fresh_review: |-
+    Request a fresh review.
+  github_after_closure: |-
+    Obtain a fresh operator reply after the umbrella closure.
+  github_scope_reply: |-
+    Check the discussion and request the current scope reply again.
+  github_fresh_approval: |-
+    Request fresh approval.
+  github_separate_review: |-
+    Request the independent review separately from operator confirmation.
+  github_missing_scope: |-
+    Use confirm to request a fresh operator scope reply.
+  github_renew_review: |-
+    Call confirm with renew_review=true and wait for fresh acceptance.

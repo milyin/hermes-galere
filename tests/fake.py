@@ -63,9 +63,10 @@ def begin_turn(store, run, gh):
         and run["purpose"] != "dialogue"
         and steps.has(run["config"], "delivery", "review")
     ):
-        Manager(store, run["project"], gh, run["context"]["project"]).before_delivery(run, lambda: None)
-    if run["context"].get("fresh_review"):
-        Manager(store, run["project"], gh, run["context"]["project"]).before_review(run)
+        manager = Manager(store, run["project"], gh, run["context"]["project"])
+        manager.before_delivery(run, lambda: None)
+        if steps.has(run["config"], "review"):
+            run["original"] = manager.before_review(run)
     report = run["config"].get("report_stage")
     assess = "assessment" in run["context"] and "publications" in run["config"]
     if run["purpose"] == "dialogue" or not (report or assess):
@@ -177,9 +178,10 @@ class Forge:
             url,
             "Refs " + issue + "\n" + prompts.signature(run),
             state="open",
+            title="Example delivery",
             merged=False,
             mergeable=True,
-            head=dict(sha=head),
+            head=dict(sha=head, pushed_at="2026-03-01T09:00:00Z"),
             base=dict(ref=base),
             reviews=[],
             comments_log=[],
@@ -200,7 +202,13 @@ class Forge:
     def approve(self, actor="operator", url=PR, head=HEAD):
         reviews = self.pulls[url]["reviews"]
         reviews.append(
-            item(actor, url + "#pullrequestreview-" + str(len(reviews) + 1), state="APPROVED", commit_id=head)
+            item(
+                actor,
+                url + "#pullrequestreview-" + str(len(reviews) + 1),
+                state="APPROVED",
+                commit_id=head,
+                submitted_at="2026-03-01T12:00:00Z",
+            )
         )
 
     def merge(self, run, url=PR, head=HEAD):
