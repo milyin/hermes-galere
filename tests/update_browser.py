@@ -1,0 +1,114 @@
+"""Reopen Projects after an older dashboard rejects the installed settings."""
+
+import asyncio
+from unittest.mock import patch
+
+from playwright.sync_api import expect
+
+from galere import api
+
+from .fake import webapp_request
+from .projects_browser import tab_to
+from .usability import Walk, run_browser_tasks
+
+UNKNOWN = "Remove the unrecognized field. Check the project document format."
+OLD = "a" * 16
+
+
+def scenarios(w, folder=None):
+    home = w.home
+    first = home.create(name="Portside")
+    home.create(name="Handbook", resources=[dict(type="github_repository", name="team/docs")])
+    home.service.projects.pause(first, False)
+    calls = []
+
+    async def simulate(route, body):
+        action = (body or {}).get("action")
+        calls.append((route, action))
+        if route == "/status":
+            if mode in ("status unavailable", "forbidden"):
+                raise ConnectionError
+            response = await webapp_request(home.api, route)
+            assert response.status_code == 200
+            status = response.json()
+            if mode == "incomplete":
+                del status["installed_build"]
+            elif mode != "current":
+                status["build"] = OLD
+            return status
+        if route == "/view" and action == "overview":
+            if mode == "offline":
+                raise ConnectionError
+            if mode == "forbidden":
+                return dict(ok=False, error="Access denied")
+            if mode != "initial":
+                return dict(ok=False, error=UNKNOWN, fields={"config": UNKNOWN})
+        if route == "/rpc/view":
+            if mode == "stale":
+                return dict(ok=False, error=UNKNOWN)
+            return await asyncio.to_thread(api.webapp_rpc, dict(route="view", body=body))
+        if route.endswith("/action"):
+            return dict(ok=False, error="Pause refused")
+        return await original(route, body)
+
+    original = home.call
+
+    def open_tab(wait_for):
+        calls.clear()
+        with patch.object(home, "call", simulate):
+            return Walk(w.page.context, home, w.script, w.shots, wait_for=wait_for)
+
+    overview = ("/view", "overview")
+    status = ("/status", None)
+    gateway = ("/rpc/view", "overview")
+    for mode, error, expected in (
+        ("offline", "No response from Galère", [overview]),
+        ("forbidden", "Access denied", [overview, status]),
+        ("current", UNKNOWN, [overview, status]),
+        ("incomplete", UNKNOWN, [overview, status]),
+        ("status unavailable", UNKNOWN, [overview, status]),
+    ):
+        tab = open_tab(".gl-problem")
+        expect(tab.root.get_by_role("alert")).to_contain_text(error)
+        assert calls == expected, (mode, calls)
+        tab.page.close()
+
+    for mode in ("initial", "stale", "live"):
+        tab = open_tab(".gl-update" if mode == "stale" else ".gl-body")
+        table = tab.root.get_by_role("table", name="Projects")
+        if mode == "initial":
+            assert calls == [overview]
+            mode = "live"
+            table.get_by_role("button", name="Pause project").press("Enter")
+            tab.contains("Pause refused")
+            assert calls == [overview, ("/action", "pause")]
+            tab.button("Refresh").press("Enter")
+        elif mode == "stale":
+            alert = tab.root.get_by_role("alert")
+            expect(alert).to_contain_text(OLD)
+            expect(alert).to_contain_text(api.LOADED_BUILD)
+            expect(alert).to_contain_text("hermes galere-check --refresh-http --require-http")
+            expect(alert).to_contain_text("hermes gateway restart")
+            expect(alert).not_to_contain_text(UNKNOWN)
+            expect(table).to_have_count(0)
+            tab.page.set_viewport_size(dict(width=390, height=660))
+            tab_to(tab.page.keyboard, tab.button("Check again"))
+            tab.audit("stale-http")
+            if folder:
+                alert.screenshot(path=folder / "stale-http.png")
+            assert calls == [overview, status, gateway]
+            mode = "live"
+            tab.page.keyboard.press("Enter")
+        expect(table).to_contain_text("Portside")
+        expect(table).to_contain_text("Handbook")
+        assert calls[-3:] == [overview, status, gateway], calls
+        tab.button("Handbook").press("Enter")
+        expect(tab.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
+        assert calls[-1] == gateway
+        assert [x for x in calls if x[0].endswith("/action")] in ([], [("/action", "pause")])
+        assert not tab.errors and not tab.failures
+        tab.page.close()
+
+
+if __name__ == "__main__":
+    run_browser_tasks(scenarios, __doc__)

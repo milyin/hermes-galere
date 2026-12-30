@@ -35,6 +35,7 @@ from .queues_browser import scenarios as merge_queues
 from .stats_browser import check_quota_polling
 from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
 from .token_stats_browser import forum_turns, standalone
+from .update_browser import scenarios as overview_recovery
 from .usability import browser
 
 
@@ -1238,3 +1239,5 @@ if __name__ == "__main__":
         quiet_host(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         stalled_cards(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        overview_recovery(browser(stack, pw, target, Path(tmp)), args.output)

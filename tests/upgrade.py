@@ -136,17 +136,29 @@ def check_page(native, page, build, label, shots, *, reload=False):
     with document_requests(page) as request_for:
         automatic = request_for("action", "check_prerequisites")
         http = []
+        statuses = []
         rpc = observe_gateway(page)
 
         def collect(response):
             if automatic(response):
                 http.append(response)
+            if urlsplit(response.url).path.endswith("/api/plugins/galere/status"):
+                statuses.append(response)
 
         page.on("response", collect)
         try:
             with page.expect_response(request_for("view", "overview"), timeout=60000) as initial:
                 app = open_galere(native, page, reload=reload)
-            mounted = value(initial.value)
+            if label == "repair-new-browser" and initial.value.json().get("ok") is False:
+                assert initial.value.status == 200 and initial.value.json().get("fields")
+                expect(app.get_by_role("table", name="Prerequisites")).to_be_visible(timeout=60000)
+                (probe,) = statuses
+                assert probe.request.method == "GET" and probe.status == 200
+                mounted = probe.json()
+                assert mounted["build"] != mounted["installed_build"] == build
+                print("PASS old HTTP overview refused settings, status confirmed stale build", flush=True)
+            else:
+                mounted = value(initial.value)
             return verify_setup(native, app, page, build, label, shots, mounted, http, rpc)
         finally:
             page.remove_listener("response", collect)
@@ -454,6 +466,12 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
                 assert verify_disk() == build
                 check_page(native, page, build, "fresh-reinstalled", shots, reload=True)
             page.context.close()
+            if case == "repair":
+                # A pre-allowance API can still serve status but rejects the new settings.
+                from galere.store import Store
+
+                with Store(agent / "plugin-data/galere").transaction() as tx:
+                    tx.set_option("settings", {**tx.option("settings", {}), "codex_allowance_percent": 75})
             page = webapp_context(native, browser).new_page()
             direct = check_page(native, page, build, case + "-new-browser", shots)
             page.context.close()

@@ -317,6 +317,18 @@ export function Message({ quiet = false }) {
           <strong>Finish updating Galère</strong>
           {recovery === 'reload' ? (
             <p>This tab is using the previous version. Reload the tab to continue.</p>
+          ) : recovery.httpBuild ? (
+            <>
+              <p>
+                The HTTP API is running build <code>{recovery.httpBuild}</code>. Galère has build{' '}
+                <code>{recovery.installedBuild}</code> installed. The gateway couldn’t load a matching overview.
+              </p>
+              <p>
+                In the default Hermes profile, run <code>hermes galere-check --refresh-http --require-http</code>,
+                then choose Check again. If the gateway itself is out of date, run{' '}
+                <code>hermes gateway restart</code> when safe and reload this tab.
+              </p>
+            </>
           ) : recovery === 'incomplete' ? (
             <p>
               Wait for the installation to finish. If this message stays, check the installed files with{' '}

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "aca378612da18cf9";
+const GALERE_BUILD = "418a57fe35183bf7";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -317,7 +317,7 @@ function Problem({ children }) {
 function Message({ quiet = false }) {
   const { notice, announce, recovery, state, retryRead, operation, pending } = useApp();
   if (recovery)
-    return /* @__PURE__ */ React.createElement("div", { className: "gl-update" + (state ? "" : " gl-update-start"), role: "alert" }, /* @__PURE__ */ React.createElement("div", { className: "gl-stack" }, !state && /* @__PURE__ */ React.createElement(Brand, null), /* @__PURE__ */ React.createElement("strong", null, "Finish updating Gal\xE8re"), recovery === "reload" ? /* @__PURE__ */ React.createElement("p", null, "This tab is using the previous version. Reload the tab to continue.") : recovery === "incomplete" ? /* @__PURE__ */ React.createElement("p", null, "Wait for the installation to finish. If this message stays, check the installed files with", " ", /* @__PURE__ */ React.createElement("code", null, "hermes galere-check"), ".") : /* @__PURE__ */ React.createElement("p", null, "The Hermes gateway is still serving an older Gal\xE8re API. If it stays on this version, wait until it\u2019s safe to interrupt other work. Run ", /* @__PURE__ */ React.createElement("code", null, "hermes gateway restart"), " on the gateway machine, then reload this tab."), state && /* @__PURE__ */ React.createElement("p", null, "Changes are paused. Copy any unsaved edits before reloading."), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "gl-btn", onClick: retryRead }, "Check again"), /* @__PURE__ */ React.createElement(Doc, { topic: "update" }, "How to verify an update"))));
+    return /* @__PURE__ */ React.createElement("div", { className: "gl-update" + (state ? "" : " gl-update-start"), role: "alert" }, /* @__PURE__ */ React.createElement("div", { className: "gl-stack" }, !state && /* @__PURE__ */ React.createElement(Brand, null), /* @__PURE__ */ React.createElement("strong", null, "Finish updating Gal\xE8re"), recovery === "reload" ? /* @__PURE__ */ React.createElement("p", null, "This tab is using the previous version. Reload the tab to continue.") : recovery.httpBuild ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", null, "The HTTP API is running build ", /* @__PURE__ */ React.createElement("code", null, recovery.httpBuild), ". Gal\xE8re has build", " ", /* @__PURE__ */ React.createElement("code", null, recovery.installedBuild), " installed. The gateway couldn\u2019t load a matching overview."), /* @__PURE__ */ React.createElement("p", null, "In the default Hermes profile, run ", /* @__PURE__ */ React.createElement("code", null, "hermes galere-check --refresh-http --require-http"), ", then choose Check again. If the gateway itself is out of date, run", " ", /* @__PURE__ */ React.createElement("code", null, "hermes gateway restart"), " when safe and reload this tab.")) : recovery === "incomplete" ? /* @__PURE__ */ React.createElement("p", null, "Wait for the installation to finish. If this message stays, check the installed files with", " ", /* @__PURE__ */ React.createElement("code", null, "hermes galere-check"), ".") : /* @__PURE__ */ React.createElement("p", null, "The Hermes gateway is still serving an older Gal\xE8re API. If it stays on this version, wait until it\u2019s safe to interrupt other work. Run ", /* @__PURE__ */ React.createElement("code", null, "hermes gateway restart"), " on the gateway machine, then reload this tab."), state && /* @__PURE__ */ React.createElement("p", null, "Changes are paused. Copy any unsaved edits before reloading."), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "gl-btn", onClick: retryRead }, "Check again"), /* @__PURE__ */ React.createElement(Doc, { topic: "update" }, "How to verify an update"))));
   if (!quiet && pending && operation?.state === "running")
     return /* @__PURE__ */ React.createElement("div", { className: "gl-message gl-running" }, /* @__PURE__ */ React.createElement("span", { className: "gl-grow", role: "status" }, operation.name, "\u2026"), /* @__PURE__ */ React.createElement(LogLink, { action: operation.action }));
   if (!notice) return null;
@@ -9294,6 +9294,19 @@ function recoveryFor(overview) {
   if (overview.build !== overview.installed_build) return "restart";
   return overview.build !== GALERE_BUILD ? "reload" : "";
 }
+async function staleDashboard(ctx, reply, timeoutMs) {
+  let dashboard = reply?.value;
+  if (reply?.ok === false && !reply.recovery) {
+    try {
+      dashboard = await ctx.rest("/status", { method: "GET", timeoutMs });
+    } catch {
+      return;
+    }
+    const buildId = /^[0-9a-f]{16}$/;
+    if (!buildId.test(dashboard?.build) || !buildId.test(dashboard.installed_build)) return;
+  } else if (!reply?.ok) return;
+  if (recoveryFor(dashboard) === "restart") return dashboard;
+}
 async function ownerRequest(route, body, timeoutMs) {
   if (route === "github-key" || [
     "check_update",
@@ -9384,17 +9397,23 @@ function App({ ctx, selection }) {
       const gateway = () => host2.request("plugin.galere.webapp", { route, body }, timeoutMs);
       if (direct.current) return gateway();
       const reply = await ctx.rest("/" + route, { method: "POST", body, timeoutMs });
-      if (route === "view" && body.action === "overview" && reply?.ok && recoveryFor(reply.value) === "restart") {
-        try {
-          const live2 = await gateway();
-          if (live2?.ok && live2.value?.build && live2.value.build === live2.value.installed_build) {
-            direct.current = true;
-            return live2;
-          }
-        } catch {
+      if (route !== "view" || body.action !== "overview") return reply;
+      const dashboard = await staleDashboard(ctx, reply, timeoutMs);
+      if (!dashboard) return reply;
+      const installed = dashboard.installed_build;
+      try {
+        const live2 = await gateway();
+        if (live2?.ok && live2.value?.build === installed && live2.value.installed_build === installed) {
+          direct.current = installed === GALERE_BUILD;
+          return live2;
         }
+      } catch {
       }
-      return reply;
+      return {
+        ok: false,
+        error: "The Gal\xE8re HTTP API differs from the installed build.",
+        recovery: { httpBuild: dashboard.build, installedBuild: installed }
+      };
     },
     [ctx]
   );
@@ -9438,9 +9457,10 @@ function App({ ctx, selection }) {
           { log: log2 }
         );
       }
-      if (res?.recovery) update(res.recovery);
+      if (res?.recovery && action !== "overview") update(res.recovery);
       if (!res?.ok)
         throw Object.assign(new Error(res?.error || "Hermes could not reach Gal\xE8re. Refresh and retry."), {
+          recovery: res?.recovery,
           fields: res?.fields,
           checks: res?.checks,
           log: log2
@@ -9490,7 +9510,10 @@ function App({ ctx, selection }) {
         setState(data);
       }
     } catch (e) {
-      if (n === seq.current) warn(e.message);
+      if (n === seq.current) {
+        if (e.recovery) update(e.recovery);
+        warn(e.recovery ? "" : e.message);
+      }
     } finally {
       clearTimeout(slow);
     }
