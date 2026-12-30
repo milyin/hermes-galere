@@ -629,7 +629,7 @@ function PromptTemplates({ workflow }) {
   return (
     <Panel
       name="Conditional prompts"
-      sub="Edit shared Worker instructions and defaults. Started cards keep the version they received at first dispatch."
+      sub="Edit instructions for this project’s Workers and managers. Started cards and reserved turns keep their saved text."
     >
       <div className="gl-pad gl-stack">
         <Input

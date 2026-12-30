@@ -1,4 +1,4 @@
-const GALERE_BUILD = "adea3033fbe9b098";
+const GALERE_BUILD = "cc5dfb763f54702e";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -6691,7 +6691,7 @@ function PromptTemplates({ workflow }) {
     Panel,
     {
       name: "Conditional prompts",
-      sub: "Edit shared Worker instructions and defaults. Started cards keep the version they received at first dispatch."
+      sub: "Edit instructions for this project\u2019s Workers and managers. Started cards and reserved turns keep their saved text."
     },
     /* @__PURE__ */ React15.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React15.createElement(
       Input,
