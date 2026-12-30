@@ -314,8 +314,10 @@ export function Message({ quiet = false }) {
       <div className={'gl-update' + (state ? '' : ' gl-update-start')} role="alert">
         <div className="gl-stack">
           {!state && <Brand />}
-          <strong>Finish updating Galère</strong>
-          {recovery === 'reload' ? (
+          <strong>{recovery.overviewError ? 'Couldn’t load the overview' : 'Finish updating Galère'}</strong>
+          {recovery.overviewError ? (
+            <p>{recovery.overviewError}</p>
+          ) : recovery === 'reload' ? (
             <p>This tab is using the previous version. Reload the tab to continue.</p>
           ) : recovery.httpBuild ? (
             <>
@@ -345,9 +347,13 @@ export function Message({ quiet = false }) {
           {state && <p>Changes are paused. Copy any unsaved edits before reloading.</p>}
           <div className="gl-row">
             <button type="button" className="gl-btn" onClick={retryRead}>
-              Check again
+              {recovery.overviewError ? 'Try again' : 'Check again'}
             </button>
-            <Doc topic="update">How to verify an update</Doc>
+            {recovery.overviewError ? (
+              <Doc topic="troubleshooting">Troubleshooting</Doc>
+            ) : (
+              <Doc topic="update">How to verify an update</Doc>
+            )}
           </div>
         </div>
       </div>

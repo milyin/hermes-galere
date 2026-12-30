@@ -1,4 +1,4 @@
-const GALERE_BUILD = "5958762f4b5404bb";
+const GALERE_BUILD = "b1c44999d50d3c19";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -317,7 +317,7 @@ function Problem({ children }) {
 function Message({ quiet = false }) {
   const { notice, announce, recovery, state, retryRead, operation, pending } = useApp();
   if (recovery)
-    return /* @__PURE__ */ React.createElement("div", { className: "gl-update" + (state ? "" : " gl-update-start"), role: "alert" }, /* @__PURE__ */ React.createElement("div", { className: "gl-stack" }, !state && /* @__PURE__ */ React.createElement(Brand, null), /* @__PURE__ */ React.createElement("strong", null, "Finish updating Gal\xE8re"), recovery === "reload" ? /* @__PURE__ */ React.createElement("p", null, "This tab is using the previous version. Reload the tab to continue.") : recovery.httpBuild ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", null, "The HTTP API is running build ", /* @__PURE__ */ React.createElement("code", null, recovery.httpBuild), ". Gal\xE8re has build", " ", /* @__PURE__ */ React.createElement("code", null, recovery.installedBuild), " installed. The gateway couldn\u2019t load a matching overview."), /* @__PURE__ */ React.createElement("p", null, "Run this command in the default Hermes profile, then choose Check again."), /* @__PURE__ */ React.createElement("code", null, "hermes galere-check ", /* @__PURE__ */ React.createElement("span", { className: "gl-flags" }, "--refresh-http --require-http")), /* @__PURE__ */ React.createElement("p", null, "If the gateway itself is out of date, run ", /* @__PURE__ */ React.createElement("code", null, "hermes gateway restart"), " when safe and reload this tab.")) : recovery === "incomplete" ? /* @__PURE__ */ React.createElement("p", null, "Wait for the installation to finish. If this message stays, check the installed files with", " ", /* @__PURE__ */ React.createElement("code", null, "hermes galere-check"), ".") : /* @__PURE__ */ React.createElement("p", null, "The Hermes gateway is still serving an older Gal\xE8re API. If it stays on this version, wait until it\u2019s safe to interrupt other work. Run ", /* @__PURE__ */ React.createElement("code", null, "hermes gateway restart"), " on the gateway machine, then reload this tab."), state && /* @__PURE__ */ React.createElement("p", null, "Changes are paused. Copy any unsaved edits before reloading."), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "gl-btn", onClick: retryRead }, "Check again"), /* @__PURE__ */ React.createElement(Doc, { topic: "update" }, "How to verify an update"))));
+    return /* @__PURE__ */ React.createElement("div", { className: "gl-update" + (state ? "" : " gl-update-start"), role: "alert" }, /* @__PURE__ */ React.createElement("div", { className: "gl-stack" }, !state && /* @__PURE__ */ React.createElement(Brand, null), /* @__PURE__ */ React.createElement("strong", null, recovery.overviewError ? "Couldn\u2019t load the overview" : "Finish updating Gal\xE8re"), recovery.overviewError ? /* @__PURE__ */ React.createElement("p", null, recovery.overviewError) : recovery === "reload" ? /* @__PURE__ */ React.createElement("p", null, "This tab is using the previous version. Reload the tab to continue.") : recovery.httpBuild ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", null, "The HTTP API is running build ", /* @__PURE__ */ React.createElement("code", null, recovery.httpBuild), ". Gal\xE8re has build", " ", /* @__PURE__ */ React.createElement("code", null, recovery.installedBuild), " installed. The gateway couldn\u2019t load a matching overview."), /* @__PURE__ */ React.createElement("p", null, "Run this command in the default Hermes profile, then choose Check again."), /* @__PURE__ */ React.createElement("code", null, "hermes galere-check ", /* @__PURE__ */ React.createElement("span", { className: "gl-flags" }, "--refresh-http --require-http")), /* @__PURE__ */ React.createElement("p", null, "If the gateway itself is out of date, run ", /* @__PURE__ */ React.createElement("code", null, "hermes gateway restart"), " when safe and reload this tab.")) : recovery === "incomplete" ? /* @__PURE__ */ React.createElement("p", null, "Wait for the installation to finish. If this message stays, check the installed files with", " ", /* @__PURE__ */ React.createElement("code", null, "hermes galere-check"), ".") : /* @__PURE__ */ React.createElement("p", null, "The Hermes gateway is still serving an older Gal\xE8re API. If it stays on this version, wait until it\u2019s safe to interrupt other work. Run ", /* @__PURE__ */ React.createElement("code", null, "hermes gateway restart"), " on the gateway machine, then reload this tab."), state && /* @__PURE__ */ React.createElement("p", null, "Changes are paused. Copy any unsaved edits before reloading."), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "gl-btn", onClick: retryRead }, recovery.overviewError ? "Try again" : "Check again"), recovery.overviewError ? /* @__PURE__ */ React.createElement(Doc, { topic: "troubleshooting" }, "Troubleshooting") : /* @__PURE__ */ React.createElement(Doc, { topic: "update" }, "How to verify an update"))));
   if (!quiet && pending && operation?.state === "running")
     return /* @__PURE__ */ React.createElement("div", { className: "gl-message gl-running" }, /* @__PURE__ */ React.createElement("span", { className: "gl-grow", role: "status" }, operation.name, "\u2026"), /* @__PURE__ */ React.createElement(LogLink, { action: operation.action }));
   if (!notice) return null;
@@ -9485,7 +9485,7 @@ function App({ ctx, selection }) {
   const refresh = async () => {
     const n = ++seq.current;
     const slow = setTimeout(() => {
-      if (n === seq.current)
+      if (n === seq.current && !blocked.current)
         warn("Waiting for updated data from Hermes. Check your connection if this continues.");
     }, 5e3);
     try {
@@ -9511,8 +9511,10 @@ function App({ ctx, selection }) {
       }
     } catch (e) {
       if (n === seq.current) {
-        if (e.recovery) update(e.recovery);
-        warn(e.recovery ? "" : e.message);
+        if (e.recovery || blocked.current) {
+          update(e.recovery || { overviewError: e.message });
+          warn("");
+        } else warn(e.message);
       }
     } finally {
       clearTimeout(slow);

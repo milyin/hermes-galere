@@ -499,6 +499,10 @@ If **Finish updating Galère** shows different HTTP and installed builds, run `h
 
 [![HTTP and installed builds, recovery commands and keyboard focus on Check again](images/stale-http.png)](images/stale-http.png)
 
+If the builds match but the overview still fails, Galère shows the current error. For example, if you see **Access denied**, check your profile and permissions. Focus stays on **Try again** so you can press Enter after correcting the problem. Changes stay paused until the overview loads successfully.
+
+[![Access denied with keyboard focus on Try again after the HTTP API catches up](images/overview-retry.png)](images/overview-retry.png)
+
 For a script that calls the [HTTP API](API.md#installation-checks) directly, run `hermes galere-check --require-http` before sending commands. If it reports an older API, run this in the default profile.
 
 ```sh

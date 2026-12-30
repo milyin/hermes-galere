@@ -285,7 +285,7 @@ function App({ ctx, selection }) {
   const refresh = async () => {
     const n = ++seq.current
     const slow = setTimeout(() => {
-      if (n === seq.current)
+      if (n === seq.current && !blocked.current)
         warn('Waiting for updated data from Hermes. Check your connection if this continues.')
     }, 5000)
     try {
@@ -311,8 +311,12 @@ function App({ ctx, selection }) {
       }
     } catch (e) {
       if (n === seq.current) {
-        if (e.recovery) update(e.recovery)
-        warn(e.recovery ? '' : e.message)
+        // A new error supersedes the earlier build diagnosis. Only a
+        // compatible overview can lift the write block, even if status matches.
+        if (e.recovery || blocked.current) {
+          update(e.recovery || { overviewError: e.message })
+          warn('')
+        } else warn(e.message)
       }
     } finally {
       clearTimeout(slow)
