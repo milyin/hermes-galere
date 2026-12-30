@@ -236,6 +236,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td><code>cron</code>. Next three timestamps. No job is scheduled.</td>
 </tr>
 <tr>
+<td><code>delivery_ci</code></td>
+<td><code>card</code>. Read current GitHub delivery heads. Each entry includes <code>pull</code>, <code>url</code>, <code>head</code>, nullable <code>draft</code>, <code>state</code> and any <code>problems</code> with name, state and link. A failed lookup gives <code>Unknown</code> or <code>{&quot;unavailable&quot;:true}</code> for the whole request.</td>
+</tr>
+<tr>
 <td><code>detail</code></td>
 <td><code>card</code>. Card workflow details, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card scratch directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>saved_evidence</code> lists <a href="/hermes-galere/docs/cards/#saved-review-evidence">local review evidence</a> across the same history, newest first. Each entry contains <code>seq</code>, <code>at</code>, <code>run</code> and <code>details</code> with <code>worker</code>, relative <code>folder</code>, <code>files</code> count and <code>size</code> in bytes. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
@@ -269,7 +273,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>stats</code></td>
-<td>Optional <code>project</code>, otherwise all. Use <code>start</code> and <code>end</code> or <code>span</code> in seconds and <code>step</code> windows back (0 for current). Returns timeline, usage and <code>validation</code> data. A task lane’s <code>running_worker</code> is true when its card currently has a running Worker occupying a slot, even when viewing a past interval. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. See <a href="/hermes-galere/docs/api/#token-reports">token reports</a> for whole-run counts and completeness. Samples retain <code>disk_mib</code> for Hermes storage. Optional <code>cpu_temperatures_c</code> maps each recognized CPU sensor name to its reading in °C. A temperature refusal has <code>reason</code> set to <code>cpu_temperature</code> and records <code>hottest_cpu_c</code> and <code>temperature_limit_c</code>. Optional <code>workspace_disks</code> maps each additional device ID to <code>free_mib</code> and the IDs of its <code>projects</code>. Shared devices appear once. Machine samples can also include <code>quotas.codex.primary</code> and <code>quotas.codex.secondary</code> with <code>remaining</code> (0–100 percent) and optional <code>minutes</code> (window length). A missing window has no reading.</td>
+<td>Optional <code>project</code>, otherwise all. Use <code>start</code> and <code>end</code> or <code>span</code> in seconds and <code>step</code> windows back (0 for current). Returns timeline, usage and <code>validation</code> data. A task lane’s <code>running_worker</code> is true when its card currently has a running Worker occupying a slot, even when viewing a past interval. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. See <a href="/hermes-galere/docs/api/#token-reports">token reports</a> for whole-run counts and completeness. Samples retain <code>disk_mib</code> for Hermes storage. Optional <code>cpu_temperatures_c</code> maps each recognized CPU sensor name to its reading in °C. A temperature refusal has <code>reason</code> set to <code>cpu_temperature</code> and records <code>hottest_cpu_c</code> and <code>temperature_limit_c</code>. Optional <code>workspace_disks</code> maps each additional device ID to <code>free_mib</code> and the IDs of its <code>projects</code>. Shared devices appear once. Machine samples can also include <code>poll_seconds</code> (the scheduled interval when the quota was sampled) and <code>quotas.codex.primary</code> and <code>quotas.codex.secondary</code> with <code>remaining</code> (0–100 percent) and optional <code>minutes</code> (window length) and <code>resets_at</code> (Unix seconds). When pacing is enabled, <code>threshold</code> gives the percent allowed at the sample time under the current setting, if timing is available. A missing window has no reading. A refusal with <code>reason</code> set to <code>codex_quota</code> records <code>quota_window</code>, <code>used_percent</code> and <code>threshold_percent</code> at admission.</td>
 </tr>
 <tr>
 <td><code>forum.list</code>, <code>forum.read</code>, <code>forum.members</code></td>
@@ -490,7 +494,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>settings</code></td>
-<td>Complete installation <code>settings</code>. Supply <code>expected</code> with the previous settings to prevent overwrites. Changes affect all projects.</td>
+<td>Complete installation <code>settings</code>. Supply <code>expected</code> with the previous settings to prevent overwrites. Changes affect all projects. Set <code>codex_allowance_percent</code> to a positive integer (including above 100) to <a href="/hermes-galere/docs/schedules/#machine-limits">pace Codex starts</a>. The default is 0 (off).</td>
 </tr>
 <tr>
 <td><code>profile</code></td>
@@ -529,6 +533,14 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tr>
 <td><code>card.create</code></td>
 <td><code>title</code> and <code>links</code> mapping names to context strings. Optional <code>name</code>, <code>priority</code> (integer −9999 to 9999), <code>pipeline</code>, <code>dependencies</code> (names, IDs or project issue URLs) and <code>require_closed</code> (a subset of those prerequisites). Omit <code>pipeline</code> for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under <code>task</code> can return its existing card.</td>
+</tr>
+<tr>
+<td><code>card.read</code></td>
+<td>Pass <code>card.generation</code> as <code>generation</code>, the top-level <code>decision_revision</code> from the same <code>detail</code> response and boolean <code>read</code> while the card awaits operator attention. The card exposes <code>decision_read</code> only while eligible. Opening it in the dashboard sends <code>false</code> if previously read.</td>
+</tr>
+<tr>
+<td><code>card.ci</code></td>
+<td>While <code>detail.ci_choice</code> is true at approval or in the queue, pass <code>generation</code>, <code>decision_revision</code> and <code>ignore_failed_ci</code> as <code>true</code>, <code>false</code> or <code>null</code> to inherit. The <code>detail</code> response includes this override and <code>project_ignore_failed_ci</code>. Wait for any active merge attempt to finish before changing the override.</td>
 </tr>
 <tr>
 <td><code>card.track</code></td>
@@ -580,6 +592,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
+<p>For both controls, refresh <code>detail</code> after a transition and let the operator confirm any new choice. For example, an earlier <code>card.ci</code> request with <code>{&quot;generation&quot;:1,&quot;ignore_failed_ci&quot;:true}</code> now requires <code>{&quot;generation&quot;:1,&quot;decision_revision&quot;:4,&quot;ignore_failed_ci&quot;:true}</code> if the displayed revision is 4. A delayed request cannot mark the next decision read or change its CI setting, even if the PR URL and generation stay the same.</p>
 <p>If <code>card.park</code>, <code>card.restart</code> or <code>card.delete</code> reports a saved result or a running Ollama background command, the action did not take effect. Retry after the scheduler collects the reply and the card’s commands exit.</p>
 <h3 id="coding-tool-checks">Coding tool checks<a class="permalink" href="#coding-tool-checks" aria-label="Link to Coding tool checks">#</a></h3>
 <p>A single-tool <code>check_tools</code> result includes <code>model</code>, <code>approval: &quot;never&quot;</code> and <code>access</code> (<code>dangerFullAccess</code> for <a href="/hermes-galere/docs/setup/#how-codex-runs">Codex</a>, <code>allow-all</code> for <a href="/hermes-galere/docs/setup/#how-copilot-runs">Copilot</a>). Both CLIs return <code>models</code>, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is <code>{&quot;harnesses&quot;:{&quot;codex&quot;:{…},&quot;copilot&quot;:{…}}}</code>.</p>
