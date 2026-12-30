@@ -71,6 +71,7 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
         current["state"] != "open"
         or current.get("merged")
         or current.get("draft")
+        or current.get("title") != pull.get("title")
         or current.get("body") != pull.get("body")
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]

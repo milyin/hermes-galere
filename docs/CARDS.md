@@ -322,7 +322,7 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 
 ![A new conversation comment can approve the operator’s own PR at the displayed commit](images/pr-approval.png)
 
-**Copy approval** only copies text. Check the linked result, then post a new comment as the configured operator. Use one comment per PR you opened. If the button is absent, use the usual review or discussion. Edits, quotations, conditions and competing messages need judgment. A later “hold until tomorrow” can stop a queued delivery even while GitHub shows an approval.
+**Copy approval** only copies text. Check the linked result, then post a new comment as the configured operator. Use one comment per PR you opened. If the button is absent, use the usual review or discussion. Edits, quotations, conditions and competing messages need judgment. A later “hold until tomorrow” can stop a queued delivery even while GitHub shows an approval. If you edit the title or body of the task or any delivery after approval, the Manager must check the change. Even after all PRs merge, the task and its dependents wait for that check.
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 

@@ -94,6 +94,8 @@ In the withdrawal replay, an operator adds an inline hold after the initial scan
 
 An early approval after the Developer’s publication can pass if the task stays unchanged. Edit the task before Reviewer dispatch or put a hold in the operator’s PR title and the card must stay out of the queue. Try that title change again after confirmation and check that checkout never starts. In a two-repository conflict, push the unaffected head again before or after review collection. Both automatic and Manager-confirmed approvals must stop. The control changes only the conflicted branch.
 
+Approve a PR on `release` and retarget it to `main` before Reviewer dispatch or result collection. Both attempts require judgment. Restart at review, post a fresh reply and change the PR title, body or base before collection. Only the unchanged control can proceed. Repeat queue preflight with a Manager-selected prose approval and a second push of the same commit.
+
 Edit a report issue’s title or body before scanning, after confirmation or during application. The original issue must stay open in each case.
 
 On a reviewed goal, close as **not planned** before scanning or between confirmation and card closure. A copied approval from before the closure must fail in both cases. A new reply after closure can succeed. An interrupted close by the App must recover without a second write. Repeat the contrary closure on a report before dispatch and check that the Architect does not start.
@@ -103,6 +105,8 @@ The conflict replay advances the real target while keeping the PR’s old base S
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.
+
+The scope replay covers both automatic and Manager-confirmed approvals. After both PRs merge, change the issue title or body, or the second PR’s title or body, and restart. Preview must return `inconsistent`. Scheduled and explicit closure must produce zero close requests and zero dependent reservations. Without an edit, each path closes and releases work once. If a close reply is lost, a subsequent edit must prevent local completion and dependent dispatch without a second request.
 
 Use the [completion handler](../galere/completion.py) with an accepted fixture to compare decisions before allowing writes.
 

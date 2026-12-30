@@ -2,7 +2,7 @@
 
 import pytest
 
-from galere import decisions, views
+from galere import decisions, roadmap, views
 from galere.github import InvalidAgreement, digest
 from galere.store import Error
 
@@ -718,7 +718,11 @@ def test_manager_prose_approval_stops_at_queue(tmp_path, monkeypatch, where):
     pull["comments_log"].append(note)
     replay = delivery_replay(lab)
     assert route(replay) == "judgment"
-    replay.manager.confirm(dict(card=card, comment=note["html_url"]))
+    proof = replay.manager.confirm(dict(card=card, comment=note["html_url"]))
+    assert proof["task_revision"] == roadmap.scope_revision(lab.forge.issues[ISSUE])
+    record = proof["pulls"][PR]
+    assert record["description"] == roadmap.scope_revision(pull)
+    assert record["author"] == "operator" and record["pushed_at"] == pull["head"]["pushed_at"]
     lab.boot()
     replay.manager.preflight(lab.board()[card])
     if where == "task":
@@ -743,3 +747,29 @@ def test_manager_checks_push_on_second_delivery(tmp_path):
     replay.routes["demo/consumer/activity"][0]["timestamp"] = "2026-03-01T11:00:00Z"
     with pytest.raises(InvalidAgreement):
         replay.manager.preflight(lab.board()[card])
+
+
+def test_manager_pins_the_signed_review_and_keeps_legacy_queue_checks(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    lab.forge.approve()
+    replay = delivery_replay(lab)
+    replay.manager.confirm(dict(card=card))
+    row = lab.board()[card]
+    record = row["acceptance"]["pulls"][PR]
+    review = lab.forge.pulls[PR]["comments_log"][0]
+    assert record["review"] == review["html_url"] and record["review_digest"] == digest(review)
+    original = review["body"]
+    review["body"] = "Hold this revision.\n" + original
+    with pytest.raises(InvalidAgreement, match="signed Reviewer"):
+        replay.manager.preflight(row)
+
+    # Simulate the receipt produced before task and review fingerprints were added.
+    review["body"] = original
+    del row["acceptance"]["task_revision"]
+    for key in ("description", "author", "pushed_at", "review", "review_digest"):
+        del record[key]
+    replay.manager.preflight(row)
+    lab.forge.pulls[PR]["reviews"][0]["state"] = "DISMISSED"
+    with pytest.raises(InvalidAgreement):
+        replay.manager.preflight(row)

@@ -379,11 +379,12 @@ class Manager:
 
     def before_review(self, run):
         """Keep the original scope even if checking the reply has to be retried."""
+        task_revision = self._task_revision(run)
         if run["context"].get("fresh_review"):
-            self._before_fresh_review(run)
-        return {"task_revision": self._task_revision(run)}
+            self._before_fresh_review(run, task_revision)
+        return {"task_revision": task_revision}
 
-    def _before_fresh_review(self, run):
+    def _before_fresh_review(self, run, task_revision):
         """Identical signatures can recur. Exclude publications predating this review."""
         key = "restart-review-" + run["card"]
         publications = "restart-publications-" + run["card"]
@@ -424,7 +425,9 @@ class Manager:
             ):
                 raise Error("This review was superseded.")
             if prior:
-                tx.set_option(key, {**prior, "heads": heads, "delivery_scopes": scopes})
+                tx.set_option(
+                    key, dict(prior, heads=heads, delivery_scopes=scopes, task_revision=task_revision)
+                )
             tx.set_option(
                 publications,
                 dict(generation=run["generation"], existing=existing, pulls=seen + pending),
@@ -532,9 +535,7 @@ class Manager:
                 delivery = cards.latest_publication(tx, run["card"], run["generation"], include_review=False)
                 published = delivery.get("delivery_heads", {})
         task_revision = (original or {}).get("task_revision")
-        if task_revision != self._task_revision(run) or (
-            not restarted and task_revision != delivery.get("task_revision")
-        ):
+        if task_revision != self._task_revision(run) or task_revision != delivery.get("task_revision"):
             task_revision = None
         reviews = {}
         for url in urls:
@@ -600,7 +601,12 @@ class Manager:
             proof = self._self_approval(row, url, pull, head, comment, existing, pushed)
         else:
             proof = {}
-            if (
+            record = row["acceptance"]["pulls"][url] if row["acceptance"] else {}
+            if "review" in record:
+                self._verify_signed_review(
+                    self._authors(row, "Reviewer"), repo, new_publications(notes, existing), record
+                )
+            elif (
                 (existing is not None and not direct)
                 or self._assigned(row, "review")
                 or self._authors(row, "Reviewer")
@@ -1067,18 +1073,17 @@ class Manager:
                     raise InvalidAgreement("The recorded approval refers to an unrelated revision")
             if not proof.items() <= record.items():
                 raise InvalidAgreement("The recorded approval or independent review changed")
-            if "review" in record and not comment:
-                repo = reference(self.cfg, url)[0]["name"]
-                notes = pull["comments_log"] + pull["reviews"]
-                self._verify_signed_review(self._authors(row, "Reviewer"), repo, notes, record)
         if "description" in record and roadmap.scope_revision(pull) != record["description"]:
             raise InvalidAgreement("The reviewed PR title or description changed.")
         if "author" in record and actor(pull) != record["author"]:
             raise InvalidAgreement("The PR author changed.")
         if not pull["merged"] and "pushed_at" in record and pushed != record["pushed_at"]:
             raise InvalidAgreement("The approved branch push changed.")
-        if record.get("operator_activity") != self._operator_activity(pull):
-            raise InvalidAgreement("Operator input changed on the delivery after approval.")
+        # Legacy queue entries can predate activity receipts. Landing and conflict
+        # retention have always required the original operator activity.
+        if "operator_activity" in record or "approved_head" in record or row["phase"] == "verify":
+            if record.get("operator_activity") != self._operator_activity(pull):
+                raise InvalidAgreement("Operator input changed on the delivery after approval.")
 
     def _verify_landing(self, row, heads, case=None):
         issue = case["issue"] if case else self.gh.issue(row["source"], verify_counts=True)
