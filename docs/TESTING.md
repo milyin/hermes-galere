@@ -118,6 +118,12 @@ For a tracked merge wait, switch a closed parent’s destination from `main` to 
 
 Close the reopened prerequisite again without restoring its label. A missing closure reason yields `retry` and a closure as `not_planned` yields `inconsistent`. Neither releases the child. After confirmed completion and verification of the required deliveries, the matching Worker block gets one retry. If the parent is still awaiting approval, closing its issue also prevents new and existing children from stacking on its review.
 
+Restart the child after a failed PR lookup, a changed review head or an abandoned prerequisite. Clean its workspace and tick the scheduler after reboot, before scanning again. The new generation keeps the unresolved check until a fresh scan succeeds. A child with a verified stack and no pending check can restart immediately.
+
+Edit the operator’s delivery list on a closed prerequisite to add a second PR. A mismatch with the accepted deliveries needs judgment. A missing page of comments keeps the wait pending. Two children share one read of the discussion per scan. Restore the matching list and verify both targets.
+
+Try an “After review” instruction followed by “We cannot stack.” on the same line and then on a separate line. Both need judgment. Give two checklist members explicit dependencies on their own umbrella. Preview and application reject both cycles, leave unrelated work eligible and allow a plain parent reference after correction.
+
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.

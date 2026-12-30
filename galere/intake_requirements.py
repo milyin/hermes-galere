@@ -57,10 +57,15 @@ def _edge(cfg, line, owners):
         return _target(cfg, match[1], owners), True
     if match := _BLOCK.fullmatch(line):
         explanation = match[3] or ""
-        if publications.MARKER.search(explanation) or re.search(r"\bAfter review\b", explanation, re.I):
+        merge = (match[2] or "").lower() == "wait for merge"
+        if (
+            publications.MARKER.search(explanation)
+            or re.search(r"\bAfter review\b", explanation, re.I)
+            or (not merge and _UNCLEAR.search(explanation))
+        ):
             raise Error("Check conflicting prerequisite instructions")
         if len(URLS.findall(line)) == 1:
-            return _target(cfg, match[1], owners), (match[2] or "").lower() == "wait for merge"
+            return _target(cfg, match[1], owners), merge
     raise Error("Check the prerequisite wording and release condition")
 
 
@@ -96,7 +101,11 @@ def read(manager, case, authors, owners, receipt):
     facts = publications.prerequisites(manager.cfg, issue, authors, updates=updates, verified=receipt)
     if facts["status"] == "conflict":
         raise Error("Check the prerequisite declaration at " + facts["source"])
-    requirements = {url: edge["merge"] for url, edge in facts.get("requirements", {}).items()}
+    requirements = {}
+    for url, edge in facts.get("requirements", {}).items():
+        if not edge["merge"] and _UNCLEAR.search(edge["reason"]):
+            raise Error("Check conflicting prerequisite instructions")
+        requirements[url] = edge["merge"]
     publication = facts["source"] if facts["status"] == "explicit" else None
     operator = {}
     for item in [issue, *issue["comments_log"]]:
@@ -146,6 +155,16 @@ def worker_block(cfg, reason, requirements, issue):
 
 def key(card):
     return "intake-requirements-" + card
+
+
+def restart(tx, row):
+    """The new generation inherits unresolved checks, independent of the old run or hold."""
+    name = key(row["id"])
+    state = tx.option(name, {})
+    check = state.get("pending_check")
+    if check and check["generation"] == row["generation"]:
+        state["pending_check"] = dict(generation=row["generation"] + 1, targets=check["targets"])
+        tx.set_option(name, state)
 
 
 def deliveries(manager, url, pulls, *, automatic):

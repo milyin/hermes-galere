@@ -1184,6 +1184,7 @@ def test_tracked_landing_requires_current_proof_for_every_delivery(tmp_path, eve
         lab.forge.merge(lab.active("Merge queue"), url=url)
     lab.act("Merge queue")
     lab.tool("close", card=parent)
+    lab.forge.issues[ISSUE]["body"] = f"Deliveries: {OTHER}, {PR}"
     for url in (CHILD, CLIENT):
         lab.forge.open(url)
         lab.forge.issues[url]["body"] = f"Blocked by {ISSUE}. Wait for merge."
@@ -1208,6 +1209,7 @@ def test_tracked_landing_requires_current_proof_for_every_delivery(tmp_path, eve
     for url in (CHILD, CLIENT):
         assert result[url] == ("retry" if event == "missing" else "inconsistent")
         assert sources(lab)[url]["waiting"] == [parent]
+    assert replay.reads["demo/project/issues/1/comments", 1] == 1
     assert replay.reads["demo/consumer/pulls/42", 1] == 1
     pull["head"]["sha"] = HEAD
     pull["base"]["ref"] = "release/v2"
@@ -1404,3 +1406,146 @@ def test_failed_landing_survives_target_restoration(tmp_path, monkeypatch, failu
     assert checked_action(lab) == "refresh"
     lab.engine.tick()
     assert lab.active("Developer")["card"] == row["id"]
+
+
+@pytest.mark.parametrize("event", ["head", "lookup", "abandoned", "unchanged"])
+def test_restart_keeps_unresolved_prerequisite_check(tmp_path, event):
+    lab = Lab(tmp_path)
+    if event == "abandoned":
+        parent = deliver(lab)
+        land(lab, parent)
+        lab.tool("close", card=parent)
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+        apply(lab)
+        child = sources(lab)[CHILD]["id"]
+        lab.forge.issues[ISSUE]["state_reason"] = "not_planned"
+    else:
+        parent, child = reviewed_stack(lab)
+    replay = Replay(lab)
+    if event == "head":
+        lab.forge.pulls[PR]["head"]["sha"] = "b" * 40
+    elif event == "lookup":
+        replay.fail["demo/project/pulls/2", 1] = 503
+    expected = {"lookup": "retry", "unchanged": "unchanged"}.get(event, "inconsistent")
+    assert checked_action(lab, replay) == expected
+    assert lab.board()[child]["waiting"] == ([] if event == "unchanged" else [parent])
+    lab.operator("card.restart", card=child)
+    workspace.clean(lab.store)
+    lab.boot()
+    lab.engine.tick()
+    row = lab.board()[child]
+    assert row["generation"] == 2 and row["dependencies"] == [parent]
+    assert row["require_closed"] == ([parent] if event == "abandoned" else [])
+    if event != "unchanged":
+        assert not lab.pending and row["waiting"] == [parent]
+        lab.forge.pulls[PR]["head"]["sha"] = HEAD
+        if event == "abandoned":
+            lab.forge.issues[ISSUE]["state_reason"] = "completed"
+        assert checked_action(lab) == "refresh"
+        assert checked_action(lab) == "unchanged"
+        lab.engine.tick()
+    assert lab.active("Developer")["card"] == child
+
+
+@pytest.mark.parametrize("event", ["body", "comment", "bullets", "lookup", "count"])
+def test_tracked_operator_delivery_set_must_agree_with_acceptance(tmp_path, event):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    parent = deliver(lab)
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    lab.forge.pulls[OTHER] = item(
+        "operator", OTHER, "Refs " + ISSUE, base=dict(ref="release/v2"), state="open", merged=False
+    )
+    issue = lab.forge.issues[ISSUE]
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    if event == "body":
+        note = issue
+    else:
+        note = item("operator", ISSUE + "#issuecomment-1", f"Delivery: {PR}")
+        issue["comments_log"].append(note)
+        assert checked_action(lab) == "intake"
+        assert sources(lab)[CHILD]["eligible"]
+    replay = Replay(lab)
+    if event == "lookup":
+        replay.fail["demo/project/issues/1/comments", 1] = 503
+    elif event == "count":
+        issue["comments"] = 2
+    elif event == "bullets":
+        note["body"] = f"Deliveries:\n- {PR}\n- {OTHER}"
+    else:
+        note["body"] = f"Deliveries: {PR}, {OTHER}"
+    decision = checked_action(lab, replay)
+    lab.boot()
+    lab.reconcile_sources()
+    lab.engine.tick()
+    assert not lab.pending
+    assert decision == ("retry" if event in {"lookup", "count"} else "inconsistent")
+    if event != "body":
+        row = sources(lab)[CHILD]
+        assert row["waiting"] == row["dependencies"] == row["require_closed"] == [parent]
+    note["body"] = f"Delivery: {PR}"
+    issue.pop("comments", None)
+    assert checked_action(lab) == ("intake" if event == "body" else "refresh")
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize("text", ["We cannot stack.", "It must land first.", "\nIt must land first."])
+@pytest.mark.parametrize("location", ["body", "comment", "signed"])
+def test_contradictory_explanation_blocks_review_release(tmp_path, location, text):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    if location == "body":
+        source = lab.forge.issues[CHILD]
+    else:
+        apply(lab)
+        source = item("operator", CHILD + "#issuecomment-1")
+        lab.forge.issues[CHILD]["comments_log"].append(source)
+    source["body"] = f"Blocked by {ISSUE} — After review — Need the interface. {text}"
+    if location == "signed":
+        lab.engine.tick()
+        signature = prompts.signature(lab.active("Developer"))
+        lab.act("Developer", "blocked", reason="Waiting for clarification")
+        source.update(user={"login": BOT}, body=f"## Prerequisites update\n- {source['body']}\n\n{signature}")
+    assert checked_action(lab) == "inconsistent"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    if location != "signed":
+        source["body"] = f"Blocked by {ISSUE} — Wait for merge — We cannot stack."
+        apply(lab)
+        assert sources(lab)[CHILD]["waiting"] == [parent]
+
+
+@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.parametrize("members", [[CHILD], [CHILD, PAST]])
+def test_checklist_cycle_preview_preserves_unrelated_dispatch(tmp_path, existing, members):
+    lab = Lab(tmp_path, schedules={"plan": {**test_planning.PLAN_JOB["plan"], "cron": "* * * * *"}})
+    for url in (ISSUE, *members, CLIENT):
+        lab.forge.open(url)
+    lab.forge.label(ISSUE, "umbrella")
+    lab.engine.tick()
+    lab.t += 60
+    test_planning.publish(lab, children=members, priority=752)
+    if existing:
+        apply(lab)
+        assert sources(lab)[CHILD]["eligible"]
+    for member in members:
+        lab.forge.issues[member]["body"] = f"Blocked by {ISSUE}"
+    for _ in range(2):
+        assert checked_action(lab) == "inconsistent"
+        lab.boot()
+    lab.engine.tick(timers=False)
+    assert lab.active("Developer")["card"] == sources(lab)[CLIENT]["id"]
+    for member in members:
+        if existing:
+            row = sources(lab)[member]
+            assert not row["dependencies"] and row["waiting"] == [sources(lab)[ISSUE]["id"]]
+        lab.forge.issues[member]["body"] = f"For {ISSUE}."
+    apply(lab)
+    for member in members:
+        row = sources(lab)[member]
+        assert not row["waiting"] and not row["dependencies"]

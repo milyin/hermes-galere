@@ -8,6 +8,7 @@ from collections import defaultdict, deque
 from . import (
     card_names,
     forum,
+    intake_requirements,
     issue_dependencies,
     loops,
     mergeability,
@@ -784,6 +785,8 @@ def _restart_review(tx, row, pending):
 def _reset(tx, row, pending):
     forget_conflict(tx, row)
     _restart_review(tx, row, pending)
+    if pending and row["source"]:
+        intake_requirements.restart(tx, row)
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])

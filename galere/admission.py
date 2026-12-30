@@ -161,6 +161,7 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                     )
                 elif merge:
                     accepted = (parent["acceptance"] or {}).get("pulls", {})
+                    intake_requirements.deliveries(reader, source, accepted, automatic=False)
                     check = issue_dependencies.observe_merges(reader, source, accepted, scan["heads"])
                     if not check.get("verified"):
                         unresolved.append(parent["id"])
@@ -331,7 +332,18 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     )
 
 
-def _cycles(plans, tracked):
+def _reachable(graph, start):
+    seen = set()
+    todo = [start]
+    while todo:
+        node = todo.pop()
+        if node not in seen:
+            seen.add(node)
+            todo.extend(graph.get(node, ()))
+    return seen
+
+
+def _cycles(plans, tracked, order):
     """Reject the whole proposed loop, regardless of which endpoint sorts first."""
     sources = {r["id"]: r["source"] for r in tracked.values()}
     graph = {
@@ -339,13 +351,25 @@ def _cycles(plans, tracked):
     }
     for url, plan in plans.items():
         if "fields" in plan:
-            graph[url] = plan["fields"]["dependencies"]
+            graph[url] = list(plan["fields"]["dependencies"])
+    # The board also includes edges from each active umbrella to its members.
+    # Installed plans carry card IDs, proposed ones use their source URLs.
+    for member, entries in order.items():
+        for _, _, parent in entries:
+            graph[sources.get(parent, parent)].append(member)
     while True:
         try:
             TopologicalSorter(graph).prepare()
             return
         except CycleError as exc:
-            for url in set(exc.args[1]):
+            # One reported loop can hide another through the same umbrella.
+            # Reject the entire strongly connected component together.
+            start = exc.args[1][0]
+            reverse = {}
+            for source, targets in graph.items():
+                for target in targets:
+                    reverse.setdefault(target, []).append(source)
+            for url in _reachable(graph, start) & _reachable(reverse, start):
                 if url in plans and "fields" in plans[url]:
                     plans[url] = dict(
                         action="inconsistent", reason="A dependency would create a cycle", pending=graph[url]
@@ -381,13 +405,13 @@ def _plans(manager, scan):
         except (Error, KeyError, TypeError) as exc:
             problem = intake._problem(exc)
             plans[url] = dict(action=problem["status"], reason=problem["reason"])
-    _cycles(plans, tracked)
     # Use both existing plans and the incoming signed checklists before creating any children.
     objectives = {r["source"]: r for r in tracked.values() if cards.tracking(r)}
     for url, plan in plans.items():
         if plan.get("plan"):
             objectives[url] = dict(id=url, closed=False, hold="", plan=plan["plan"])
     order = cards.planned_order(objectives.values())
+    _cycles(plans, tracked, order)
     return dict(sorted(plans.items(), key=lambda pair: order.get(pair[0], [(0, 0, "")])))
 
 
