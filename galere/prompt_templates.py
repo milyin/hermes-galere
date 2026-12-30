@@ -102,15 +102,33 @@ WORKER = {
     "new_ready": (),
     "new_blocked": (),
 }
+OLLAMA = {
+    "ollama_system": (),
+    "ollama_shell": (),
+    "ollama_read_only": (),
+    "ollama_shell_reply": (),
+    "ollama_read_only_reply": (),
+    "ollama_dialogue": (),
+    "ollama_history": ("history", "current"),
+    "ollama_task": ("task",),
+    "ollama_plan": ("request",),
+    "ollama_reply": ("request",),
+    "ollama_after_tool": ("reply", "task"),
+    "ollama_tool": (),
+    "ollama_cpu_tools": ("tools",),
+    "ollama_limit": (),
+}
 WORKFLOWS = {
     1: {},
     2: {"quiet_host": ("example",)},
     3: {"quiet_host": ("example",), **CORRECTIONS},
     4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
+    5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
-INSTALLATION = {"forum": ()}
+INSTALLATION = {"forum": (), "ollama": ()}
+OLLAMA_FILE = "ollama-v1.md"
 TOKEN = re.compile(r"\\\{\{|\{\{([a-z][a-z0-9_]*)\}\}|\{\{")
 
 
@@ -168,8 +186,50 @@ def validate(texts, schema=None):
     return texts
 
 
+@lru_cache
+def _old_ollama():
+    texts = YAML(typ="safe", pure=True).load(ROOT / "0.9/ollama.yaml")
+    return validate(texts, OLLAMA)
+
+
+def ollama_text(context, name, **values):
+    texts = context.get("prompt_templates", {})
+    if "ollama_system" not in texts:
+        texts = _old_ollama()
+    return render(texts, name, values)
+
+
 def installation():
-    return validate({"forum": (ROOT / "forum-v1.md").read_text(encoding="utf-8").strip()}, INSTALLATION)
+    return validate(
+        {
+            "forum": (ROOT / "forum-v1.md").read_text(encoding="utf-8").strip(),
+            "ollama": (ROOT / OLLAMA_FILE).read_text(encoding="utf-8").strip(),
+        },
+        INSTALLATION,
+    )
+
+
+def local_instructions(root):
+    """Select the installation override at reservation. Never consult a project."""
+    from .logs import redact
+    from .safe_text import public
+
+    try:
+        text = (root / OLLAMA_FILE).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        text = installation()["ollama"]
+    except (OSError, UnicodeError):
+        raise Error(f"Cannot read {OLLAMA_FILE}. Check permissions and UTF-8 encoding.") from None
+    validate({"ollama": public(text)}, {"ollama": INSTALLATION["ollama"]})
+    return {"ollama": redact(text)}
+
+
+def local_system(context):
+    texts = context.get("installation_templates")
+    if texts is None:
+        # Standalone reservations before capture used the fixed 0.9 wording.
+        texts = {"ollama": (ROOT / "ollama-v1.md").read_text(encoding="utf-8").strip()}
+    return render(texts, "ollama", schema=INSTALLATION)
 
 
 def legacy_installation(role):

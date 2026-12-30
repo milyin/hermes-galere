@@ -771,6 +771,8 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
+        if local:
+            context["installation_templates"] = prompt_templates.local_instructions(self.store.root)
         if not project and staff:
             context["base_prompts"] = prompts.installation_instructions(name)
         if project:
@@ -1670,6 +1672,14 @@ class Scheduler:
                 result=outcome,
                 finish=reply["finish"],
             )
+        if run["kind"] == "merge" and outcome == "ready":
+            from . import completion
+
+            try:
+                completion.after_merge(self, run)
+            except Error:
+                # The merge result is durable. A later scan retries verification with fresh grants.
+                pass
         if memory and self.memory:
             try:
                 self.memory(project, run["worker"], memory)

@@ -114,7 +114,7 @@ class Forge:
     def comparison(self, repo, base, head):
         return self.comparisons.get((repo, base, head), {})
 
-    def advanced(self, repo, base, head):
+    def advanced(self, repo, base, head, *, require_comparison=False):
         return (repo, base, head) in self.advances
 
     def open(self, url=ISSUE, author="operator", label="build"):
@@ -123,7 +123,7 @@ class Forge:
             author, url, title="Example", state="open", labels=[dict(name=label)], comments_log=[]
         )
 
-    def issue(self, url):
+    def issue(self, url, *, verify_counts=False):
         return copy.deepcopy(self.issues[url])
 
     def issue_record(self, url):
@@ -133,7 +133,7 @@ class Forge:
             raise GitHubResponseError(404, "GET", "/issues/unknown")
         return self.issue(url)
 
-    def pull(self, url):
+    def pull(self, url, *, verify_counts=False):
         if url not in self.pulls:
             from galere.github import GitHubResponseError
 
@@ -197,15 +197,21 @@ class Forge:
         assert head == self.pulls[url]["head"]["sha"]
         assert run["context"]["evidence"]["pulls"][url]["head"] == head
         assert not self.pulls[url]["merged"]
-        self.pulls[url].update(state="closed", merged=True)
+        repo = url.removeprefix("https://github.com/").split("/pull/")[0]
+        self.pulls[url].update(
+            state="closed", merged=True, merge_commit_sha=self.targets.setdefault(repo, HEAD)
+        )
 
-    def close(self, url):
+    def close(self, url, *, before_write=None):
         if self.issues[url]["state"] != "closed":
+            if before_write:
+                before_write(self.issue(url))
             self.write("close", "example[bot]", url=url)
             self.issues[url]["state"] = "closed"
             if self.lose_close:
                 self.lose_close = False
                 raise Error("lost acknowledgement")
+        return self.issue(url)
 
 
 class Lab:
