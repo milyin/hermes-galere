@@ -7,6 +7,8 @@ from .github import Unavailable, labels, pull_links, reference
 from .manager import Manager, dependency_fields, needs_authorization
 from .store import Error
 
+_DEFER = {"retry", "unavailable", "inconsistent", "manual_conversion"}
+
 
 def _current(tx, manager, scan):
     project = tx.project(manager.project)
@@ -144,6 +146,18 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                 source = parent["source"]
                 if source in scan["cases"] or reader.gh.issue_record(source)["state"] == "open":
                     reopening.append(parent["id"])
+                elif merge and not issue_dependencies.current_targets(reader.cfg, parent):
+                    # Install the edge. The board also enforces this check
+                    # immediately when project settings change.
+                    problem = dict(
+                        action="inconsistent", reason="Check the closed prerequisite's delivery targets"
+                    )
+                elif merge:
+                    accepted = (parent["acceptance"] or {}).get("pulls", {})
+                    check = issue_dependencies.observe_merges(reader, source, accepted, scan["heads"])
+                    if not check.get("verified"):
+                        unresolved.append(parent["id"])
+                        problem = dict(action=check.get("problem", "inconsistent"), reason=check["status"])
             elif not merge and cards.current(parent).get("stackable") and parent["phase"] not in cards.STOPS:
                 try:
                     # A hold can end before the next scan. Keep checking the
@@ -185,14 +199,16 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     issue, source = case["issue"], case["source"]
     incoming = not row or row["closed"]
     closed = issue["state"] == "closed"
-    if closed and (incoming or row["phase"] != "verify"):
+    if closed and incoming:
         return dict(action="wait")
+    if closed and row["phase"] != "verify":
+        return dict(action="inconsistent", reason="Check the closed issue before continuing active work")
     if incoming:
         if reader.cfg["label"].casefold() not in labels(issue):
             return dict(action="stale")
         if needs_authorization(reader.cfg, issue):
             return dict(action="check_authorization", reason="Check operator authorization on the issue")
-    if row and (row["run"] or row["hold"]):
+    if row and row["hold"]:
         return dict(action="wait")
     if not incoming and case["umbrella"] and not cards.tracking(row):
         return dict(action="manual_conversion", reason="Ask the operator to use Track as umbrella")
@@ -222,6 +238,12 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     checks, automatic, problem, reopening = _checks(reader, scan, case, desired, external, tracked, prior)
     if problem and "pending" in problem:
         return problem
+    if row and row["run"]:
+        # Do not change the active turn's inputs. A changed or uncertain
+        # prerequisite needs a fresh scan before the following turn starts.
+        if problem or reopening or current != desired or checks != external:
+            return problem or dict(action="wait", pending=list(desired))
+        return dict(action="wait")
     if closed:
         if problem or case["problems"]:
             return problem or dict(action="retry", reason="Recheck the outstanding prerequisites")
@@ -385,23 +407,26 @@ def _commit(tx, manager, case, plan):
 
 def _defer(tx, row, plan):
     """Keep a failed check across reboot and Manager refresh without changing the graph."""
-    if not row or row["closed"] or (row["run"] and not row["hold"]):
+    if not row or row["closed"]:
         return
     card = row["id"]
     key = intake_requirements.key(card)
     state = tx.option(key, {})
     targets = plan.get("pending", plan.get("fields", {}).get("dependencies", row["dependencies"]))
     pending = dict(generation=row["generation"], targets=targets)
-    if row["hold"]:
-        # Leave the held board and installed evidence alone. Expose the
-        # outstanding check on resume, before the next scheduler tick.
+    if row["hold"] or row["run"]:
+        # Expose the check at the next transition without changing the
+        # parked card or the running turn's view of its dependencies.
         if state.get("pending_check", {}).get("generation") == row["generation"]:
             return
-        pending["on_resume"] = True
+        if row["hold"]:
+            pending["on_resume"] = True
+        if row["run"]:
+            pending["after_run"] = row["run"]
     if state.get("pending_check") != pending:
         tx.set_option(key, {**state, "pending_check": pending})
     # Never leave positive proof behind when the rest of the discussion failed.
-    if not row["hold"]:
+    if not row["hold"] and not row["run"]:
         issue_dependencies.invalidate(tx, card, targets)
 
 
@@ -432,12 +457,7 @@ def reconcile(manager, scan, *, preview=False):
         for url, plan in plans.items():
             if "fields" not in plan:
                 row = tracked.get(url.casefold())
-                if (row and row["hold"]) or plan["action"] in {
-                    "retry",
-                    "unavailable",
-                    "inconsistent",
-                    "manual_conversion",
-                }:
+                if "pending" in plan or (row and row["hold"]) or plan["action"] in _DEFER:
                     _defer(tx, row, plan)
                 continue
             tx.execute("SAVEPOINT admission")

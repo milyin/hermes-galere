@@ -1,9 +1,9 @@
-"""Issue prerequisites that have no local card. Keep GitHub checks outside card transactions."""
+"""GitHub prerequisites and delivery checks. Keep GitHub checks outside card transactions."""
 
 from __future__ import annotations
 
 from . import intake_requirements, publications
-from .github import canonical, integrated, read_status, reference
+from .github import canonical, deliveries, integrated, read_status, reference
 from .store import Error
 
 
@@ -88,6 +88,20 @@ def apply(row, cfg):
             row["waiting"].append(url)
 
 
+def current_targets(cfg, parent):
+    """Check a tracked closure against live settings, even between intake scans."""
+    accepted = (parent["acceptance"] or {}).get("pulls", {})
+    try:
+        if accepted.keys() != set(deliveries(cfg, parent["links"])):
+            return False
+        return all(
+            record.get("target") == reference(cfg, link, "pull")[0]["branch"]
+            for link, record in accepted.items()
+        )
+    except Error:
+        return False  # A delivery repository is no longer configured.
+
+
 def observe(manager, url, merge, pulls, heads):
     """Distinguish a known wait from missing proof or a conflicting publication."""
     cfg, gh = manager.cfg, manager.gh
@@ -103,13 +117,29 @@ def observe(manager, url, merge, pulls, heads):
     targets = {repo["name"]: repo["branch"]}
     if not merge:
         return dict(verified=True, targets=targets, status="Completed on GitHub")
+    return observe_merges(manager, url, dict.fromkeys(pulls), heads, targets)
+
+
+def observe_merges(manager, url, pulls, heads, targets=None):
+    """Check each PR on its own target. Tracked PRs also have an acceptance record."""
+    cfg, gh = manager.cfg, manager.gh
+    if targets is None:
+        targets = {}
     if not pulls:
         return dict(status="Waiting for the Manager to identify the delivery PRs", problem="inconsistent")
     commits = {}
-    for link in pulls:
+    for link, record in pulls.items():
         repo = reference(cfg, link, "pull")[0]
         name, branch = repo["name"], repo["branch"]
+        if record is not None and not heads.get(name):
+            return dict(status="Missing current delivery target", obstacle=link, problem="retry")
         pull = gh.pull_record(link)
+        if record is not None:
+            head = (pull.get("head") or {}).get("sha")
+            if not head:
+                return dict(status="Missing delivery head", obstacle=link, problem="retry")
+            if head != record["head"] or pull.get("state") != "closed":
+                return dict(status="The accepted delivery changed", obstacle=link, problem="inconsistent")
         if "body" not in pull:
             return dict(status="Missing delivery PR description", obstacle=link, problem="retry")
         if not publications.visible_reference(pull, url):

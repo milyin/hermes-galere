@@ -1086,3 +1086,185 @@ def test_preview_reopening_wait_matches_apply_before_and_after_readmission(tmp_p
     workspace.clean(lab.store)
     lab.engine.tick()
     assert lab.active("Developer")["card"] == parent
+
+
+@pytest.mark.parametrize("event", ["merge", "lookup", "head", "unchanged"])
+def test_active_child_checks_before_review_without_interrupting_development(tmp_path, event):
+    lab = Lab(tmp_path)
+    parent, child = reviewed_stack(lab)
+    lab.engine.tick()
+    run = lab.active("Developer")
+    assert run["card"] == child
+    if event == "merge":
+        lab.forge.issues[CHILD]["body"] += ". Wait for merge."
+    elif event == "head":
+        lab.forge.pulls[PR]["head"]["sha"] = "b" * 40
+    replay = Replay(lab)
+    if event == "lookup":
+        replay.fail["demo/project/issues/12/comments", 1] = 503
+    before = lab.board()[child]
+    decision = apply(lab, replay)[CHILD]
+    assert lab.active("Developer") == run and lab.board()[child] == before
+    lab.forge.publish(run, url=DELIVERY, issue=CHILD)
+    lab.act("Developer", links=dict(task=CHILD, delivery=DELIVERY))
+    if event != "unchanged":
+        assert not lab.pending
+        lab.boot()
+        lab.engine.tick()
+        assert not lab.pending and lab.board()[child]["waiting"] == [parent]
+        if event == "merge":
+            assert apply(lab)[CHILD] == "dependencies"
+            assert lab.board()[child]["require_closed"] == [parent]
+            land(lab, parent)
+            lab.tool("close", card=parent)
+        elif event == "head":
+            assert apply(lab)[CHILD] == "inconsistent"
+            lab.forge.pulls[PR]["head"]["sha"] = HEAD
+        else:
+            assert decision == "retry"
+        apply(lab)
+        lab.engine.tick()
+    assert lab.active("Reviewer")["card"] == child
+
+
+@pytest.mark.parametrize("mode", ["new", "blocked", "eligible"])
+def test_closed_parent_target_change_holds_merge_wait(tmp_path, monkeypatch, mode):
+    lab = Lab(tmp_path)
+    if mode == "blocked":
+        parent, child, _, _ = blocked_child(lab)
+    else:
+        parent = deliver(lab)
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    if mode != "blocked":
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    if mode == "eligible":
+        apply(lab)
+        assert sources(lab)[CHILD]["eligible"]
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    change(lab, lambda cfg: cfg["resources"][0].update(branch="release"))
+    lab.boot()
+    if mode == "eligible":
+        assert not sources(lab)[CHILD]["eligible"]
+    replay = Replay(lab)
+    replay.routes["demo/project/branches/release"]["commit"]["sha"] = "b" * 40
+    scan = replay.scan()
+    preview = admission.reconcile(replay.manager, scan, preview=True)
+    actual = admission.reconcile(replay.manager, scan)
+    assert preview == actual
+    lab.engine.tick()
+    assert not lab.pending
+    row = sources(lab)[CHILD]
+    assert row["waiting"] == row["dependencies"] == row["require_closed"] == [parent]
+    assert actual[CHILD]["action"] == "inconsistent"
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    change(lab, lambda cfg: cfg["resources"][0].update(branch="main"))
+    assert apply(lab, preview=True)[CHILD] == apply(lab)[CHILD]
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == row["id"]
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == int(mode == "blocked")
+
+
+@pytest.mark.parametrize("event", ["missing", "diverged", "head", "base"])
+def test_tracked_landing_requires_current_proof_for_every_delivery(tmp_path, event):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    lab.forge.targets["demo/consumer"] = HEAD
+    parent = deliver(lab, (PR, OTHER))
+    lab.forge.pulls[OTHER]["base"]["ref"] = "release/v2"
+    lab.forge.approve()
+    lab.forge.approve(url=OTHER)
+    lab.tool("confirm", card=parent)
+    lab.engine.tick()
+    for url in (PR, OTHER):
+        lab.forge.merge(lab.active("Merge queue"), url=url)
+    lab.act("Merge queue")
+    lab.tool("close", card=parent)
+    for url in (CHILD, CLIENT):
+        lab.forge.open(url)
+        lab.forge.issues[url]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    apply(lab)
+    assert all(sources(lab)[url]["eligible"] for url in (CHILD, CLIENT))
+    replay = Replay(lab)
+    pull = lab.forge.pulls[OTHER]
+    tip = "b" * 40
+    if event == "missing":
+        replay.fail["demo/consumer/pulls/42", 1] = 503
+    elif event == "diverged":
+        replay.routes["demo/consumer/branches/release/v2"]["commit"]["sha"] = tip
+        replay.routes[f"demo/consumer/compare/{HEAD}...{tip}"] = dict(status="diverged")
+    elif event == "head":
+        pull["head"]["sha"] = tip
+    else:
+        pull["base"]["ref"] = "main"
+    result = apply(lab, replay)
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    for url in (CHILD, CLIENT):
+        assert result[url] == ("retry" if event == "missing" else "inconsistent")
+        assert sources(lab)[url]["waiting"] == [parent]
+    assert replay.reads["demo/consumer/pulls/42", 1] == 1
+    pull["head"]["sha"] = HEAD
+    pull["base"]["ref"] = "release/v2"
+    replay = Replay(lab)
+    replay.routes["demo/consumer/branches/release/v2"]["commit"]["sha"] = tip
+    replay.routes[f"demo/consumer/compare/{HEAD}...{tip}"] = dict(status="ahead")
+    apply(lab, replay)
+    assert replay.reads[f"demo/consumer/compare/{HEAD}...{tip}", 1] == 1
+    assert all(sources(lab)[url]["eligible"] for url in (CHILD, CLIENT))
+
+
+@pytest.mark.parametrize("location", ["body", "comment"])
+@pytest.mark.parametrize(
+    "conditions",
+    [
+        "After review — Need the interface. Wait for merge.",
+        "Wait for merge because we need it. After review.",
+    ],
+)
+def test_conflicting_release_conditions_need_judgment(tmp_path, location, conditions):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    if location == "comment":
+        apply(lab)
+        source = item("operator", CHILD + "#issuecomment-1")
+        lab.forge.issues[CHILD]["comments_log"].append(source)
+    else:
+        source = lab.forge.issues[CHILD]
+    source["body"] = f"Blocked by {ISSUE} — {conditions}"
+    preview = apply(lab, preview=True)
+    actual = apply(lab)
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    assert preview[CHILD] == actual[CHILD] == "inconsistent"
+    source["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    apply(lab)
+    row = sources(lab)[CHILD]
+    assert row["waiting"] == row["require_closed"] == [parent]
+
+
+@pytest.mark.parametrize("reason", ["not_planned", "completed"])
+def test_closed_child_defers_dispatch_until_open_and_rechecked(tmp_path, reason):
+    lab = Lab(tmp_path)
+    parent, child = reviewed_stack(lab)
+    issue = lab.forge.issues[CHILD]
+    issue["body"] += ". Wait for merge."
+    issue.update(state="closed", state_reason=reason)
+    apply(lab)
+    lab.boot()
+    lab.reconcile_sources()
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[child]["waiting"] == [parent]
+    assert issue["state"] == "closed"
+    issue.update(state="open", state_reason="reopened")
+    apply(lab)
+    assert lab.board()[child]["require_closed"] == [parent]
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == child

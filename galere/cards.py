@@ -380,7 +380,9 @@ def waits_for(child, parent, cfg, require_closed):
     if parent["hold"]:
         return True
     if parent["closed"]:
-        return False
+        return bool(
+            require_closed and parent["source"] and not issue_dependencies.current_targets(cfg, parent)
+        )
     if require_closed or parent["phase"] in STOPS or not current(parent).get("stackable"):
         return True
     view = live_position(child, cfg)
@@ -453,7 +455,9 @@ def board(tx, project):
            FROM cards c JOIN options o ON o.name='intake-requirements-' || c.id
            WHERE c.project=? AND c.deleted IS NULL AND c.phase!='closed'
              AND json_extract(o.settings,'$.pending_check.generation')=c.generation
-             AND (c.hold='' OR json_extract(o.settings,'$.pending_check.on_resume') IS NULL)""",
+             AND (c.hold='' OR json_extract(o.settings,'$.pending_check.on_resume') IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.handled=0
+                 AND r.id=json_extract(o.settings,'$.pending_check.after_run'))""",
         project,
     ):
         row = rows[check["id"]]

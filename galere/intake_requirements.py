@@ -9,7 +9,7 @@ from .store import Error
 # The two plain forms documented in Cards. No inference from mentions or checkboxes.
 _BLOCK = re.compile(
     r"(?:- )?Blocked by (\S+?)(?:\.? (?:— )?(Wait for merge|After review)"
-    r"(?: (?:so |because |for |— ).+)?)?\.?",
+    r"(?: (?:so |because |for |— )(.+))?)?\.?",
     re.I,
 )
 _MERGE = re.compile(r"(?:- )?Wait for merge of (\S+?)\.?", re.I)
@@ -56,6 +56,9 @@ def _edge(cfg, line, owners):
     if match := _MERGE.fullmatch(line):
         return _target(cfg, match[1], owners), True
     if match := _BLOCK.fullmatch(line):
+        explanation = match[3] or ""
+        if publications.MARKER.search(explanation) or re.search(r"\bAfter review\b", explanation, re.I):
+            raise Error("Check conflicting prerequisite instructions")
         if len(URLS.findall(line)) == 1:
             return _target(cfg, match[1], owners), (match[2] or "").lower() == "wait for merge"
     raise Error("Check the prerequisite wording and release condition")

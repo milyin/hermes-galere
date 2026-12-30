@@ -112,6 +112,10 @@ Park the child instead of the parent and change the reviewed head, add a merge w
 
 On reopening, compare preview and application twice without the parent’s intake label, then once with the label restored. Both return `retry` for the child until the parent can reenter the project. The new generation keeps evidence of an unchanged signed declaration. Changing the author, body or permalink invalidates that evidence. Approval always starts fresh.
 
+Start a child Developer on a reviewed parent. Add a merge wait during development, change the parent head or interrupt the child’s discussion lookup. The Developer can finish the same turn. The Reviewer waits for a successful recheck. With unchanged evidence the handoff is immediate. A closed source outside verification or contradictory release conditions on one line also prevent the next start.
+
+For a tracked merge wait, switch a closed parent’s destination from `main` to `release`. A new child waits and a blocked Worker gets no retry. Restore `main` and check both paths again. The two-repository replay also changes the second delivery’s head, base and target history. Both children wait on a failed lookup or a divergent target. The successful replay shares a single ancestry check between the children.
+
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.
