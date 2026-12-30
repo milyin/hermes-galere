@@ -265,9 +265,15 @@ def test_examples_cannot_authorize_automatic_decisions(tmp_path, example):
     lab.act("Reviewer", "accept")
     lab.forge.approve()
     replay = delivery_replay(lab)
-    assert decisions.preview(replay.scan()) == {ISSUE: "judgment"}
-    assert route(replay) == "judgment"
+    if example == "developer":
+        assert decisions.preview(replay.scan()) == {ISSUE: "judgment"}
+        assert route(replay) == "judgment"
+    else:
+        retry = lab.active("Reviewer")
+        assert retry["card"] == card and retry["purpose"] == "resend"
+        assert decisions.preview(replay.scan()) == {}
     assert not lab.board()[card]["acceptance"]
+    assert all(run["kind"] != "merge" for run in lab.pending.values())
 
 
 def fresh_review(lab, card):
