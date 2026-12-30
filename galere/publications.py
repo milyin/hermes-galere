@@ -260,6 +260,8 @@ def review_reference(cfg, pull, note, reviewer):
     else:
         matches = (
             note in pull["comments_log"]
+            and note.get("state") not in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}
+            and (not note.get("commit_id") or note["commit_id"] == head)
             and re.fullmatch(re.escape(url) + r"#issuecomment-[0-9]+", link, re.I)
             and len(lines) >= 2
             and lines[-2] == head

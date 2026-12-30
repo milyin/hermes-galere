@@ -147,7 +147,9 @@ def worker_block(cfg, reason, requirements, issue):
         if re.fullmatch(r"(?:\.? (?:— )?(?:Wait for merge|After review))?\.?", suffix, re.I):
             continue
         if not any(
-            line in (publications._lines(item) or []) for item in [issue, *issue["comments_log"]]
+            line.removeprefix("- ") == published.removeprefix("- ")
+            for item in [issue, *issue["comments_log"]]
+            for published in publications._lines(item) or []
         ) or re.search(r"[.!?;]\s|\b(?:also|and|plus)\b", suffix.lstrip(". "), re.I):
             return False
     return bool(lines)

@@ -13,6 +13,7 @@ from . import (
     issue_dependencies,
     mergeability,
     protocol,
+    publications,
     reports,
     roadmap,
     scheduler,
@@ -476,21 +477,33 @@ class Manager:
             raise Error("The pipeline changed. Read the card again before verifying it.")
         return any(steps.has(s, output) for s in flow.definition(snap)["states"].values())
 
-    def _signed(self, row, role, repo, items, *, head=None):
-        return self._find_signed(self._authors(row, role), role, repo, items, head=head)
+    def _signed(self, row, role, repo, items):
+        return self._find_signed(self._authors(row, role), role, repo, items)
 
     @staticmethod
-    def _find_signed(authors, role, repo, items, *, head=None):
+    def _find_signed(authors, role, repo, items):
         for item in sorted(items, key=edited, reverse=True):
-            body = item.get("body") or ""
             if item.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}:
                 continue
-            for cfg in authors:
-                if signed_by(item, cfg, repo) and (
-                    not head or (head == item["commit_id"] if item.get("commit_id") else head in body)
-                ):
-                    return item
+            if any(signed_by(item, cfg, repo) for cfg in authors):
+                return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
+
+    def _find_review(self, authors, url, pull, notes):
+        """Use GitHub's review commit or the signed comment's designated head line."""
+        if (pull.get("html_url") or "").casefold() != url.casefold():
+            raise InvalidAgreement("The reviewed delivery changed.")
+        repo = reference(self.cfg, url, "pull")[0]["name"]
+        # Do not fall back to an older matching review when the latest signed
+        # publication identifies a different revision. GitHub lists oldest first.
+        for note in sorted(reversed(notes), key=edited, reverse=True):
+            author = next((cfg for cfg in authors if signed_by(note, cfg, repo)), None)
+            if author:
+                try:
+                    return publications.review_reference(self.cfg, pull, note, author)
+                except Error:
+                    break
+        raise InvalidAgreement("A signed Reviewer publication for this deliverable is missing")
 
     def check_delivery(self, run, links):
         """Record the signed heads and any consent that predates an unreviewed correction."""
@@ -685,7 +698,6 @@ class Manager:
         restarted = self.card(run["card"]) if "restart_review" in run["context"] else None
         reviews = {}
         for url in urls:
-            repo, _, _ = reference(self.cfg, url)
             pull = self.gh.pull(url)
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("The reviewed delivery must reference the original issue.")
@@ -693,16 +705,11 @@ class Manager:
                 notes = pull["comments_log"] + pull["reviews"]
                 if restarted:
                     self._prior_delivery(restarted, url, pull, links, existing)
-                note = self._find_signed(
-                    [run["config"]],
-                    "Reviewer",
-                    repo["name"],
-                    new_publications(notes, existing),
-                    head=pull["head"]["sha"],
+                reviews[url] = self._find_review(
+                    [run["config"]], url, pull, new_publications(notes, existing)
                 )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
-            reviews[url] = dict(head=pull["head"]["sha"], review=note["html_url"], review_digest=digest(note))
         return reviews
 
     def _operator_activity(self, discussion):
@@ -732,7 +739,9 @@ class Manager:
                 or self._assigned(row, "review")
                 or self._authors(row, "Reviewer")
             ):
-                self._signed(row, "Reviewer", repo, new_publications(notes, existing), head=head)
+                self._find_review(
+                    self._authors(row, "Reviewer"), url, pull, new_publications(notes, existing)
+                )
             proof = {"approval": self._approval(pull, decision)}
         if direct and proof["approval"] in direct["prior_consent"]:
             raise InvalidAgreement("Obtain fresh operator approval after rework.")
@@ -767,15 +776,18 @@ class Manager:
             for r in pull["reviews"]
         ):
             raise InvalidAgreement("Read the latest operator message and obtain fresh approval")
-        repo = reference(self.cfg, url)[0]["name"]
         independent = [n for n in pull["comments_log"] + pull["reviews"] if actor(n) != self.operator]
-        review = self._signed(row, "Reviewer", repo, new_publications(independent, existing), head=head)
-        return {
-            "approval": link,
-            "comment_digest": digest(note),
-            "review": review["html_url"],
-            "review_digest": digest(review),
-        }
+        review = self._find_review(
+            self._authors(row, "Reviewer"), url, pull, new_publications(independent, existing)
+        )
+        if review["head"] != head:
+            raise InvalidAgreement("The independently reviewed revision changed.")
+        return dict(
+            approval=link,
+            comment_digest=digest(note),
+            review=review["review"],
+            review_digest=review["review_digest"],
+        )
 
     def _verify_self_approval(self, row, url, pull, record):
         existing = self._excluded_publications(row["id"], row["generation"])
@@ -989,12 +1001,17 @@ class Manager:
         # their pinned publications independently of the new signed assessment.
         authors = self._authors(row, "Reviewer")
         for prior in record.get("prior_reviews", []):
-            self._verify_signed_review(authors, repo, notes, prior)
+            previous = dict(pull, head=dict(sha=prior["head"]))
+            self._verify_signed_review(authors, url, previous, notes, prior)
         self._verify_signed_review(
-            [reviewer["config"]] if reviewer else authors, repo, new_publications(notes, existing), record
+            [reviewer["config"]] if reviewer else authors,
+            url,
+            pull,
+            new_publications(notes, existing),
+            record,
         )
 
-    def _verify_signed_review(self, authors, repo, notes, record):
+    def _verify_signed_review(self, authors, url, pull, notes, record):
         signed = [
             n
             for n in notes
@@ -1002,7 +1019,8 @@ class Manager:
             and digest(n) == record["review_digest"]
             and actor(n) != self.operator
         ]
-        self._find_signed(authors, "Reviewer", repo, signed, head=record["head"])
+        if self._find_review(authors, url, pull, signed)["head"] != record["head"]:
+            raise InvalidAgreement("The independently reviewed revision changed.")
 
     def preflight(self, row, *, review=None, retained_drafts=False):
         """Return the exact live PRs covered by the current operator agreement."""

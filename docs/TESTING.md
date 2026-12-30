@@ -124,6 +124,12 @@ Edit the operator’s delivery list on a closed prerequisite to add a second PR.
 
 Try an “After review” instruction followed by “We cannot stack.” on the same line and then on a separate line. Both need judgment. Give two checklist members explicit dependencies on their own umbrella. Preview and application reject both cycles, leave unrelated work eligible and allow a plain parent reference after correction.
 
+Publish draft A, push B and review B with a comment that mentions A in a comparison. Restore A before the Reviewer replies. The draft stays in review and the child stays idle through reboot. A quoted SHA also fails. To release the stack, identify A in a formal review or put its full SHA alone immediately above the signature. Verify the same rule against previously saved review evidence.
+
+Return a blocked Worker reason with and without the issue list’s leading bullet. Keep the rest of the line identical. After both deliveries land, the same session resumes once. An extra request for credentials keeps the Worker blocked.
+
+Insert one or two manual cards between two GitHub tasks and have the last task depend on the first. Preview and application reject the cycle and allow unrelated work. Only GitHub sources appear in the decisions. Changing a manual dependency after collection invalidates that scan.
+
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.

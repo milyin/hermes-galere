@@ -290,9 +290,12 @@ def _propose(case):
     return "inspect"
 
 
-def _tracked(tx, project):
+def _snapshot(tx, project):
+    """Keep local dependency paths for cycle checks without treating manual cards as sources."""
     table = cards.board(tx, project)
-    return {r["source"].casefold(): r for r in table.values() if r["source"]}
+    tracked = {r["source"].casefold(): r for r in table.values() if r["source"]}
+    manual = {r["id"]: r["dependencies"] for r in table.values() if not r["source"] and r["dependencies"]}
+    return tracked, manual
 
 
 def same_settings(manager, project):
@@ -308,13 +311,14 @@ def same_settings(manager, project):
     return all(manager.cfg[key] == project["config"][key] for key in keys)
 
 
-def checkpoint(tracked):
+def checkpoint(tracked, manual):
     """Identify the observed card states without serializing every workflow definition."""
     return roadmap.fingerprint(
         [
             {**row, "snapshot": Tx.position(row["snapshot"]) if row["snapshot"] else None}
             for row in tracked.values()
         ],
+        manual,
     )
 
 
@@ -329,7 +333,7 @@ def collect(manager, *, verify=None, limit=None):
     """Collect once with the scheduled Manager's existing App grants. Never reuse a previous scan."""
     with manager.store.transaction(read=True) as tx:
         project = tx.project(manager.project)
-        tracked = _tracked(tx, manager.project)
+        tracked, manual = _snapshot(tx, manager.project)
         pause = pause_marker(tx, manager.project)
     scan = dict(
         project=manager.project,
@@ -341,7 +345,7 @@ def collect(manager, *, verify=None, limit=None):
         problems={},
         cases={},
         status="complete",
-        checkpoint=checkpoint(tracked),
+        checkpoint=checkpoint(tracked, manual),
     )
     if project["paused"] or not same_settings(manager, project):
         scan["status"] = "stale"
@@ -418,7 +422,7 @@ def collect(manager, *, verify=None, limit=None):
             pause_marker(tx, manager.project) != pause
             or current["paused"]
             or current["revision"] != project["revision"]
-            or _tracked(tx, manager.project) != tracked
+            or _snapshot(tx, manager.project) != (tracked, manual)
         ):
             scan.update(status="stale", cases={}, heads={})
     return scan

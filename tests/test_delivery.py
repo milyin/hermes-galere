@@ -67,7 +67,7 @@ def gh_command(role, signature, head, *, objective=False):
     )
     if role == "Reviewer":
         return verify + call(
-            "issues/2/comments", "--method", "POST", "-f", "body=Approved " + head + "\n" + signature
+            "issues/2/comments", "--method", "POST", "-f", "body=Approved\n\n" + head + "\n" + signature
         )
     raise AssertionError(f"Unexpected coding model for {role}")
 

@@ -21,8 +21,8 @@ def _current(tx, manager, scan):
         or not intake.same_settings(manager, project)
     ):
         return None
-    tracked = intake._tracked(tx, manager.project)
-    return tracked if intake.checkpoint(tracked) == scan["checkpoint"] else None
+    snapshot = intake._snapshot(tx, manager.project)
+    return snapshot if intake.checkpoint(*snapshot) == scan["checkpoint"] else None
 
 
 def _combine(current, prior, declared, publication, operator):
@@ -131,7 +131,7 @@ def _reviewed_parent(reader, scan, parent):
         if pull["base"]["ref"] not in (pull["target"], stack):
             raise Error("Check the prerequisite delivery base")
         notes = pull["comments_log"] + pull["reviews"]
-        reader._verify_signed_review(reviewers, repo, notes, evidence[url])
+        reader._verify_signed_review(reviewers, url, pull, notes, evidence[url])
 
 
 def _checks(reader, scan, case, desired, external, tracked, prior):
@@ -343,12 +343,12 @@ def _reachable(graph, start):
     return seen
 
 
-def _cycles(plans, tracked, order):
+def _cycles(plans, tracked, manual, order):
     """Reject the whole proposed loop, regardless of which endpoint sorts first."""
     sources = {r["id"]: r["source"] for r in tracked.values()}
-    graph = {
-        row["source"]: [sources.get(key, key) for key in row["dependencies"]] for row in tracked.values()
-    }
+    edges = {row["source"]: row["dependencies"] for row in tracked.values()}
+    edges.update(manual)
+    graph = {node: [sources.get(key, key) for key in targets] for node, targets in edges.items()}
     for url, plan in plans.items():
         if "fields" in plan:
             graph[url] = list(plan["fields"]["dependencies"])
@@ -379,9 +379,10 @@ def _cycles(plans, tracked, order):
 
 def _plans(manager, scan):
     with manager.store.transaction(read=True) as tx:
-        tracked = _current(tx, manager, scan)
-        if tracked is None:
+        snapshot = _current(tx, manager, scan)
+        if snapshot is None:
             return None
+        tracked, manual = snapshot
         authors = intake_requirements.authors(tx, manager.project)
         prior = {r["id"]: tx.option(intake_requirements.key(r["id"]), {}) for r in tracked.values()}
     reader = Manager(manager.store, manager.project, intake._Reads(manager), manager.cfg)
@@ -411,7 +412,7 @@ def _plans(manager, scan):
         if plan.get("plan"):
             objectives[url] = dict(id=url, closed=False, hold="", plan=plan["plan"])
     order = cards.planned_order(objectives.values())
-    _cycles(plans, tracked, order)
+    _cycles(plans, tracked, manual, order)
     return dict(sorted(plans.items(), key=lambda pair: order.get(pair[0], [(0, 0, "")])))
 
 
@@ -488,9 +489,10 @@ def reconcile(manager, scan, *, preview=False):
                 results[url] = dict(action="retry_worker")
         return results
     with manager.store.transaction("GitHubManager") as tx:
-        tracked = _current(tx, manager, scan)
-        if tracked is None:
+        snapshot = _current(tx, manager, scan)
+        if snapshot is None:
             return stale
+        tracked, _ = snapshot
         retries, reopening = {}, {}
         for url, plan in plans.items():
             if "fields" not in plan:

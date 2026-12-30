@@ -1549,3 +1549,187 @@ def test_checklist_cycle_preview_preserves_unrelated_dispatch(tmp_path, existing
     for member in members:
         row = sources(lab)[member]
         assert not row["waiting"] and not row["dependencies"]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("kind", ["comparison", "quote", "older", "after", "comment", "formal"])
+def test_stack_requires_review_of_identified_head(tmp_path, existing, kind):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    parent = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    lab.forge.publish(lab.active("Developer"))
+    pull = lab.forge.pulls[PR]
+    pull["draft"] = True
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    if existing:
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+        assert checked_action(lab) == "intake"
+        assert sources(lab)[CHILD]["waiting"] == [parent]
+    review = lab.active("Reviewer")
+    signature = prompts.signature(review)
+    other = "b" * 40
+    if kind == "formal":
+        pull["reviews"].append(
+            item(BOT, PR + "#pullrequestreview-1", signature, state="COMMENTED", commit_id=HEAD)
+        )
+    else:
+        if kind == "older":
+            lab.forge.report(review)
+        pull["head"]["sha"] = HEAD if kind == "comment" else other
+        lab.forge.report(review, head=pull["head"]["sha"])
+        note = pull["comments_log"][-1]
+        comparison = other if kind == "comment" else HEAD
+        note["body"] = f"Compared with {comparison}.\n\n" + note["body"]
+        if kind == "quote":
+            note["body"] = f"> {HEAD}\n\n{signature}"
+    if kind != "after":
+        pull["head"]["sha"] = HEAD
+    lab.reply(review["request"], "accept")
+    lab.engine.reconcile()
+    pull["head"]["sha"] = HEAD
+    if not existing:
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    checked_action(lab)
+    lab.boot()
+    lab.engine.tick()
+    if kind in {"comparison", "quote", "older", "after"}:
+        assert all(run["card"] == parent for run in lab.pending.values())
+        assert pull["draft"]
+        if kind == "after":
+            assert lab.board()[parent]["phase"] == "approval"
+            assert not lab.pending
+            return
+        retry = lab.active("Reviewer")
+        assert retry["card"] == parent and retry["purpose"] == "resend"
+        lab.forge.report(retry)
+        lab.reply(retry["request"], "accept")
+        lab.engine.reconcile()
+        checked_action(lab)
+        lab.engine.tick()
+    assert lab.board()[parent]["phase"] == "approval" and not pull["draft"]
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize("kind", ["comparison", "quote"])
+def test_stack_rechecks_legacy_review_receipt(tmp_path, kind):
+    from galere.github import digest
+
+    lab = Lab(tmp_path)
+    parent, child = reviewed_stack(lab)
+    note = lab.forge.pulls[PR]["comments_log"][0]
+    previous = note["body"]
+    other = "b" * 40
+    note["body"] = (
+        f"Compared with {HEAD}.\n\n{previous.replace(HEAD, other)}"
+        if kind == "comparison"
+        else "> " + previous.replace("\n", "\n\n")
+    )
+
+    # Older receipts pinned the live head even if only a comparison mentioned it.
+    def pin_digest():
+        with lab.store.transaction() as tx:
+            tx.execute(
+                """UPDATE runs SET metrics=json_set(metrics, ?, ?)
+                   WHERE card=? AND json_extract(metrics, '$.published')='review'""",
+                f'$.review_evidence."{PR}".review_digest',
+                digest(note),
+                parent,
+            )
+
+    pin_digest()
+    assert checked_action(lab) == "inconsistent"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[child]["waiting"] == [parent]
+    note["body"] = previous
+    pin_digest()
+    assert checked_action(lab) == "refresh"
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == child
+
+
+@pytest.mark.parametrize("signed,bullet", [(True, False), (True, True), (False, True), (False, False)])
+@pytest.mark.parametrize("extra", ["", " Also need credentials."])
+def test_worker_reason_bullet_preserves_complete_explanation(tmp_path, signed, bullet, extra):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.open(CHILD)
+    apply(lab)
+    child = sources(lab)[CHILD]["id"]
+    lab.engine.tick()
+    run = lab.active("Developer")
+    reason = f"Blocked by {PAST} — Wait for merge — Only the target build signs packages."
+    note = item("operator", CHILD + "#issuecomment-1", reason)
+    if signed:
+        note.update(
+            user={"login": BOT}, body=f"## Prerequisites update\n- {reason}\n\n{prompts.signature(run)}"
+        )
+    lab.forge.issues[CHILD]["comments_log"].append(note)
+    lab.act("Developer", "blocked", reason=("- " if bullet else "") + reason + extra)
+    checked_action(lab)
+    lab.forge.pulls[DELIVERY].update(state="closed", merged=True)
+    checked_action(lab)
+    row = lab.board()[child]
+    assert row["waiting"] == row["dependencies"] == row["require_closed"] == [PAST]
+    lab.engine.tick()
+    assert not lab.pending
+    lab.forge.pulls[OTHER].update(state="closed", merged=True)
+    lab.boot()
+    assert checked_action(lab) == ("inconsistent" if extra else "retry_worker")
+    lab.boot()
+    assert checked_action(lab) == ("inconsistent" if extra else "unchanged")
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == int(not extra)
+    if extra:
+        assert not lab.pending and lab.board()[child]["phase"] == "blocked"
+    else:
+        assert lab.active("Developer")["session"] == run["session"]
+
+
+@pytest.mark.parametrize("length", [0, 1, 2])
+def test_manual_cycle_preview_and_dispatch(tmp_path, length):
+    lab = Lab(tmp_path)
+    for url in (ISSUE, CHILD, CLIENT):
+        lab.forge.open(url)
+    apply(lab)
+    rows = sources(lab)
+    parent, child = rows[ISSUE]["id"], rows[CHILD]["id"]
+    middle = child
+    for _ in range(length):
+        middle = lab.create(dependencies=[middle])
+    lab.operator("card.dependencies", card=parent, dependencies=[middle])
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    for _ in range(2):
+        assert checked_action(lab) == "inconsistent"
+        assert set(apply(lab, preview=True)) == {ISSUE, CHILD, CLIENT}
+        lab.boot()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == rows[CLIENT]["id"]
+    assert not lab.board()[child]["dependencies"] and lab.board()[child]["waiting"] == [parent]
+    assert lab.board()[parent]["dependencies"] == [middle]
+    lab.forge.issues[CHILD]["body"] = f"For {ISSUE}."
+    checked_action(lab)
+    assert not lab.board()[child]["waiting"]
+
+
+def test_manual_graph_change_invalidates_scan(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.forge.open(CHILD)
+    apply(lab)
+    rows = sources(lab)
+    manual = lab.create()
+    lab.operator("card.dependencies", card=rows[ISSUE]["id"], dependencies=[manual])
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    replay = Replay(lab)
+    scan = replay.scan()
+    lab.operator("card.dependencies", card=manual, dependencies=[rows[CHILD]["id"]])
+    for preview in (True, False):
+        assert admission.reconcile(replay.manager, scan, preview=preview) == {
+            lab.project: dict(action="stale")
+        }
+    assert checked_action(lab) == "inconsistent"
