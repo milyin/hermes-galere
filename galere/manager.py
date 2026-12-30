@@ -212,20 +212,24 @@ class Manager:
         return {}
 
     @staticmethod
-    def delivery_receipt(tx, card, generation):
+    def delivery_run(tx, card, generation):
+        """Keep the original publishing identity with its verified delivery heads."""
+        prior = tx.option("restart-review-" + card, {})
+        previous = prior.get("run") if prior.get("generation") == generation else None
         delivery = tx.one(
-            """SELECT metrics FROM runs WHERE card=? AND generation=?
-            AND state='finished' AND purpose!='dialogue' AND json_extract(metrics,'$.published')='delivery'
-            ORDER BY rowid DESC LIMIT 1""",
+            """SELECT config,metrics FROM runs WHERE card=? AND (generation=? OR id=?)
+               AND state='finished' AND purpose!='dialogue' AND json_extract(metrics,'$.published')='delivery'
+               ORDER BY rowid DESC LIMIT 1""",
             card,
             generation,
+            previous,
         )
-        if delivery:
-            return delivery["metrics"]
-        prior = tx.option("restart-review-" + card, {})
-        if prior.get("generation") == generation and prior.get("run"):
-            return tx.run(prior["run"])["metrics"]
-        return {}
+        return delivery or {}
+
+    def published_by_bot(self, delivery, url, pull):
+        repo = reference(self.cfg, url, "pull")[0]["name"]
+        identity = delivery["config"].get("identity", {}).get(repo)
+        return bool(identity) and actor(pull) == identity.casefold()
 
     def before_delivery(self, run, check, *, writer=None):
         """Restore the verified Developer's PRs to draft before development or review."""
@@ -250,8 +254,6 @@ class Manager:
         for url in urls:
             if url not in heads:
                 continue
-            repo = reference(self.cfg, url, "pull")[0]["name"]
-            owner = prior["config"]["identity"][repo].casefold()
             if gh is None:
                 gh = writer() if writer else self.gh
             try:
@@ -265,7 +267,7 @@ class Manager:
             if (
                 pull.get("draft") is False
                 and pull["state"] == "open"
-                and actor(pull) == owner
+                and self.published_by_bot(prior, url, pull)
                 and linked(pull.get("body"), ctx["source"])
                 and pull["head"]["sha"] == heads[url]
             ):
@@ -278,12 +280,17 @@ class Manager:
             with self.store.transaction(read=True) as tx:
                 self.pending_decision(tx, row, ci=True)
                 latest = cards.latest_publication(tx, row["id"], row["generation"])
-                receipt = self.delivery_receipt(tx, row["id"], row["generation"])
+                delivery = self.delivery_run(tx, row["id"], row["generation"])
+            receipt = delivery.get("metrics", {})
             heads = receipt.get("delivery_heads", {})
             expected = latest.get("reviewed_heads", latest.get("delivery_heads"))
             if heads == expected and heads.keys() == pulls.keys():
-                for url in receipt.get("drafts", []):
-                    if not (pulls[url] and pulls[url].get("draft")):
+                # Older receipts recorded heads but no draft list. Only a fresh
+                # review of that exact set can restore their eligibility.
+                candidates = receipt.get("drafts", heads if "reviewed_heads" in latest else ())
+                for url in candidates:
+                    pull = pulls.get(url)
+                    if not (pull and pull.get("draft") and self.published_by_bot(delivery, url, pull)):
                         continue
                     check()
                     try:
@@ -299,7 +306,7 @@ class Manager:
                         with self.store.transaction(read=True) as tx:
                             self.pending_decision(tx, row, ci=True)
                         pulls.update(fresh)
-                        if fresh[url].get("draft"):
+                        if fresh[url].get("draft") and self.published_by_bot(delivery, url, fresh[url]):
                             pulls[url] = self.gh.set_draft(url, fresh[url], draft=False)
                     except Error:
                         # A draft remains visible and cannot be approved. A later scan
@@ -1019,7 +1026,7 @@ class Manager:
                 # A reviewed trivial resolution can retain approval and skip the
                 # operator wait. Only the exact republished draft is eligible.
                 with self.store.transaction(read=True) as tx:
-                    receipt = self.delivery_receipt(tx, row["id"], row["generation"])
+                    receipt = self.delivery_run(tx, row["id"], row["generation"]).get("metrics", {})
                 if (
                     not (review or retained_drafts)
                     or "approved_head" not in record

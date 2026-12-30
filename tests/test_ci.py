@@ -90,7 +90,8 @@ def test_reviewed_drafts_and_live_results_across_repositories(tmp_path):
     assert live == notice(lab)["ci"]
 
 
-def test_draft_promotion_requires_current_reviewed_set(tmp_path):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_draft_promotion_requires_current_reviewed_set(tmp_path, legacy):
     lab = Lab(tmp_path, resources=[resource(), resource(SECOND)])
     card = intake(lab)
     for url in (PR, OTHER):
@@ -99,6 +100,8 @@ def test_draft_promotion_requires_current_reviewed_set(tmp_path):
     lab.act("Developer", links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
     for url in (PR, OTHER):
         lab.forge.report(lab.active("Reviewer"), url)
+    if legacy:
+        use_legacy_receipts(lab, card)
     lab.reply(lab.active("Reviewer")["request"], "accept")
     lab.forge.pulls[OTHER]["head"]["sha"] = "2" * 40
     lab.engine.tick()
@@ -355,3 +358,98 @@ def test_return_to_draft_requires_the_verified_publication(tmp_path, field):
     pull[field] = dict(user={"login": "operator"}, body="Other task", head={"sha": "2" * 40})[field]
     start_review_again(lab, card)
     assert not pull["draft"]
+
+
+def use_legacy_receipts(lab, card):
+    """Match the publication fields stored before draft management."""
+    with lab.store.transaction() as tx:
+        tx.execute(
+            """UPDATE runs SET metrics=json_remove(metrics, '$.drafts', '$.reviewed_heads')
+               WHERE card=? AND json_extract(metrics, '$.published') IN ('delivery', 'review')""",
+            card,
+        )
+
+
+def legacy_delivery(lab):
+    card = promoted(lab)
+    use_legacy_receipts(lab, card)
+    lab.boot()
+    return card
+
+
+@pytest.mark.parametrize("route", ["restart", "feedback"])
+@pytest.mark.parametrize("outage", [False, True])
+def test_legacy_delivery_becomes_ready_after_fresh_review(tmp_path, monkeypatch, route, outage):
+    from .test_manager import start_review_again
+    from .test_reports import reply
+
+    lab = Lab(tmp_path)
+    card = legacy_delivery(lab)
+    if route == "restart":
+        start_review_again(lab, card)
+    else:
+        evidence = reply(lab, text="Please review again")
+        lab.tool("feedback", card=card, worker="Reviewer", evidence=evidence)
+        lab.engine.tick()
+    assert lab.forge.pulls[PR]["draft"]
+    lab.forge.report(lab.active("Reviewer"))
+    attempts = []
+    update = lab.forge.set_draft
+
+    def promote(url, pull, *, draft):
+        attempts.append((url, draft))
+        if outage and len(attempts) == 1:
+            raise Unavailable("Readiness update failed")
+        return update(url, pull, draft=draft)
+
+    monkeypatch.setattr(lab.forge, "set_draft", promote)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, delivery=PR))
+    assert attempts == [(PR, False)]
+    assert notice(lab)["ci"][0]["draft"] is outage
+    lab.boot()
+    lab.reconcile_sources()
+    lab.reconcile_sources()
+    assert attempts == [(PR, False)] * (2 if outage else 1)
+    assert not lab.forge.pulls[PR]["draft"]
+    assert not lab.board()[card]["acceptance"]
+    lab.forge.approve()
+    assert PR in lab.tool("confirm", card=card)["pulls"]
+
+
+@pytest.mark.parametrize("draft", [True, False])
+def test_legacy_operator_pr_is_never_toggled(tmp_path, monkeypatch, draft):
+    from .test_manager import operator_comment
+
+    lab = Lab(tmp_path)
+    card = legacy_delivery(lab)
+    pull = lab.forge.pulls[PR]
+    operator_comment(pull, PR)
+    pull["draft"] = draft
+    monkeypatch.setattr(lab.forge, "set_draft", lambda *a, **kw: pytest.fail("Changed operator PR"))
+    review_again(lab, card)
+    lab.reconcile_sources()
+    assert pull["draft"] is draft
+
+
+def test_legacy_promotion_needs_fresh_review_and_live_owner(tmp_path):
+    from galere.manager import Manager
+
+    from .test_manager import operator_comment, start_review_again
+
+    lab = Lab(tmp_path)
+    card = legacy_delivery(lab)
+    pull = lab.forge.pulls[PR]
+    pull["draft"] = True
+    lab.reconcile_sources()
+    assert pull["draft"]
+
+    start_review_again(lab, card)
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, delivery=PR))
+    assert not pull["draft"]
+    pull["draft"] = True
+    earlier = lab.forge.pull_record(PR)
+    operator_comment(pull, PR)
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.refresh_pulls(manager.card(card), {PR: earlier})
+    assert pull["draft"]
