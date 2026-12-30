@@ -131,8 +131,8 @@
 <td>Let the current turn finish. Check <strong>View profile reloads</strong> and run <code>hermes galere-check --refresh-staff</code>. If the check still fails, verify that Hermes serves the named profile and that it has Galère enabled.</td>
 </tr>
 <tr>
-<td>The WebApp uses the gateway directly</td>
-<td>Continue in Galère. If you also use scripts that call Galère over HTTP, <a href="/hermes-galere/docs/maintenance/#refresh-the-http-api">refresh the API</a>.</td>
+<td>The gateway matches but the HTTP API is older</td>
+<td>Reopen Galère. If Projects stays unavailable or a script needs HTTP, <a href="/hermes-galere/docs/maintenance/#refresh-the-http-api">refresh the API</a>.</td>
 </tr>
 <tr>
 <td>Different gateway build or no Galère check on the gateway</td>
@@ -153,7 +153,12 @@
 <p>Updating the plugin leaves saved project prompts and workflows in place. Return to <strong>Settings → Updates → Project templates</strong> to <a href="/hermes-galere/docs/configuration/#merge-a-template-update">review changes for each project</a>. Only <strong>Save changes</strong> in a project editor activates that draft. Started cards keep their captured workflows.</p>
 <p>Open a card and look for <strong>Waiting to start</strong> or <strong>Captured pipeline</strong>. Each waiting card takes the latest definition when it <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">gets its first slot</a>. To follow future changes to the project default, choose <strong>Edit → Pipeline → Project default</strong>. Unstarted umbrellas follow the umbrella default.</p>
 <h2 id="refresh-the-http-api">Refresh the HTTP API<a class="permalink" href="#refresh-the-http-api" aria-label="Link to Refresh the HTTP API">#</a></h2>
-<p>The WebApp can continue through the gateway while the HTTP API catches up. For a script that calls the <a href="/hermes-galere/docs/api/#installation-checks">HTTP API</a> directly, run <code>hermes galere-check --require-http</code> before sending commands. If it reports an older API, run this in the default profile.</p>
+<p>After an update, the older HTTP API can reject a newly saved setting and suggest removing an unrecognized project field. Leave your projects unchanged. A fresh Galère tab checks the HTTP build and tries the same read through the gateway if the API is behind. The terminal check can verify the available builds but cannot tell which connection your tab uses.</p>
+<p>If <strong>Finish updating Galère</strong> shows different HTTP and installed builds, run <code>hermes galere-check --refresh-http --require-http</code> in the default Hermes profile and press <strong>Check again</strong>. If the check reports an outdated gateway too, restart it when safe and reload the tab. Check the current state before repeating any interrupted change.</p>
+<p><a href="/hermes-galere/docs/images/stale-http.png"><img src="/hermes-galere/docs/images/stale-http.png" alt="HTTP and installed builds, recovery commands and keyboard focus on Check again" width="390" height="374" loading="lazy"></a></p>
+<p>If the builds match but the overview still fails, Galère shows the current error. For example, if you see <strong>Access denied</strong>, check your profile and permissions. Focus stays on <strong>Try again</strong> so you can press Enter after correcting the problem. Changes stay paused until the overview loads successfully.</p>
+<p><a href="/hermes-galere/docs/images/overview-retry.png"><img src="/hermes-galere/docs/images/overview-retry.png" alt="Access denied with keyboard focus on Try again after the HTTP API catches up" width="520" height="218" loading="lazy"></a></p>
+<p>For a script that calls the <a href="/hermes-galere/docs/api/#installation-checks">HTTP API</a> directly, run <code>hermes galere-check --require-http</code> before sending commands. If it reports an older API, run this in the default profile.</p>
 <pre><code class="language-sh">hermes galere-check --refresh-http
 </code></pre>
 <p>This asks Hermes to reload Galère only if the running gateway already matches the installed build and the HTTP API is behind. Hermes rescans plugins during activation. Galère checks both connections again before reporting success. Follow progress under <strong>Settings → Updates → Verify a Galère update → View API reloads</strong>. If your Hermes version cannot reload the API, arrange a gateway restart when other work can be interrupted and repeat the check.</p>
