@@ -175,8 +175,22 @@ def test_restart_review_superseded_by_report_dispatches_architect(tmp_path, star
 def test_restart_review_republished_same_head_needs_a_new_signed_review(tmp_path, start):
     lab = Lab(tmp_path)
     card = deliver(lab)
+    change(
+        lab,
+        lambda cfg: cfg["prompt_templates"].update(
+            restart_review="Check previous links {{links}}",
+            fresh_review="Review the new publication.",
+        ),
+    )
     restart_for_rework(lab, card, start)
+    if start == "review":
+        prior = next(
+            e["prompt"] for e in reversed(lab.trace) if e.get("worker") == "Reviewer" and "prompt" in e
+        )
+        assert "Check previous links" in prior and "Review the new publication." not in prior
     republish(lab, HEAD)
+    assert "Review the new publication." in lab.trace[-1]["prompt"]
+    assert "keep_approval" not in lab.trace[-1]["prompt"]
     lab.act("Reviewer", "accept")
     assert lab.active("Reviewer")["purpose"] == "resend"
     assert not lab.service.read("overview", {})["notices"]
@@ -502,6 +516,77 @@ def test_intake_existing_and_deletion(tmp_path):
     lab.operator("card.delete", card=key)
     issue["labels"] = [dict(name="build")]
     assert lab.tool("intake", issue=ISSUE) != key and len(lab.board()) == 1
+
+
+@pytest.mark.parametrize("kind", ["delivery", "report", "umbrella"])
+def test_timeline_feedback_attributes_verified_revision_to_operator(tmp_path, kind):
+    from .test_planning import PLAN, REVIEW, candidate
+    from .test_reports import propose, reply, start
+
+    if kind == "umbrella":
+        lab, card, _, _ = candidate(tmp_path)
+        lab.t = 1000
+        lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+        target = "assess"
+    else:
+        lab = Lab(tmp_path)
+        lab.t = 1000
+        if kind == "report":
+            card = start(lab)
+            propose(lab)
+            target = "propose"
+        else:
+            card = deliver(lab)
+            target = "develop"
+    lab.t = 1010
+    evidence = reply(lab, text="Please revise")
+    assert lab.tool("feedback", card=card, evidence=evidence) == "routed"
+    lab.boot()
+    for project_id in ("", lab.project):
+        stats = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1009, end=lab.epoch + 1011)
+        )
+        (move,) = stats["timeline"]
+        assert move["event"] == "pipeline.transition" and move["at"] == lab.epoch + 1010
+        assert move["details"]["step"] == "decision" and move["details"]["state"] == target
+        assert move["initiator"] == "operator" and move["actor"] == "GitHubManager"
+        assert evidence not in str(move) and "Please revise" not in str(move)
+
+
+@pytest.mark.parametrize("worker,step", [("Developer", "develop"), ("Reviewer", "review")])
+def test_timeline_feedback_only_marks_actual_routes(tmp_path, worker, step):
+    from .test_reports import reply
+
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    card = intake(lab)
+    lab.act("Developer", "blocked")
+    for n, at in enumerate((1010, 1015), start=1):
+        lab.t = at
+        evidence = reply(lab, n, text="Please take another look")
+        assert lab.tool("feedback", card=card, evidence=evidence, worker=worker) == "routed"
+    lab.boot()
+    assert lab.board()[card]["links"]["feedback"] == evidence
+    for project_id in ("", lab.project):
+        stats = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1009, end=lab.epoch + 1016)
+        )
+        (move,) = stats["timeline"]
+        assert move["event"] == "card.route" and move["at"] == lab.epoch + 1010
+        assert move["initiator"] == "operator" and move["actor"] == "GitHubManager"
+        assert move["details"] == dict(
+            pipeline="develop",
+            step="develop",
+            destination="develop",
+            state=step,
+            from_status="Blocked",
+            to_status="Work",
+            generation=1,
+        )
+        later = lab.service.read(
+            "stats", dict(project=project_id, start=lab.epoch + 1014, end=lab.epoch + 1016)
+        )
+        assert not later["timeline"]
 
 
 def test_external_intake_and_operator_feedback(tmp_path):

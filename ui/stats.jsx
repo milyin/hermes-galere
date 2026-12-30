@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Runs } from './runs'
-import { ListTable, SearchFilter, projectOptions } from './lists'
+import { eventName } from './work'
+import { ListTable, SearchFilter } from './lists'
 import { matchesSearch } from './search.mjs'
 import { cardSummary } from './pipelines'
 import { incompleteTokens, laneTokens, tokenReport, tokenText, tokenUsage } from './token-usage.mjs'
@@ -8,6 +9,7 @@ import {
   Button,
   CardRef,
   cardLabel,
+  Check,
   Doc,
   Empty,
   Help,
@@ -33,6 +35,7 @@ import {
   names,
   paint,
   useApp,
+  useFocusFallback,
   useQuery,
 } from './common'
 
@@ -52,6 +55,9 @@ const titles = {
   floor_mib: 'Available memory floor (MiB)',
   disk_floor_mib: 'Free disk floor (MiB)',
   ceiling: 'CPU ceiling (%)',
+  quota_window: 'Codex window',
+  used_percent: 'Quota used (%)',
+  threshold_percent: 'Allowed so far (%)',
   cpu_percent: 'CPU usage (%)',
   hottest_cpu_c: 'Hottest CPU sensor (°C)',
   temperature_limit_c: 'CPU temperature limit (°C)',
@@ -60,6 +66,7 @@ const titles = {
   available_mib: 'Available memory (MiB)',
 }
 function reasonLabel(reason) {
+  if (reason === 'codex_quota') return 'Codex quota allowance reached'
   if (reason === 'workspace_disk') return 'Low free space on the project scratch disk'
   if (reason === 'workspace_unavailable') return 'Project scratch directory unavailable'
   return reason === 'cpu' ? 'CPU' : String(reason)
@@ -98,7 +105,6 @@ function taskHint(card, report, disk) {
 function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe, lines }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
-  const gap = 180
   const x = (at) => ((at - stats.start) * 1000) / span
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
   const height = 46
@@ -108,16 +114,16 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
   // Moving the cursor should not redraw a month of readings for every core.
   const paths = React.useMemo(() => {
     if (areas) return areas
-    return (lines || [{ color }]).map(({ name, color }) => {
+    return (lines || [{ color }]).map(({ name, color, dashed }) => {
       let d = ''
       let previous
-      for (const [at, value, gapBefore, channels] of points) {
+      for (const [at, value, gapBefore, channels, maxGap = 180] of points) {
         const v = name ? channels[name] : value
         if (v == null) {
           previous = undefined
           continue
         }
-        if (previous == null || gapBefore || at - previous > gap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
+        if (previous == null || gapBefore || at - previous > maxGap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
         else d += 'L' + x(at) + ' ' + y(v)
         previous = at
       }
@@ -128,6 +134,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
           fill="none"
           stroke={color}
           strokeWidth="1.8"
+          strokeDasharray={dashed ? '5 3' : undefined}
           vectorEffect="non-scaling-stroke"
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -161,7 +168,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     <div className="gl-axis-row">
       <div>
         <b>{caption}</b>
-        <p>{lines ? 'Max ' + reading : reading}</p>
+        <p>{lines && !describe ? 'Max ' + reading : reading}</p>
       </div>
       <div
         className={lines ? 'gl-track gl-sensor-track' : 'gl-track'}
@@ -260,6 +267,47 @@ function slotTracks(events) {
   return tracks
 }
 
+const eventClock = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+const eventTime = (r) => eventClock.format(r.at * 1000)
+function actorName(actor) {
+  if (!actor) return 'Unknown'
+  return ['operator', 'scheduler', 'supervisor'].includes(actor) ? title(actor) : label(actor)
+}
+
+function statusChange(r) {
+  const { pipeline, step, result, destination, state, target } = r.details
+  const position = (route, node, status) =>
+    [status, [route, node].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
+  return {
+    change: result || r.details.cause || eventName({ kind: r.event, card: r.card }),
+    from: position(pipeline, step, r.details.from_status),
+    to: target || position(destination, state, r.details.to_status),
+    initiator: actorName(r.initiator),
+  }
+}
+
+function statusSummary(r) {
+  const { change, from, to, initiator } = statusChange(r)
+  const steps = [from, to].filter(Boolean).join(' → ')
+  return ['Status change', change, steps, initiator].filter(Boolean).join(' · ')
+}
+
+function StatusDetails({ event }) {
+  const { change, from, to, initiator } = statusChange(event)
+  return (
+    <Pairs
+      items={[
+        ['Change', change],
+        ...(from ? [[to ? 'From' : 'Step', from]] : []),
+        ...(to ? [['To', to]] : []),
+        ['Initiated by', initiator],
+        ...(event.actor && event.actor !== event.initiator ? [['Recorded by', actorName(event.actor)]] : []),
+        ...(event.run ? [['Run', event.run]] : []),
+      ]}
+    />
+  )
+}
+
 function standaloneRun(r) {
   return r.kind === 'run' && !r.project && r.agent_type === 'worker' && !r.card && !r.job
 }
@@ -278,22 +326,24 @@ function TimelineList({ stats, projects, select }) {
       const summary =
         r.kind === 'run'
           ? [label(r.worker), runOutcome(r), runDuration(r, stats.now), runUsage(r, stats.disk)].join(' · ')
-          : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
+          : r.kind === 'status'
+            ? statusSummary(r)
+            : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
       return { r, source, project, summary }
     })
-    .reverse()
+    .sort((a, b) => b.r.at - a.r.at)
     .filter((row) =>
       matchesSearch(q, row.source, row.r.card, row.project, row.summary),
     )
   return (
     <Panel
       name="Timeline events"
-      sub="Newest first. Select an event to inspect the run, its session or a reason work did not start."
+      sub="Newest first. Inspect a status change, a run and its session, or a reason work did not start."
       action={
         <div className="gl-row">
           <SearchFilter
             label="Find a timeline event"
-            placeholder="Agent, card or reason"
+            placeholder="Agent, card, change or reason"
             summary={rows.length + ' events'}
             value={q}
             change={(value) => {
@@ -308,14 +358,17 @@ function TimelineList({ stats, projects, select }) {
       <div className="gl-timeline-events">
         {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
           <div key={r.id || r.at + '-' + i} className="gl-line">
-            <time>{format(r.at, true)}</time>
+            <time>{eventTime(r)}</time>
             <div className="gl-grow">
               <b>{source}</b>
               <p>
                 {project} · {summary}
               </p>
             </div>
-            <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
+            <Button
+              aria-label={'Inspect ' + source + ' · ' + summary + ' · ' + eventTime(r)}
+              onClick={() => select(r)}
+            >
               Inspect
             </Button>
           </div>
@@ -382,15 +435,18 @@ function TokenChart({ stats, color }) {
   )
 }
 
-function QuotaCharts({ stats }) {
+function QuotaCharts({ stats, allowance, pollMinutes }) {
   const samples = stats.samples
   if (!samples.some((s) => s.quotas?.codex)) return null
   return (
     <>
-      <div className="gl-group">Codex quota remaining · shared</div>
+      <div className="gl-group">
+        {allowance ? 'Codex quota used · shared · ' + count(allowance) + '% allowance' : 'Codex quota remaining · shared'}
+      </div>
       {['primary', 'secondary'].map((key) => {
         const points = []
-        let minutes
+        let minutes, reset
+        let max = 100
         let missing = false
         for (const sample of samples) {
           const window = sample.quotas?.codex?.[key]
@@ -398,12 +454,20 @@ function QuotaCharts({ stats }) {
             missing = true
             continue
           }
-          points.push([sample.at, window.remaining, missing || minutes !== window.minutes])
+          const gap = missing || minutes !== window.minutes || reset !== window.resets_at
+          const values = { Used: 100 - window.remaining, 'Allowed so far': window.threshold }
+          // Allow the same 15 seconds of scheduler jitter as timer admission.
+          const cadence = sample.poll_seconds ?? (pollMinutes || 1) * 60
+          points.push([sample.at, window.remaining, gap, values, cadence + 15])
+          max = Math.max(max, window.threshold ?? 0)
+          reset = window.resets_at
           minutes = window.minutes
           missing = false
         }
         if (!points.length && key === 'secondary') return null
         const duration = minutes && interval(minutes * 60)
+        const color = key === 'primary' ? 'var(--gl-blue)' : 'var(--gl-green)'
+        const paced = allowance > 0 && points.length > 0
         return (
           <Chart
             key={key}
@@ -411,8 +475,13 @@ function QuotaCharts({ stats }) {
             points={points}
             caption={'Codex ' + key + (duration ? ' · ' + duration : '')}
             unit="%"
-            color={key === 'primary' ? 'var(--gl-blue)' : 'var(--gl-green)'}
-            max={100}
+            color={color}
+            max={max}
+            lines={paced ? [
+              { name: 'Used', color },
+              { name: 'Allowed so far', color: 'var(--gl-red)', dashed: true },
+            ] : undefined}
+            describe={paced ? (i) => count(points.at(i)[1]) + ' % remaining' : undefined}
           />
         )
       })}
@@ -543,8 +612,10 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
     )
   }
   function taskRows() {
-    const tasks = stats.lanes.filter((r) => r.project === project.id)
-    if (!tasks.length) return <p>No cards in this interval.</p>
+    const tasks = stats.lanes.filter((r) => r.project === project.id && (!stats.runningOnly || r.running_worker))
+    if (!tasks.length) {
+      return <p>{stats.runningOnly ? 'No cards in this interval are running now.' : 'No cards in this interval.'}</p>
+    }
     return tasks.map((row) => lane(events.filter((r) => r.card === row.id), row.title, row))
   }
   function runRows() {
@@ -608,7 +679,7 @@ function agentColors(usage) {
   return colors
 }
 
-function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }) {
+function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, onTaskFocus }) {
   const { open, state } = useApp()
   const colors = agentColors(stats.usage)
   const color = (agent) => colors.get(agent)
@@ -658,6 +729,16 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
               Inspect lane {name} · {events.length} {events.length === 1 ? 'event' : 'events'}
             </span>
             {events.map((r, i) => {
+              if (r.kind === 'status') {
+                return (
+                  <span
+                    key={'status-' + r.seq}
+                    className="gl-block status"
+                    title={statusSummary(r) + ' · ' + eventTime(r)}
+                    style={{ left: pct(x(r.at)) }}
+                  />
+                )
+              }
               const run = r.kind === 'run'
               const source = slot && (titlesByCard.get(r.card) || r.job || 'Previous card')
               const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker
@@ -669,7 +750,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
                   ? label(r.worker) + ' · ' + runDuration(r, stats.now) + ' · ' + runUsage(r, stats.disk)
                   : title(r.kind) + ' · ' + reasonLabel(r.reason)) +
                 ' · ' +
-                format(r.at, true)
+                eventTime(r)
               return (
                 <span
                   key={r.id || i}
@@ -714,7 +795,11 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
     const hint = card && taskHint(card, report, stats.disk)
     const progress = card && !card.deleted && cardSummary(card, state.catalog)
     return (
-      <div className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'} key={card ? card.id : 'job-' + name}>
+      <div
+        className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'}
+        key={card ? card.id : 'job-' + name}
+        onFocus={card && stats.runningOnly ? onTaskFocus : undefined}
+      >
         <div className="gl-lane-name">
           {card ? (
             <>
@@ -753,7 +838,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
   return (
     <Panel
       name="Timeline"
-      sub="Select a block for details, a lane for nearby events or Events to search all runs."
+      sub="Select a block or mark for details. Focus a lane and press Enter to inspect its events."
     >
       <div className="gl-line">
         <Help title="How do I read this timeline?">
@@ -764,6 +849,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
             and machine health together. Folding leaves token totals unchanged.
           </p>
           <p>
+            Thin lines on a task mark status changes. Inspect one to see what changed and who initiated it.
             Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped
             schedules. Overlapping Workers appear on separate tracks. Folding Tasks or Runs keeps
             their runs in Stats. Staff use no slots.
@@ -779,7 +865,8 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
             A question mark flags an incomplete or uncertain count in a short block.
             Token areas estimate consumption by spreading each reported total evenly over its run.
             Colors stack when agents overlap. Runs without reports are omitted. Codex percentages
-            show the quota left in each account window.
+            show the quota left in each account window. With an allowance in Settings → System,
+            compare usage with the dashed red line showing how much is allowed so far.
           </p>
           <p>
             Machine charts show the latest value in the interval. Dashed red lines start with the current
@@ -792,7 +879,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
       </div>
       {!stats.timeline.length && (
         <div className="gl-line">
-          <p>No runs or skips here yet. Try a longer interval or check the project’s schedules.</p>
+          <p>No events here yet. Try a longer interval or check the project’s schedules.</p>
         </div>
       )}
       <div className="gl-legend">
@@ -805,6 +892,10 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
         <span>
           <i className="gl-stripe" />
           Waiting
+        </span>
+        <span>
+          <i className="gl-status" />
+          Status change
         </span>
         <span>
           <i className="gl-ref" />
@@ -847,7 +938,11 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
             {() => (
               <>
                 <TokenChart stats={stats} color={color} />
-                <QuotaCharts stats={stats} />
+                <QuotaCharts
+                  stats={stats}
+                  allowance={state.settings.codex_allowance_percent}
+                  pollMinutes={state.cron.minutes}
+                />
                 <HealthCharts stats={stats} projects={projects} limits={state.settings} />
               </>
             )}
@@ -858,12 +953,13 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
   )
 }
 
-function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
+function Timeline({ stats: data, projects, list, folded, setFolded, project, runningOnly, runningFilter }) {
   const { open } = useApp()
   const disk = useQuery('workspace_usage', { project }, 60000)
-  const stats = { ...data, disk }
+  const stats = { ...data, disk, runningOnly }
   const [selected, select] = useState()
   const [group, showGroup] = useState()
+  const onTaskFocus = useFocusFallback(runningFilter)
   return (
     <>
       {list ? (
@@ -876,6 +972,7 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
           setFolded={setFolded}
           select={select}
           showGroup={showGroup}
+          onTaskFocus={onTaskFocus}
         />
       )}
       {group && (
@@ -888,14 +985,16 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
           name={
             selected.worker
               ? label(selected.worker)
-              : selected.kind === 'refusal'
-                ? 'Launch refused'
-                : 'Occurrence skipped'
+              : selected.kind === 'status'
+                ? 'Status change'
+                : selected.kind === 'refusal'
+                  ? 'Launch refused'
+                  : 'Occurrence skipped'
           }
           close={() => select()}
         >
           <p>
-            {format(selected.at, true)} ·{' '}
+            {eventTime(selected)} ·{' '}
             {standaloneRun(selected) ? 'Installation · Standalone Ollama' : (
               <>
                 {projects.find((p) => p.id === selected.project)?.name || 'Previous project'} ·{' '}
@@ -903,7 +1002,7 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
               </>
             )}
           </p>
-          {selected.kind !== 'run' && (
+          {(selected.kind === 'refusal' || selected.kind === 'skip') && (
             <div className="gl-advice">
               {skipReason(selected.reason)}{' '}
               {selected.kind === 'refusal'
@@ -947,6 +1046,8 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
                   </Button>
                 </div>
               </>
+            ) : selected.kind === 'status' ? (
+              <StatusDetails event={selected} />
             ) : (
               <Pairs
                 items={Object.entries(selected.details || { reason: selected.reason, job: selected.job })
@@ -1195,13 +1296,13 @@ const timeWindow = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', time
 const tabs = ['Timeline', 'Events', 'Usage', 'Replies', 'Runs and skips', 'Event journal']
 
 export function Stats() {
-  const { state, destination } = useApp()
-  const [selected, setScope] = useState(destination?.project || '')
-  const scope = state.boards[selected] ? selected : ''
+  const { state, destination, projectScope: scope } = useApp()
   const [span, zoom] = useState(21600)
   const [step, shift] = useState(0)
   const [view, set] = useState(destination?.tab || 'Timeline')
   const [folded, setFolded] = useState({})
+  const runningFilter = useRef()
+  const [runningOnly, setRunningOnly] = useState(!!destination?.running)
   const history = view === 'Runs and skips' || view === 'Event journal'
   const data = useQuery(history ? null : 'stats', { project: scope, span, step }, 15000)
   const projects = state.projects
@@ -1211,15 +1312,10 @@ export function Stats() {
   return (
     <Tabs
       label="Statistics"
+      focusOnMount={!!destination?.running}
       items={tabs}
       selected={view}
       choose={set}
-      context={
-        <select aria-label="Project" value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="">All projects</option>
-          {projectOptions(state).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      }
     >
       <h2 className="gl-sr">Stats · {view}</h2>
       {!history && (
@@ -1254,6 +1350,11 @@ export function Stats() {
             />
             {!!step && <Button onClick={() => shift(0)}>Now</Button>}
           </div>
+          {view === 'Timeline' && (
+            <Check inputRef={runningFilter} checked={runningOnly} onChange={setRunningOnly}>
+              Running tasks only
+            </Check>
+          )}
           {data && (
             <small>
               {timeWindow.formatRange(data.start * 1000, data.end * 1000)} · {timeWindow.resolvedOptions().timeZone}
@@ -1278,6 +1379,8 @@ export function Stats() {
             projects={projects}
             folded={folded}
             setFolded={setFolded}
+            runningOnly={runningOnly}
+            runningFilter={runningFilter}
             list={view === 'Events'}
           />
         ) : (

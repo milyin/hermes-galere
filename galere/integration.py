@@ -110,6 +110,7 @@ class Integration:
                 resources[name].get("merge"),
                 self.check,
                 self.log,
+                analyze=config.get("mergeability_analysis"),
             )
             original = base = git.rev("refs/remotes/origin/" + branch)
             pending = by_repo[name]
@@ -145,6 +146,16 @@ class Integration:
                     # The intermediate merge commits exist only in this disposable checkout.
                     preceding = [d.head for d in plan if d.repo == name]
                     self.metrics.update(base=original, preceding_heads=preceding)
+                    self.metrics["rework"] = dict(
+                        url=url,
+                        head=head,
+                        repository=name,
+                        branch=branch,
+                        base=original,
+                        preceding_heads=preceding,
+                        landed=landed,
+                        **exc.details(self.gh.grants.values()),
+                    )
                     guidance = "Reproduce against the destination, update the PR and request fresh review."
                     if landed:
                         guidance += " Resubmit only outstanding PRs. Already merged " + ", ".join(landed)

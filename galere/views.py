@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, terminal
+from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, queues, terminal
 from .app_settings import service_apps
 from .config import settings
-from .scheduler import slots
+from .scheduler import WORKER_SLOT, quota_threshold, slots
 from .store import Error
 from .usage import merge as merge_usage
 
@@ -57,6 +57,7 @@ def card_views(tx, project):
     if not rows:
         return rows
     cfg = tx.project(project)["config"]
+    destinations = {queues.destination(repo["name"], repo["branch"]) for repo in cfg["resources"]}
     # Look up the latest operation in this execution via card_history. A decision
     # or automatic check can move the card after the last Worker has finished.
     outcomes = tx.all(
@@ -111,6 +112,9 @@ def card_views(tx, project):
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = _assignment(step)
+            if step.get("operation") == "merge":
+                # Approvals retain their original targets after a project edit.
+                row["in_project_queue"] = not destinations.isdisjoint(queues.targets(row).values())
             if step.get("wait") == "objective":
                 row["objective_closure"] = _objective_closure(tx, row, cfg["operator"])
     return rows
@@ -269,8 +273,10 @@ def detail(tx, card):
             session["card_name"] = row["name"]
             if command := terminal.resume_command(session):
                 session["command"] = command
+    view = card_views(tx, row["project"])[card]
     return {
-        "card": card_views(tx, row["project"])[card],
+        "card": view,
+        "quiet_host_run": None if view["run"] else cards.quiet_host_run(tx, row),
         "restart": {
             "pipeline": name,
             "entry": cfg["pipelines"].get(name, {}).get("entry"),
@@ -356,6 +362,132 @@ def validation_failures(tx, project, start, end):
     return failures
 
 
+CARD_STATUS_LABELS = {
+    "closed": "Complete",
+    "blocked": "Blocked",
+    "invalid": "Invalid pipeline",
+    "stalled": "Stalled",
+    "quiet_host": "Wait for quiet host",
+}
+
+
+def _repair_target(details):
+    """Expose only the change in card status, never the repair proposal."""
+    change = details.get("change", {})
+    if change.get("kind") != "cards" or "phase" not in change["after"]:
+        return None
+    before = CARD_STATUS_LABELS.get(change["before"]["phase"], "Open")
+    after = CARD_STATUS_LABELS.get(change["after"]["phase"], "Open")
+    return after if before != after else None
+
+
+def status_changes(tx, project, start, end):
+    """Project historical changes without consulting the card's current workflow."""
+    # Approval and closure always advance the pipeline. Their card.accept and
+    # card.close receipts would only repeat the transition (sometimes several
+    # automatic steps run in that same transaction). Taking control or
+    # parking again is a no-op, even when the first hold predates the window.
+    rows = tx.all(
+        """SELECT e.seq,e.at,e.project,e.card,e.run,e.actor,e.kind,e.details,r.worker
+           FROM events e LEFT JOIN runs r ON r.id=e.run AND r.card=e.card AND r.project=e.project
+           WHERE e.card IS NOT NULL AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
+             AND e.kind IN ('pipeline.transition','pipeline.preflight','pipeline.loop','pipeline.invalid',
+                            'pipeline.stalled','pipeline.reselected','pipeline.review_restored',
+                            'plan.reconsider','plan.cycle','repair.applied','host.wait','host.resumed',
+                            'card.restart','card.take','card.release','card.park','card.unpark',
+                            'card.delete','card.retry','card.route','card.repair','card.tracking')
+             AND (e.kind NOT IN ('card.take','card.park') OR e.kind IS NOT (
+                 SELECT h.kind FROM events h WHERE h.card=e.card AND h.seq<e.seq
+                   AND h.kind IN ('card.take','card.release','card.park','card.unpark','card.restart')
+                 ORDER BY h.seq DESC LIMIT 1))
+           ORDER BY e.at,e.seq""",
+        project,
+        project,
+        start,
+        end,
+    )
+    quiet_requests = set()
+    for row in rows:
+        event = row.pop("kind")
+        details = row.pop("details")
+        worker = row.pop("worker")
+        # The initial request also emits host.wait in the same transaction.
+        # A lost reply on a later run returns to waiting without a transition.
+        if event == "pipeline.transition" and details.get("target") == CARD_STATUS_LABELS["quiet_host"]:
+            quiet_requests.add(row["run"])
+        if event == "host.wait":
+            if row["run"] in quiet_requests:
+                continue
+            details = {"target": CARD_STATUS_LABELS["quiet_host"]}
+        if event == "repair.applied":
+            target = _repair_target(details)
+            if not target:
+                continue
+            details = {"target": target}
+        if event == "plan.cycle" and not details.get("target"):
+            # Repeated scans observe the same block without entering it again.
+            continue
+        if event in {"pipeline.transition", "plan.reconsider"}:
+            # A planner wake-up without a direct move has no positions.
+            source = (details.get("pipeline"), details.get("step"))
+            destination = (details.get("destination"), details.get("state"))
+            if not details.get("target") and not details.get("from_status") and source == destination:
+                continue
+        if event == "card.route":
+            # A receipt alone cannot distinguish a re-send from a move.
+            if not details.get("move"):
+                continue
+            details.update(details["move"])
+        # A run can finish outside the window. Never infer its Worker from
+        # the current step, the destination Worker or a nearby run.
+        if event == "pipeline.stalled":
+            initiator = details.get("initiator")
+        elif event == "pipeline.transition" and row["run"]:
+            initiator = worker
+        elif (
+            event == "pipeline.transition"
+            and row["actor"] == "GitHubManager"
+            and details.get("result") in {"approve", "approve_local", "revise"}
+        ):
+            # Older receipts identify the recorder alone.
+            initiator = details.get("initiator")
+        else:
+            initiator = details.get("initiator", row["actor"])
+        yield dict(
+            **row,
+            kind="status",
+            event=event,
+            initiator=initiator or None,
+            details={
+                key: details[key]
+                for key in (
+                    "pipeline",
+                    "step",
+                    "result",
+                    "destination",
+                    "state",
+                    "from_status",
+                    "to_status",
+                    "target",
+                    "generation",
+                    "cause",
+                )
+                if details.get(key) is not None
+            },
+        )
+
+
+def _samples(tx, start, end):
+    allowance = settings(tx)["codex_allowance_percent"]
+    for row in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end):
+        metrics = row["metrics"]
+        for window in metrics.get("quotas", {}).get("codex", {}).values():
+            threshold = quota_threshold(window, allowance, row["at"])
+            if threshold is not None:
+                window["threshold"] = threshold
+        yield dict(at=row["at"], **metrics)
+
+
 def stats(tx, project="", start=None, end=None):
     start = tx.at - 86400 if start is None else float(start)
     end = tx.at if end is None else float(end)
@@ -408,6 +540,7 @@ def stats(tx, project="", start=None, end=None):
             merge_usage(group, report)
         if r["metrics"].get("cost") is not None:
             group["cost"] = (group["cost"] or 0) + r["metrics"]["cost"]
+    timeline.extend(status_changes(tx, project, start, end))
     refusals = tx.all(
         """SELECT * FROM events WHERE kind='admission.refused' AND
                  (?='' OR project=?) AND at BETWEEN ? AND ? ORDER BY at,seq""",
@@ -439,7 +572,14 @@ def stats(tx, project="", start=None, end=None):
         start,
     )
     boards = {p: card_views(tx, p) for p in {r["project"] for r in lanes if not r["deleted"]}}
+    # Current occupancy is independent of the displayed interval. A claimed
+    # verification retry is running again but has already released its slot.
+    running = {
+        r["card"]
+        for r in tx.all(f"SELECT card FROM runs WHERE {WORKER_SLOT} AND state='running' AND card IS NOT NULL")
+    }
     for row in lanes:
+        row["running_worker"] = row["id"] in running
         if not row["deleted"]:
             current = boards[row["project"]][row["id"]]
             for key in (
@@ -479,8 +619,5 @@ def stats(tx, project="", start=None, end=None):
             {"project": p, "worker": w, "tokens": None, "token_status": None, **v}
             for (p, w), v in usage.items()
         ],
-        "samples": [
-            dict(at=r["at"], **r["metrics"])
-            for r in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
-        ],
+        "samples": list(_samples(tx, start, end)),
     }

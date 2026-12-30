@@ -21,7 +21,7 @@ Press **Escape** to close card details and return to the control that opened the
 
 Tab to the updated card title and press **Enter** to reopen it.
 
-![Handbook’s Cards tab with no matches and keyboard focus on Filter](images/card-filter-focus.png)
+![Cards filtered to Handbook with no matches and keyboard focus on Filter](images/card-filter-focus.png)
 
 ## Intake label
 
@@ -91,7 +91,7 @@ For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as 
 
 ## Create or edit a card
 
-The top-level **Cards** page combines projects. Each row shows the owning project. **Filter → Project** restricts the board to one project. For a permanent single-project view, open its name under **Projects** and use its **Cards** tab.
+Choose a project at the top of **Cards** or select **All projects** for the combined board. Each row shows the owning project. The [project selector](WEBAPP.md#what-belongs-to-a-project) keeps your choice when you switch pages.
 
 [![Cards from multiple projects on one board](images/all-cards.png)](images/all-cards.png)
 
@@ -103,14 +103,14 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this board on this device.
+Choose **Cards → Tree** to follow a plan or trace a prerequisite. An umbrella lists its cards in checklist order. A prerequisite branches down to the cards that depend on it. Choose **List** to return to priority order. Galère remembers the view on this device.
 
-![The rotation guide in #49 has a branch listing two filtered prerequisites, open PORT-53 and closed PORT-51](images/card-tree.png)
+![Umbrella PORT-54 contains PORT-42 and PORT-50. PORT-50 also depends on PORT-42. The filter hides plan item PORT-52.](images/card-tree.png)
 
-- When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
-- A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate **Filtered** rows one level below the card. Hover over a row to see which relationship it shows.
-- Each filtered row lists open cards first. In the example, **Filtered open PORT-53, closed PORT-51** lists two prerequisites of #49.
-- Select a card name in a slim row to open that card without changing the filter.
+- **Plan items** appear under their umbrella, including nested umbrellas. In the example, PORT-42 and PORT-50 are the first two items in PORT-54. If several visible plans include a card, the highest-priority active plan shows its full row. Other umbrellas link to it under **Also includes**.
+- **Depends on** identifies ordinary prerequisites. PORT-50 stays in its plan position, so PORT-42 links to it under **Also needed by**. Without a visible umbrella, a card appears under its first visible prerequisite in priority order, or starts a branch if there is none.
+- **Filtered** rows keep direct links to hidden cards. Here the search hides plan item PORT-52 and two prerequisites of PORT-49, open PORT-53 and closed PORT-51. If you hide an umbrella, look for **Umbrellas** under its visible members.
+- Press **Tab** to reach a reference and **Enter** to open the card. **Escape** returns focus to the reference with the filter intact.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
 
@@ -135,6 +135,54 @@ The Manager marks that prerequisite **Wait for closure**. In **Cards → Edit �
 The card shows **waiting for closure** and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.
 
 A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.
+
+### Publish prerequisites and delivery references
+
+Operators can keep writing ordinary issues and comments like the examples above. The default Worker instructions in **Workflow** give agents a consistent way to distinguish a parent objective from a real dependency. For example, a client can use a reviewed API branch, but its package test needs a signed build from the target branch. Both repositories use issue number 37. Existing projects can [merge the workflow update](CONFIGURATION.md#merge-a-template-update) after reviewing any local edits. Active cards retain their captured wording.
+
+End a new agent issue with one section like this, followed by the supplied attribution on its own line. Keep the parent link in the introduction. Copy the text without the code fences. Leave a blank line after any quotation so Markdown keeps the section, PR reference or review outside the quote.
+
+```markdown
+## Prerequisites
+- Blocked by https://github.com/acme/api/issues/37 — After review — The client needs the new API.
+- Blocked by https://github.com/acme/build/issues/37 — Wait for merge — Only the target build signs packages.
+```
+
+This declares two prerequisites. Only the build requires integration. Keep each full URL, condition and reason on one line. Explain why stacking cannot work for each merge wait. If work can begin independently, say so explicitly.
+
+```markdown
+## Prerequisites
+- None
+```
+
+To change requirements, add a new signed comment on the dependent issue. Replace the whole list and keep every requirement that still applies. For example, when the client drops its API dependency, keep the build wait.
+
+```markdown
+## Prerequisites update
+- Blocked by https://github.com/acme/build/issues/37 — Wait for merge — Only the target build signs packages.
+```
+
+Editing an earlier comment leaves the newer list in effect. To clear the agent’s list, use the update heading with just `- None`. Reuse an accurate publication on retry. The [umbrella checklist](#umbrella-issues) still records plan order separately.
+
+For a delivery of client issue 42, put this line just before the attribution in each PR body.
+
+```text
+Refs https://github.com/acme/client/issues/42
+```
+
+Return the original task and only current PRs under the existing result names. For example, the `links` part of a two-repository result might look like this.
+
+```json
+{
+  "task": "https://github.com/acme/client/issues/42",
+  "delivery": "https://github.com/acme/client/pull/53",
+  "delivery-2": "https://github.com/acme/api/pull/48"
+}
+```
+
+GitHub supplies the heads and bases. A stack can target its parent while the configured branch stays the final destination. A formal review identifies its commit on GitHub. A Reviewer sharing the author’s App can leave a signed PR comment instead, with the full reviewed head SHA alone just before the Reviewer attribution.
+
+The [intake parser](../galere/publications.py) reads these publications without changing cards. It checks the App and attribution against the supplied run records. A missing section leaves the discussion for interpretation. Conflicting declarations, unknown repositories, mismatched heads or an uncertain PR set need investigation. Quoted examples, older links in feedback and plan membership cannot establish a wait or delivery. The GitHub Manager still checks operator instructions, independent review and any requirements recorded separately by the Technician. A signed reference alone grants no approval.
 
 ### Prerequisites from before installation
 
@@ -170,7 +218,7 @@ After you approve two stacked PRs, both cards can show **Merge approved deliveri
 
 In **Cards**, enter a name such as `PORT-51` or just `51` in **Search all cards** beside **Filter**. The search also checks titles, IDs and links. It ignores case and matches parts of the text, so a number can find several cards.
 
-The toolbar searches the whole board, including closed and parked cards. On the combined board it searches every project, even with a **Project** filter. On a project’s **Cards** tab it stays within that project. Clear the field to return to your filters, search text and Overview shortcut.
+The toolbar searches every project, including closed and parked cards, even when you start from a project count. Clear the field to return to your filters, search text and shortcut. For example, if you open Portside’s **Open cards** and search for `42`, you can see issue 42 from several projects. Opening a result from another project leaves Portside selected. Edits apply to the project that owns the card. Clear the search to see Portside’s open cards again.
 
 ![A toolbar search for PORT-51 shows the closed card while filters are paused](images/card-search.png)
 
@@ -182,11 +230,13 @@ Inside **Filter**, choose **Clear toolbar search** to [return to your previous t
 
 To find the two approved cards in the merge example, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card.
 
-You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes all cards while keeping your search. **Restore defaults** clears the search and returns to the default view.
+You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes open, closed and parked cards within the selected project and keeps your search. **Restore defaults** clears the search and returns to the default view.
 
 Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
 
-Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. **Filter → Search cards** keeps its text when you leave and return to that board in the same WebApp session. The **Search all cards** toolbar and Overview shortcuts apply only to the current visit. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
+Changes apply immediately. This device remembers your filters, columns and List or Tree view. A dot marks a custom view. **Filter → Search cards** keeps its text when you return to Cards in the same WebApp session. The **Search all cards** toolbar applies only to the current visit. These settings have no effect on scheduling.
+
+A count in **Projects** or **Overview** selects that project and temporarily replaces your card filters and search text. For example, [**Awaiting approval** for Portside](images/project-approvals.png) shows all of Portside’s pending decisions. In **Filter**, press the selected shortcut again to restore your saved filters and text. The project stays selected. Changing a filter instead saves the new filter.
 
 [View the Columns dialog](images/card-columns.png)
 
@@ -198,7 +248,7 @@ When Galère creates `PORT-13`, the selection changes to the card’s name and t
 
 ![Waiting for shows PORT-13 while the filtered tree still shows PORT-1 and its prerequisite](images/waiting-for.png)
 
-Two projects can track the same GitHub issue. Set **Project** to see that project’s local card name, or the issue number if intake is still pending. On the combined board, choose `demo/project#13 · All projects` to follow the shared issue. Choose `PORT-13` or `LIBR-13` to see only the cards waiting on that local card.
+Two projects can track the same GitHub issue. Choose a project in the header before opening **Filter** to see its local card name, or the issue number if intake is still pending. On the combined board, choose `demo/project#13 · All projects` to follow the shared issue. Choose `PORT-13` or `LIBR-13` to see only the cards waiting on that local card.
 
 ![The shared issue selected in Filter with PORT-13 and LIBR-13 under their respective dependents](images/waiting-shared.png)
 
@@ -206,11 +256,15 @@ When the last wait ends, the results stay empty and **Waiting for** shows **No l
 
 ### Check what needs attention
 
+Select **Blocked or waiting** in **Projects** or **Overview** to see [stalled and blocked cards together](images/stalled-cards.png). Choose a reason beneath the total to narrow the list. In this example **Stalled** opens just the card that reached the three-visit limit. **Current step** shows the interruption on each row. Open the card and read **Last result** for details.
+
+![Three open cards with one ready to start, one blocked and one stalled](images/stalled-overview.png)
+
 - With **No active run**, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and [machine limits](SCHEDULES.md#machine-limits).
 - At **Delivery decision**, check the latest revision and [approve or request changes](#approval-and-delivery). At **Proposal decision**, [reply to the Architect](#decide-what-to-do-with-a-report). For **Wait for subtasks** or **Whole goal decision**, open the [umbrella plan](#umbrella-issues).
 - For [**Verifying reply**](images/verifying-reply.png), open the card and check the run log. Galère saved the reply and freed the Worker slot. During each GitHub retry the card stays in **Overview → Blocked or waiting** and **Cards → Filter → Run state → Verifying reply**. The **Stats → Timeline → Tasks** row shows the same status. Once verification succeeds, the card moves on without another Worker turn.
 - For [**Waiting for quiet host**](#wait-for-a-quiet-host), check the last CPU sample. Galère resumes automatically.
-- For **Blocked**, read the reason and answer any linked question at its source before retrying. For **Stalled**, compare recent choices and replies. Resolve the cause and use **Retry step** to reset the [visit count](PIPELINES.md#stop-repeated-work). For **Invalid pipeline**, inspect the captured step and have the [Technician](TEAM.md#technician) check the configuration.
+- For **Blocked**, read the reason and answer any linked question at its source before retrying. If CPU contention is the only obstacle, you can [wait for a quiet host](#wait-for-a-quiet-host). For **Stalled**, compare recent choices and replies. Resolve the cause and use **Retry step** to reset the [visit count](PIPELINES.md#stop-repeated-work). For **Invalid pipeline**, inspect the captured step and have the [Technician](TEAM.md#technician) check the configuration.
 - Finish an operator conversation with **Return to workflow**. Choose **Unpark** to allow parked work to resume.
 
 Use **Forum → New topic** on a card to ask Staff for help. Existing conversations are listed on the card. [Reply in Forum](FORUM.md#answer-a-question) to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.
@@ -218,6 +272,12 @@ Use **Forum → New topic** on a card to ask Staff for help. Existing conversati
 ### Wait for a quiet host
 
 A benchmark can run out of quiet time partway through a comparison. For example, the Developer saves eight qualifying pairs in a draft PR and [requests a quiet host](PIPELINES.md#request-a-quiet-host). You can leave the card alone. Find it under **Overview → Blocked or waiting** or **Cards → Filter → Step interruption → Waiting for quiet host**. Open it to see the limits, the last sample and where work stopped.
+
+If the Worker returned **Blocked** without requesting a wait, read **Last result** first. When CPU contention is the only obstacle, choose **Wait for a quiet host** beside **Retry step**. Enter the benchmark’s host limit in busy CPU equivalents. For a pinned benchmark, select **Also check individual CPUs** and enter the logical CPU IDs and the maximum percentage for each. Choose **Start waiting**.
+
+![An operator sets a host limit of one busy CPU and a 10% limit on CPUs 1 and 5](images/blocked-quiet-host.png)
+
+The action is available on an idle, unheld card when the saved Worker choice allows a [quiet-host request](PIPELINES.md#request-a-quiet-host), even if the original instructions omitted that example. A linked question keeps the action unavailable. The card keeps its captured workflow, session, working files, links and continuation instructions. You can enable the wait without restarting the card or editing the workflow.
 
 ![A benchmark waiting for CPU use to fall, with eight pairs saved and no active Worker](images/quiet-host.png)
 
@@ -266,11 +326,15 @@ For a **manual card without a GitHub issue**, verify the result, choose **Approv
 
 ## Merge queues
 
-Open **Merge Queues** for the installation or select a project’s **Merge Queues** tab. Each repository and destination branch has one queue. When several projects share a branch, the project view includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
+Open **Merge Queues** to see destinations for the selected project. Choose **All projects** for the whole installation. You can also select **Merging** in the **Projects** table or a project’s **Overview**. The count includes each of the project’s approved cards at the merge step once if at least one PR targets a current project branch. A card waiting for prerequisites still counts. A parked entry stays visible in the queue even though **Open cards** excludes it.
 
-Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. Your project or **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
+Editing project settings does not rewrite the approved targets. In [this example](images/merge-destinations.png), Release switched from `release` to `main`, so its card targeting `release` no longer counts. Combined removed one of two repositories targeted by its card. The other PR still targets `main`, so Combined’s count stays at one.
 
-[![Harbor’s Merge Queues tab with keyboard focus on Portside’s card in the shared example queue](images/merge-queues.png)](images/merge-queues.png)
+Each repository and destination branch has one queue. When several projects share a branch, the filtered list includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
+
+Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. The **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
+
+[![Merge Queues filtered to Harbor with keyboard focus on Portside’s card in the shared example queue](images/merge-queues.png)](images/merge-queues.png)
 
 An approved card waits for all prerequisites to close. Numbered entries show the order of eligible cards. Within a project, [priority and plan order](#priority-and-dependencies) apply. When projects share a destination, the older approval among their leading cards goes first. A card with several PRs reserves all its destinations together. Other branches can progress independently. The queue uses no Worker slots or model calls.
 
@@ -369,9 +433,13 @@ If Galère reports a saved reply, let the scheduler collect it and check the new
 
 For example, the Developer may have pushed a fix after review but lost the chance to return a result. The card shows the previous and observed commit IDs for changes Galère could verify on known PRs. Check GitHub for other work, especially if the comparison was unavailable. A changed head alone tells you neither who pushed it nor what passed testing.
 
-Once work is permitted, choose **Retry step** to keep the Developer’s session or **Restart card → develop** to start fresh. The Developer checks existing work, tests the live revisions and returns a new handoff. A restart at **review** cannot replace this step. Wait for fresh independent review of every current commit before approving.
+Once work is permitted, choose **Retry step** to keep the Developer’s session or **Restart card → develop** to start fresh. The Developer checks existing work, tests the live revisions and returns a new handoff. A restart at **review** cannot replace this step. Wait for fresh independent review of every current commit before approving. If your pipeline skips review, add an independent review step and restart development. A restart or another conflict keeps this requirement in force until approval.
 
 ![A stalled Developer card showing operator-only recovery and the changed PR head](images/rejected-turn.png)
+
+**Retry by keyboard.** Press Enter on **Retry step**. When the button disappears, the card stays open with focus on **Close**. Press Escape once to return to the card row. If the retry removed the row from **Blocked or waiting**, focus returns to **Filter**.
+
+![After a retry, the focus ring surrounds Close in the upper right of the open card](images/card-retry-focus.png)
 
 **Choose where to restart.** Open **Restart card** and check the pipeline name. If you need a different pipeline, cancel and change it under **Edit** first. Leave **Starting step** at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm **Restart card**. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.
 

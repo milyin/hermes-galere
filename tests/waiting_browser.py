@@ -54,8 +54,8 @@ def scenarios(w):
         manager, card, pending, title, repo, sibling = project
         w.page.set_viewport_size(dict(width=width, height=height))
         press("Tree")
-        press("Filter")
         w.field("Project").select_option(manager.project)
+        press("Filter")
         w.field("Unmet prerequisites").select_option("some")
         w.field("Search cards").fill("rotation")
         waiting.press(repo[0])
@@ -127,14 +127,19 @@ def scenarios(w):
         forge.issues[task]["title"] = "Publish rotation notes"
         manager.intake(dict(issue=task, dependencies=[pending], priority=-1))
         press("Refresh")
-        press("Filter")
         selected = waiting.locator("option:checked")
-        project = w.field("Project")
-        project.select_option(library)
+
+        def inspect_wait(owner):
+            w.field("Project").select_option(owner)
+            press("Filter")
+
+        inspect_wait(library)
         expect(selected).to_contain_text("demo/project#13")
-        project.select_option(port.project)
+        dismiss_filter()
+        inspect_wait(port.project)
         expect(selected).to_have_text("PORT-13 · Rotate keys")
-        project.select_option("")
+        dismiss_filter()
+        inspect_wait("")
         expect(selected).to_have_text("demo/project#13 · All projects")
         expect(waiting.locator("option", has_text="PORT-13")).to_have_count(1)
         dismiss_filter()
@@ -143,12 +148,12 @@ def scenarios(w):
         forge.issues[pending]["labels"] = [dict(name="docs")]
         manager.intake(dict(issue=pending))
         press("Refresh")
-        press("Filter")
         for owner, prefix in ((library, "LIBR"), (port.project, "PORT")):
-            project.select_option(owner)
+            inspect_wait(owner)
             expect(selected).to_have_text(prefix + "-13 · Rotate keys")
             expect(waiting.locator("option", has_text=prefix + "-13")).to_have_count(1)
-        project.select_option("")
+            dismiss_filter()
+        inspect_wait("")
         expect(selected).to_have_text("demo/project#13 · All projects")
         dismiss_filter()
         press("Tree")
@@ -173,32 +178,42 @@ def scenarios(w):
     check_intake(portside, "PORT", 1280, 980)
     shared_issue()
 
-    # Each project tab has its own Filter text. An Overview shortcut bypasses it.
-    navigate("Projects")
-    press("Portside")
-    w.tab("Cards")
-    press("Filter")
-    expect(w.field("Search cards")).to_have_value("")
-    w.field("Search cards").fill("usage")
-    dismiss_filter()
-    expect(board.locator(".gl-name")).to_have_text(["Document usage"])
-    w.tab("Overview")
-    press("Open cards 3")
-    expect(board.locator(".gl-name")).to_have_count(3)
-    w.tab("Overview")
-    w.tab("Cards")
-    expect(board.locator(".gl-name")).to_have_text(["Document usage"])
-    navigate("Cards")
-    press("Filter")
-    expect(w.field("Search cards")).to_have_value("rotation")
-    dismiss_filter()
+    # Project shortcuts bypass the combined board's saved query and issue wait.
+    port, _, pending, *_ = portside
+    for overview in (False, True):
+        navigate("Projects")
+        if overview:
+            press("Portside")
+            press("Open cards 3")
+        else:
+            press("Open cards · Portside · 3")
+        expect(board.locator(".gl-name")).to_have_count(3)
+        press("Filter")
+        expect(w.field("Search cards")).to_have_value("")
+        expect(w.field("Project")).to_have_value(port.project)
+        expect(waiting).to_have_value("")
+        w.field("Search cards").fill("usage")
+        dismiss_filter()
+        expect(board.locator(".gl-name")).to_have_text(["Document usage"])
+        if overview:
+            navigate("Projects")
+            navigate("Cards")
+            press("Filter")
+        else:
+            press("Filter")
+            press("Open cards")
+        expect(w.field("Search cards")).to_have_value("rotation")
+        expect(w.field("Project")).to_have_value(port.project)
+        expect(waiting).to_have_value(pending)
+        dismiss_filter()
+        expect(board.locator(".gl-name")).to_have_count(1)
+        w.field("Project").select_option("")
+        expect(board.locator(".gl-name")).to_have_count(2)
 
     check_intake(handbook, "HAND", 320, 610)
 
     # Both repositories still have a #13. Dropping Project must not broaden the wait.
-    press("Filter")
     w.field("Project").select_option("")
-    dismiss_filter()
     expect(board.locator(".gl-name")).to_have_text("Document key rotation")
     manager, card, *_ = handbook
     manager.dependencies(dict(card=card, dependencies=[], require_closed=[]))

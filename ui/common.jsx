@@ -127,6 +127,7 @@ export function skipReason(reason) {
     workspace_unavailable: 'Check the project scratch directory, mount and write permissions on the gateway.',
     cpu: 'CPU usage reached the installation limit.',
     cpu_temperature: 'CPU temperature reached the installation limit.',
+    codex_quota: 'Codex usage reached the current allowance. Check Shared statistics in Stats.',
   }
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason
 }
@@ -578,12 +579,13 @@ export function Input({ value, onChange, label: caption, note, error, options, r
     </div>
   )
 }
-export function Check({ checked, onChange, children, disabled = false }) {
+export function Check({ checked, onChange, children, disabled = false, inputRef }) {
   const { pending } = useApp()
   return (
     <label className="gl-check">
       <input
         type="checkbox"
+        ref={inputRef}
         disabled={disabled || pending}
         checked={!!checked}
         onChange={(e) => onChange(e.target.checked)}
@@ -618,6 +620,8 @@ export function revealFocus(event) {
 
 export function Sheet({ name, heading, close, children, footer, wide = false, inspecting = false, quiet = false }) {
   const ref = useRef()
+  const closeButton = useRef()
+  const onSheetFocus = useFocusFallback(closeButton)
   const { pending, recovery } = useApp()
   useLayoutEffect(() => {
     const previous = document.activeElement
@@ -689,16 +693,17 @@ export function Sheet({ name, heading, close, children, footer, wide = false, in
         aria-modal="true"
         aria-label={name}
         ref={ref}
+        onFocus={onSheetFocus}
         tabIndex={-1}
       >
         <div className="gl-sheet-top">
           <h2>{heading || name}</h2>
           {inspecting ? (
-            <button type="button" className="gl-btn ghost" aria-label="Close log" onClick={close}>
+            <button ref={closeButton} type="button" className="gl-btn ghost" aria-label="Close log" onClick={close}>
               <Icon name="close" />
             </button>
           ) : (
-            <Button tone="ghost" aria-label="Close" icon="close" onClick={close} />
+            <Button ref={closeButton} tone="ghost" aria-label="Close" icon="close" onClick={close} />
           )}
         </div>
         {!inspecting && <Message quiet={quiet} />}
@@ -730,9 +735,9 @@ export function EditSheet({ name, dirty, close, save, action, disabled, wide, ch
   )
 }
 
-// A refresh can remove the focused row before or after its sheet closes.
-// Leave focus with the sheet or any other control the user has moved to.
-export function useListFocus(fallback) {
+// A refresh can remove a focused action or row, even while another sheet
+// covers it. Wait until this surface is active and respect any new focus.
+export function useFocusFallback(fallback) {
   const focused = useRef()
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected) return

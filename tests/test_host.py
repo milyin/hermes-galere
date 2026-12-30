@@ -219,6 +219,7 @@ def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
         with lab.store.transaction() as tx:
             tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", role.lower(), role, project)
     run = dict(
+        id="reserved",
         worker=role,
         metrics={},
         project=project,
@@ -237,6 +238,7 @@ def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
     monkeypatch.setattr(runtime, "_staff_output", output)
     runtime._staff(lab.store, run, Mock(), lambda: None)
     args = launch.call_args.args[0]
+    assert launch.call_args.kwargs["env"]["GALERE_STAFF_RUN"] == run["id"]
     assert set(args[args.index("--toolsets") + 1].split(",")) == {"galere", "memory", "terminal"}
     assert b"terminal" in output.call_args.args[1]
     if role == "RepairService":
@@ -255,7 +257,13 @@ def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path
     lab.forge.open()
     folders = []
     reconciled = []
-    monkeypatch.setattr(Manager, "reconcile", lambda manager: reconciled.append(manager.project))
+    reconcile = Manager.reconcile
+
+    def observe(manager, check):
+        reconciled.append((manager.project, check))
+        return reconcile(manager, check)
+
+    monkeypatch.setattr(Manager, "reconcile", observe)
 
     def chat(store, run, log, check, *, github_commands):
         command = github_commands["demo/project"]
@@ -265,7 +273,7 @@ def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path
             next(arg.split("=", 1)[1] for arg in split(command) if arg.startswith("GH_CONFIG_DIR="))
         )
         assert (folder / "hosts.yml").is_file()
-        assert reconciled == ([] if forum else [lab.project])
+        assert reconciled == ([] if forum else [(lab.project, check)])
         assert ("api --paginate" in prompt) == (not forum)
         folders.append(folder)
         return "Done"

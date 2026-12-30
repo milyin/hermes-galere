@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from ruamel.yaml import YAML
 
-from galere import api, documents, host, keys, owner, scheduler, staff
+from galere import api, documents, host, keys, owner, protocol, scheduler, staff
 from galere.config import Backup, BackupSource, InvalidFields, Project, Settings, schedule_preview
 from galere.github import Apps
 from galere.store import Error
@@ -328,6 +328,20 @@ def test_discovery_failure_gives_a_next_step(discovery, endpoint, status, payloa
     assert "arbitrary remote" not in str(exc.value)
 
 
+@pytest.mark.parametrize("status", [404, 422])
+def test_failed_exchange_leaves_installation_unverified(discovery, status):
+    apps, calls, responses = discovery
+    responses["/app/installations/1/access_tokens"] = (status, {})
+    (report,) = apps.verify(Project.parse(project()))
+    assert not report["ready"]
+    checks = report["checks"]
+    assert checks["app"]["status"] == "unknown"
+    message = checks["app"]["message"]
+    assert "unverified" in message and "Find installation" in message and "Verify access" in message
+    assert {row["status"] for key, row in checks.items() if key != "app"} == {"blocked"}
+    assert calls == [("GET", "/app"), ("POST", "/app/installations/1/access_tokens")]
+
+
 @pytest.mark.parametrize(
     "status,expected", [(200, "present"), (404, "missing"), (403, "unknown"), (500, "unknown")]
 )
@@ -358,6 +372,7 @@ def test_verify_distinguishes_label_from_access(status, expected):
         )
         (group,) = apps.verify(cfg)
         assert group["label_status"] == expected
+        assert group["checks"]["app"]["status"] == group["checks"]["permissions"]["status"] == "ready"
         assert group["ready"] == (status == 200)
         assert len(requests) == 4
         users[0] = 404
@@ -452,7 +467,7 @@ def test_documented_configuration_matches_the_project_template():
     docs = Path(__file__).resolve().parents[1] / "docs"
     reference = (docs / "CONFIGURATION.md").read_text()
     setup = (docs / "SETUP.md").read_text()
-    example, merge, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
+    example, merge, conditional, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
     two_apps = re.search(r"```yaml\n(.*?)\n```", setup, re.S)[1]
     workflow = documents.installed("workflow")
     parsed = documents.parse({"project": example, "workflow": workflow})
@@ -470,6 +485,7 @@ def test_documented_configuration_matches_the_project_template():
     public["resources"][0].update(yaml.load(merge))
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
+    template["prompt_templates"].update(yaml.load(conditional)["prompt_templates"])
     examples = yaml.load(workers)["workers"]
     assert set(examples) - set(template["workers"]) == {"Librarian"}
     template["workers"]["Librarian"] = examples.pop("Librarian")
@@ -478,6 +494,8 @@ def test_documented_configuration_matches_the_project_template():
     template["operations"].update(fragment["operations"])
     template["pipelines"]["develop"]["states"].update(fragment["pipelines"]["develop"]["states"])
     combined = Project.parse(documents.runtime(public, template))
+    preview = protocol.preview(combined, {"pipeline": "develop", "state": "develop"})
+    assert 'For automatic resumption include "quiet_host":{"max_busy_cpus":1,' in preview["prompt"]
     assert combined["workers"]["Developer"]["harness"] == "codex"
     assert combined["workers"]["Reviewer"]["harness"] == "copilot"
     local = combined["workers"]["Librarian"]

@@ -25,9 +25,11 @@ from galere.store import Error, Store, encode
 from .copilot_provider import install, share_package
 from .fake import HEAD, ISSUE, PR, Lab, project
 from .local_model import codex_home, endpoint
+from .queue_fixture import REPO, Repo
 from .test_codex import repo
 from .test_conflict_approval import return_conflict
 from .test_manager import agreement, deliver, intake
+from .test_operations import status_marks
 from .test_steps import defaults
 
 
@@ -304,12 +306,8 @@ def test_recover_pushed_head_through_new_handoff_review_and_approval(tmp_path, m
         for scope in ({}, {"project": lab.project}):
             stats = lab.service.read("stats", scope)
             assert sum(r["tokens"] or 0 for r in stats["usage"]) == 48
-        with lab.store.transaction(read=True) as tx:
-            events = tx.all(
-                "SELECT kind,at FROM events WHERE card=? AND kind IN ('pipeline.stalled','card.retry') ORDER BY seq",
-                card,
-            )
-            assert [(e["kind"], e["at"]) for e in events] == [
+            changes = [r for r in status_marks(stats) if r["event"] in {"pipeline.stalled", "card.retry"}]
+            assert [(r["event"], r["at"]) for r in changes] == [
                 ("pipeline.stalled", 1010),
                 ("card.retry", 1020),
             ]
@@ -361,13 +359,38 @@ def test_rejection_survives_github_outage_and_review_only_restart(tmp_path, monk
     assert lab.active("Developer")["context"]["recovery"] == {}
 
 
+def conflicting_head(lab, tmp_path, monkeypatch):
+    pull = lab.forge.pulls[PR]
+    origin = Repo(tmp_path / "origin", conflict="src.txt")
+    monkeypatch.setattr(workspace, "repository", lambda _: origin.url)
+    lab.forge.grants = {REPO: "fixture"}
+    pull["base"]["sha"] = lab.forge.targets[REPO] = origin.tip()
+    pull["head"]["sha"] = origin.head
+    pull["body"] += "\nTested " + origin.head
+    return origin.head
+
+
 @pytest.mark.parametrize("moved", [True, False])
-def test_deferred_recovery_cannot_attest_to_a_later_push(tmp_path, monkeypatch, moved):
+@pytest.mark.parametrize("conflict", [True, False])
+def test_deferred_recovery_cannot_attest_to_a_later_push(tmp_path, monkeypatch, moved, conflict):
     lab = Lab(tmp_path)
     card = rejected_rework(lab, monkeypatch)
     lab.operator("card.retry", card=card)
-    turn = lab.engine.reserve_next(lab.project)
     pull = lab.forge.pulls[PR]
+    if conflict:
+        # Git discovers a second conflict after the recovery review, before approval.
+        head = conflicting_head(lab, tmp_path, monkeypatch)
+        lab.engine.tick()
+        lab.act("Developer", links=LINKS, delivery_heads={PR: head})
+        lab.forge.report(lab.active("Reviewer"), head=head)
+        pull["mergeable"] = False
+        lab.reply(lab.active("Reviewer")["request"], "accept")
+        lab.engine.reconcile()
+        assert "src.txt" in lab.board()[card]["reason"]
+        pull["mergeable"] = True
+        pull["head"]["sha"] = PUSH
+    turn = lab.engine.reserve_next(lab.project)
+    assert "recovery" in turn["context"]
     apps = Mock()
     apps.grants.return_value = {"demo/project": "fixture"}
 
@@ -467,8 +490,9 @@ def test_compare_only_current_links_with_verified_delivery_heads(tmp_path):
     assert manager.changed_heads(run, lambda: None) == {}
 
 
-@pytest.mark.parametrize("with_review", [True, False])
-def test_rejected_conflict_rework_requires_fresh_review_and_consent(tmp_path, with_review):
+@pytest.mark.parametrize("route", ["review", "restart", "conflict"])
+def test_rejected_conflict_rework_requires_fresh_review_and_consent(tmp_path, monkeypatch, route):
+    with_review = route == "review"
     cfg = defaults()
     if not with_review:
         states = cfg["pipelines"]["develop"]["states"]
@@ -490,10 +514,31 @@ def test_rejected_conflict_rework_requires_fresh_review_and_consent(tmp_path, wi
     lab.operator("card.retry", card=card)
     lab.engine.tick()
     pull = lab.forge.pulls[PR]
-    pull["head"]["sha"] = PUSH
-    pull["body"] += "\nTested " + PUSH
-    lab.act("Developer", links=LINKS, delivery_heads={PR: PUSH})
+    if route == "conflict":
+        head = conflicting_head(lab, tmp_path, monkeypatch)
+    else:
+        head = pull["head"]["sha"] = PUSH
+        pull["body"] += "\nTested " + head
+    lab.act("Developer", links=LINKS, delivery_heads={PR: head})
     if not with_review:
+        lab.forge.approve(head=head)
+        with pytest.raises(InvalidAgreement, match="independent review"):
+            lab.tool("confirm", card=card)
+        if route == "restart":
+            lab.operator("card.restart", card=card, step="develop")
+            workspace.clean(lab.store)
+        else:
+            pull["mergeable"] = False
+            lab.reconcile_sources()
+            assert "src.txt" in lab.board()[card]["reason"]
+            pull["mergeable"] = True
+            pull["head"]["sha"] = PUSH
+            pull["body"] += "\nTested " + PUSH
+        lab.boot()
+        lab.engine.tick()
+        lab.act("Developer", links=LINKS)
+        assert "/delivery_heads" in lab.active("Developer")["context"]["previous_error"]
+        lab.act("Developer", links=LINKS, delivery_heads={PR: PUSH})
         lab.forge.approve(head=PUSH)
         with pytest.raises(InvalidAgreement, match="independent review"):
             lab.tool("confirm", card=card)
@@ -507,3 +552,7 @@ def test_rejected_conflict_rework_requires_fresh_review_and_consent(tmp_path, wi
         lab.tool("confirm", card=card)
     lab.forge.approve(head=PUSH)
     assert lab.tool("confirm", card=card)["pulls"][PR]["head"] == PUSH
+    # A later queue conflict follows the ordinary approval rules again.
+    lab.engine.tick()
+    return_conflict(lab)
+    assert "recovery" not in lab.active("Developer")["context"]

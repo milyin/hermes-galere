@@ -1,0 +1,1 @@
+Only if CPU contention is the sole obstacle, save partial work, include its links and explain how to continue. Add optional top-level quiet_host for automatic resumption after a quiet two-second sample, e.g. "quiet_host":{{example}}. Use the actual host limit in busy CPU equivalents and logical CPU IDs. Omit per_cpu if unpinned. Never weaken the test criteria.

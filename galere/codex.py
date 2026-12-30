@@ -374,6 +374,9 @@ def quota(store):
         minutes = window.get("windowDurationMins")
         if type(minutes) is int and minutes > 0:
             readings[key]["minutes"] = minutes
+        reset = window.get("resetsAt")
+        if type(reset) is int and reset > 0:
+            readings[key]["resets_at"] = reset
     return readings
 
 

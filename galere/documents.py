@@ -18,6 +18,7 @@ from ruamel.yaml.composer import Composer
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import LiteralScalarString
 
+from . import prompt_templates
 from .store import Error
 
 FILES = ("project", "workflow")
@@ -34,6 +35,7 @@ PROJECT = (
     "priority",
     "project_scratch_directory",
     "external_issues",
+    "mergeability_analysis",
     "instructions",
     "resources",
     "apps",
@@ -51,6 +53,7 @@ WORKFLOW = (
     "loop_limit",
     "schedules",
     "base_prompts",
+    "prompt_templates",
 )
 GROUPS = {"project": PROJECT, "workflow": WORKFLOW}
 
@@ -133,8 +136,15 @@ def _load(name, text):
             raise Error("Use YAML 1.2.")
         if not isinstance(obj, dict):
             raise Error("Start with a mapping of settings.")
-        if type(obj.get("version")) is not int or obj.get("version") != 1:
-            raise Error("Use version: 1 at the start of this file.")
+        versions = prompt_templates.WORKFLOWS if name == "workflow" else (1,)
+        if type(obj.get("version")) is not int or obj.get("version") not in versions:
+            raise Error(f"Use version: {max(versions)} at the start of this file.")
+        if name == "workflow":
+            version = (
+                prompt_templates.workflow_version(obj["prompt_templates"]) if "prompt_templates" in obj else 1
+            )
+            if version != obj["version"]:
+                raise Error("Check prompt_templates against the declared workflow version.")
         for key in obj:
             if key != "version" and key not in GROUPS[name]:
                 line = obj.lc.key(key)[0] + 1
@@ -215,8 +225,12 @@ def seed():
 def separate(cfg):
     from .config import Worker
 
+    cfg = {"mergeability_analysis": False, **cfg}
     project = {"version": 1, **{k: cfg[k] for k in PROJECT if k != "worker_apps"}}
-    workflow = {"version": 1, **{k: cfg[k] for k in WORKFLOW if k != "operations"}}
+    workflow = {"version": 1, **{k: cfg[k] for k in WORKFLOW if k not in {"operations", "prompt_templates"}}}
+    if "prompt_templates" in cfg:
+        workflow["version"] = prompt_templates.workflow_version(cfg["prompt_templates"])
+        workflow["prompt_templates"] = cfg["prompt_templates"]
     project["worker_apps"] = {name: w["app"] for name, w in cfg["workers"].items() if w.get("app")}
     workflow["workers"] = {name: Worker.workflow_settings(w) for name, w in cfg["workers"].items()}
     workflow["operations"] = cfg["steps"]
@@ -370,7 +384,16 @@ def validate_base(name, text):
     """The project template is intentionally unconfigured and cannot run as a project."""
     try:
         _, values = _load(name, text)
-        if missing := set(GROUPS[name]) - values.keys():
+        required = set(GROUPS[name])
+        if name == "project":
+            # Saved project bases predating this opt-in still accompany format 4 workflows.
+            required.remove("mergeability_analysis")
+        if name == "workflow":
+            if values["version"] == 1:
+                required.remove("prompt_templates")
+            else:
+                prompt_templates.validate(values["prompt_templates"])
+        if missing := required - values.keys():
             raise Error("Missing template field " + sorted(missing)[0])
     except Error as exc:
         raise Error(f"Invalid template base in .galere/templates/{file_name(name)}. {exc}") from None
@@ -390,6 +413,7 @@ def _items(workflow):
     """Compare prompts and named definitions independently of models, timers and App settings."""
     for group in (
         "base_prompts",
+        "prompt_templates",
         "operations",
         "choice_presets",
         "pipelines",

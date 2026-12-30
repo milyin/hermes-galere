@@ -21,20 +21,20 @@ def _inspect(manager, repo, base, head):
         with tempfile.TemporaryDirectory(prefix="galere-merge-") as root:
             env = workspace.git_environment(manager.store, Path(root))
             env.update(GIT_COMMITTER_NAME=actor, GIT_COMMITTER_EMAIL=actor + "@users.noreply.github.com")
-            git = Candidate(root, env)
+            git = Candidate(root, env, analyze=manager.cfg.get("mergeability_analysis"))
             git.git("init", "--quiet")
             with git_auth(manager.gh.grants.get(name), actor) as auth:
                 git.git("fetch", "--no-tags", workspace.repository(name), base, head, extra=auth)
             git.inspect(base, head)
     except Rework as exc:
-        return str(exc).encode(errors="replace").decode()
+        return exc
     except (Error, OSError) as exc:
         raise Unavailable(
             "Could not check the delivery against its destination. Retry verification."
         ) from exc
 
 
-def check(manager, card, url, pull):
+def check(manager, card, url, pull, *, remember=True, fresh=None):
     """A GitHub hint can avoid work, but only Git can establish a source conflict."""
     repo = reference(manager.cfg, url, "pull")[0]
     branch = repo["branch"]
@@ -42,14 +42,15 @@ def check(manager, card, url, pull):
     head = pull["head"]["sha"]
     if pull["state"] != "open" or pull.get("merged") or pull.get("draft"):
         return
-    if parent["ref"] == branch:
-        if pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
-            return
-        base = parent.get("sha") or manager.gh.target(repo)
-    else:
+    stacked = parent["ref"] != branch
+    if not stacked and pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
+        return
+    # GitHub's PR base SHA can lag the branch or catch up during inspection.
+    # Use the live destination for both the trial merge and its cache key.
+    base = manager.gh.target(repo)
+    if stacked:
         # A stack may still depend on a separate delivery. Once that parent
         # lands, GitHub's mergeability against the parent says nothing about the target.
-        base = manager.gh.target(repo)
         if not parent.get("sha") or (
             parent["sha"] != base and not manager.gh.advanced(repo["name"], parent["sha"], base)
         ):
@@ -62,8 +63,10 @@ def check(manager, card, url, pull):
     with manager.store.transaction(read=True) as tx:
         if tx.option(key, {}).get(url) == pair:
             return
-    reason = _inspect(manager, repo, base, head)
-    current = manager.gh.pull_record(url)
+    conflict = _inspect(manager, repo, base, head)
+    # A collector may share reads before inspection. Recheck against GitHub afterwards.
+    fresh = fresh or manager.gh
+    current = fresh.pull_record(url)
     if (
         current["state"] != "open"
         or current.get("merged")
@@ -71,20 +74,30 @@ def check(manager, card, url, pull):
         or current.get("body") != pull.get("body")
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]
-        or current["base"].get("sha") != parent.get("sha")
-        or manager.gh.target(repo) != base
+        or (stacked and current["base"].get("sha") != parent["sha"])
+        or fresh.target(repo) != base
     ):
         raise Unavailable("Delivery or destination changed during the conflict check. Retry verification.")
-    if reason:
-        return (
-            f"{url} at {head} against {repo['name']} {branch} {base}. {reason}. "
-            "Update the delivery branch and follow the configured review and approval steps."
+    if conflict:
+        problem = str(conflict).encode(errors="replace").decode()
+        return dict(
+            reason=f"{url} at {head} against {repo['name']} {branch} {base}. {problem}. "
+            "Update the delivery branch and follow the configured review and approval steps.",
+            rework=dict(
+                url=url,
+                head=head,
+                repository=repo["name"],
+                branch=branch,
+                base=base,
+                **conflict.details(manager.gh.grants.values()),
+            ),
         )
-    with manager.store.transaction("supervisor") as tx:
-        tx.set_option(key, {**tx.option(key, {}), url: pair})
+    if remember:
+        with manager.store.transaction("supervisor") as tx:
+            tx.set_option(key, {**tx.option(key, {}), url: pair})
 
 
-def revise(manager, row, reason):
+def revise(manager, row, conflict):
     """Commit a verified conflict only if the same decision is still pending."""
     with manager.store.transaction("GitHubManager") as tx:
         project = tx.project(manager.project)
@@ -99,7 +112,7 @@ def revise(manager, row, reason):
             or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"])
         ):
             raise Error("Delivery decision changed during verification.")
-        cards.return_delivery(tx, current, reason)
+        cards.return_delivery(tx, current, conflict)
 
 
 def find(manager, card, source, links):
@@ -109,8 +122,8 @@ def find(manager, card, source, links):
             pull = manager.gh.pull_record(url)
             if not linked(pull.get("body"), source):
                 continue
-            if reason := check(manager, card, url, pull):
-                return reason
+            if conflict := check(manager, card, url, pull):
+                return conflict
         except Error:
             # One inaccessible PR must not hide a conflict on another delivery.
             # Confirmation still verifies the complete set.
@@ -128,8 +141,8 @@ def reconcile(manager, table):
         ):
             continue
         try:
-            if reason := find(manager, row["id"], row["source"], row["links"]):
-                revise(manager, row, reason)
+            if conflict := find(manager, row["id"], row["source"], row["links"]):
+                revise(manager, row, conflict)
         except Error:
             # An incomplete scan cannot invalidate the decision. Retry next time.
             continue

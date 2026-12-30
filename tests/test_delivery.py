@@ -253,10 +253,22 @@ def worker_origin(tmp_path, monkeypatch, **config):
     "copilots", [(), ("Reviewer",), tuple(documents.seed()["workers"])], ids=["codex", "mixed", "copilot"]
 )
 def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
-    workers = documents.seed()["workers"]
+    workflow = documents.seed()
+    workers = workflow["workers"]
+    texts = workflow["prompt_templates"]
+    texts["attribution"] = "Project signature · {{signature}}"
+    texts["private_evidence"] = "Review archive for {{choices}} in {{folder}}"
+    texts["choices"] = "Project outcomes\n{{choices}}"
     for key in copilots:
         workers[key]["harness"] = "copilot"
-    with worker_origin(tmp_path, monkeypatch, workers=workers) as (lab, api, script, calls, apps, checkout):
+    with worker_origin(tmp_path, monkeypatch, workers=workers, prompt_templates=texts) as (
+        lab,
+        api,
+        script,
+        calls,
+        apps,
+        checkout,
+    ):
         card = lab.tool("intake", issue=ISSUE)
         for role in ("Developer", "Reviewer", "Merge queue"):
             r = lab.engine.reserve_next(lab.project)
@@ -284,13 +296,17 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
                 assert not lab.engine.reserve_next(lab.project)
                 api.forge.approve(head=api.head)
                 lab.tool("confirm", card=card)
-        lab.tool("close", card=card)
         assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
         assert api.merged == [api.git.head("main")]
         assert api.git.git("-C", api.git.name, "rev-parse", "main^2") == api.git.head("feature")
         assert api.git.git("-C", api.git.name, "show", "main:feature.txt") == "tested"
         assert api.git.git("-C", api.git.name, "log", "-1", "--format=%an", "feature") == "example[bot]"
         assert not api.unexpected and len(calls) == 4 and len(script.results) == 2
+        for role, turn in zip(("Developer", "Reviewer"), calls[::2]):
+            sent = str(turn["input"])
+            assert f"Project signature · {role}" in sent and "Project outcomes" in sent
+            assert ("Review archive for accept" in sent) == (role == "Reviewer")
+            assert "keep_approval" not in sent
         assert "fixture-grant" not in str(calls) and "fixture-manager" not in str(calls)
         assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PUT", "PATCH"]
 
@@ -705,6 +721,12 @@ def test_failed_integration_does_not_publish(tmp_path, monkeypatch, case):
             assert "src.txt" in row["reason"]
         lab.engine.dispatch()
         assert row["reason"] in lab.active("Developer")["context"]["reason"]
+        prompt = lab.trace[-1]["prompt"]
+        assert (
+            repo.head in prompt and repo.base in prompt and "Reproduce against the destination" not in prompt
+        )
+        if case == "check":
+            assert "AssertionError" in prompt and '"exit_code":1' in prompt
 
 
 @pytest.mark.parametrize("recorded", [True, False])
@@ -1029,3 +1051,31 @@ def test_one_card_can_land_a_stack_and_regenerate_the_child_on_the_published_par
     assert repo.git("-C", "origin.git", "rev-parse", "main^1") == first["commit"]
     assert repo.git("-C", "origin.git", "show", "main:output.txt") == "from child\nfeature"
     assert lab.tool("close", card=card)
+
+
+def test_retry_stalled_return_preserves_delivery(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    lab, card, integrate = integration_lab(tmp_path, monkeypatch, repo)
+    integrate()
+    attempts = []
+
+    def fail(run):
+        attempts.append(run)
+        raise OSError("private launch diagnostic")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(lab, "start", fail)
+        lab.engine.dispatch()
+        lab.engine.dispatch()
+    assert [r["config"]["attempt"] for r in attempts] == [1, 2, 3]
+    assert lab.board()[card]["phase"] == "stalled"
+    lab.operator("card.retry", card=card)
+    lab.boot()
+    lab.engine.dispatch()
+    retry = lab.active("Developer")
+    assert retry["session"] == attempts[0]["session"] and retry["config"]["attempt"] == 1
+    assert len({r["request"] for r in [*attempts, retry]}) == 4
+    prompt = lab.trace[-1]["prompt"]
+    assert all(value in prompt for value in (repo.head, repo.base, "src.txt", "Reproduce the problem"))
+    assert "The previous turn did not produce a verified reply" in prompt
+    assert "private launch diagnostic" not in prompt and not lab.forge.writes

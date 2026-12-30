@@ -4,13 +4,15 @@ import json
 
 import pytest
 
-from galere import documents, pipelines, steps
+from galere import documents, pipelines, prompt_templates, prompts, protocol, workspace
 from galere.config import Project, Worker
 from galere.projects import History
-from galere.store import Error
+from galere.store import Error, encode
 
-from .fake import Lab, project
+from .fake import ISSUE, Lab, project
+from .test_cards import change
 from .test_projects import config, setup
+from .test_reports import REPORT, comment
 
 
 def edit(lab, op="open", **kw):
@@ -42,7 +44,10 @@ def test_worker_workflow_settings_resolve_prompt_only_on_capture():
 
     graph = pipelines.capture(cfg, cfg["default_pipeline"])
     snapshot = pipelines.prepare(cfg, graph, "demo", "v1")
-    assert snapshot["workers"]["Developer"] == {**portable, "prompt": steps.ROLE_PROMPTS["Developer"]}
+    assert snapshot["workers"]["Developer"] == {
+        **portable,
+        "prompt": cfg["prompt_templates"]["role_developer"],
+    }
 
 
 def test_choose_portable_workflow_before_first_commit(tmp_path):
@@ -447,7 +452,9 @@ def test_edited_prompt_gets_review_even_for_disjoint_lines(tmp_path, monkeypatch
 def test_workflow_requires_its_own_complete_base_prompts():
     cfg = Project.parse(project())
     files = documents.render(cfg)
-    files["workflow"] = files["workflow"].split("\nbase_prompts:")[0]
+    start = files["workflow"].index("\nbase_prompts:")
+    end = files["workflow"].index("\nprompt_templates:")
+    files["workflow"] = files["workflow"][:start] + files["workflow"][end:]
     with pytest.raises(Error, match="Base prompts"):
         documents.parse(files)
     for invalid in ("", " " * 12, "a" * 32001):
@@ -550,3 +557,401 @@ def test_reject_unknown_fields_and_unsupported_resources():
         documents.parse({**pair, "project": pair["project"].replace("    type: github_repository\n", "", 1)})
     with pytest.raises(Error, match="resources.0.type"):
         documents.parse({**pair, "project": pair["project"].replace("type: github_repository", "type: wiki")})
+
+
+LOCAL_CPU = "Local CPU limits · {{example}}"
+UPDATED_CPU = "Revised CPU limits · {{example}}"
+DEVELOP_POSITION = dict(pipeline="develop", state="develop")
+
+
+def test_only_declared_slots_expand_once():
+    text = r'{"data":{{example}}} \{{example}} {other} $HOME'
+    example = {"ids": [1, 2], "literal": r"\1{{example}}{{choices}}"}
+    assert prompt_templates.render({"quiet_host": text}, "quiet_host", {"example": example}) == (
+        '{"data":' + encode(example) + "} {{example}} {other} $HOME"
+    )
+    for values in ({}, {"example": 1, "other": 2}):
+        with pytest.raises(Error, match="runtime values"):
+            prompt_templates.render({"quiet_host": text}, "quiet_host", values)
+    for bad in (
+        {},
+        {"quiet_host": LOCAL_CPU, "fake": UPDATED_CPU},
+        {"quiet_host": " "},
+        {"quiet_host": "x" * 32001},
+    ):
+        with pytest.raises(Error):
+            Project.parse(project(prompt_templates=bad))
+
+
+@pytest.mark.parametrize(
+    "text", ["{{example.ids}}", "{{example", "{{wrong}}", LOCAL_CPU + LOCAL_CPU, r"\{{example}}", "empty"]
+)
+def test_invalid_slots_point_back_to_workflow(text):
+    files = documents.render(Project.parse(project()))
+    files["workflow"] = (
+        files["workflow"]
+        .replace("Only if CPU", text + "\n    Only if CPU")
+        .replace('"quiet_host":{{example}}.', "limits.")
+    )
+    with pytest.raises(Error, match=r"workflow.yaml · Line \d+ · prompt_templates · quiet_host .*slot"):
+        documents.parse(files)
+
+
+def test_draft_preview_and_dispatch_use_the_same_conditional_text(tmp_path):
+    lab = Lab(tmp_path)
+    cfg = config(lab)["config"]
+    request = dict(project=lab.project, definition=cfg["steps"]["develop"])
+    saved = lab.service.read("preview", request)
+    preview = lab.service.read("preview", dict(request, prompt_templates={"quiet_host": LOCAL_CPU}))
+    assert saved["schema"] == preview["schema"] and "Local CPU" not in saved["prompt"]
+    assert 'Local CPU limits · {"max_busy_cpus":1,' in preview["prompt"]
+    change(lab, lambda c: c["prompt_templates"].update(quiet_host=LOCAL_CPU))
+    other = lab.service.projects.create(project(name="Another"))
+    assert lab.service.read("preview", dict(request, project=other)) == saved
+    lab.forge.open()
+    lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    assert preview["prompt"] in lab.trace[-1]["prompt"]
+    cfg = config(lab)["config"]
+    cfg["pipelines"]["develop"]["states"]["develop"]["on"]["blocked"] = {"to": "develop"}
+    routed = protocol.preview(cfg, DEVELOP_POSITION)
+    assert "Local CPU" not in routed["prompt"] and "quiet_host" not in routed["contract"]["blocked"]
+
+
+def test_update_waits_for_save_and_capture_survives_dialogue_retry_and_transfer(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    first = lab.tool("intake", issue=ISSUE)
+    lab.engine.dispatch()
+    original = lab.active("Developer")
+    snap = lab.board()[first]["snapshot"]
+    second = lab.create(links={"task": "work:waiting"})
+    lab.operator("card.park", card=second)
+    installed = documents.installed("workflow")
+    old = snap["prompt_templates"]["quiet_host"]
+    replacement = installed.replace(old, UPDATED_CPU).replace(
+        snap["prompt_templates"]["dialogue"], "Future dialogue"
+    )
+    new_templates(monkeypatch, {"workflow": replacement})
+    before = edit(lab)
+    assert edit(lab, "updates") == {
+        "changed": ["prompt_templates.dialogue", "prompt_templates.quiet_host"],
+        "edited": [],
+    }
+    draft = edit(lab, "merge", file="workflow")
+    files = {**before["files"], "workflow": draft["text"]}
+    assert not draft["conflicts"] and UPDATED_CPU in draft["text"]
+    assert edit(lab, "validate", files=files)["config"]["prompt_templates"]["quiet_host"] == UPDATED_CPU
+    assert edit(lab) == before and not lab.board()[second]["snapshot"]
+    save(lab, files, merged={"workflow": draft["template"]})
+    assert edit(lab, "updates") is None
+    lab.operator("card.take", card=first)
+    lab.operator("say", card=first, session=original["session"], text="What remains?")
+    lab.act("Developer")
+    assert lab.active("Developer")["context"]["prompt_templates"] == snap["prompt_templates"]
+    assert snap["prompt_templates"]["dialogue"] in lab.trace[-1]["prompt"]
+    assert "Future dialogue" not in lab.trace[-1]["prompt"] and "What remains?" in lab.trace[-1]["prompt"]
+    lab.act("Developer", raw="Checking.")
+    lab.operator("card.release", card=first)
+    lab.boot()
+    lab.engine.tick()
+    retry = lab.active("Developer")
+    assert retry["purpose"] == "resend" and prompts.signature(original) == prompts.signature(retry)
+    assert "Only if CPU" in lab.trace[-1]["prompt"] and "Revised CPU" not in lab.trace[-1]["prompt"]
+    comment(lab, REPORT, "example[bot]", "Evidence\n" + prompts.signature(retry), 1)
+    lab.act("Developer", "report", links=dict(task=ISSUE, report=REPORT))
+    architect = lab.active("Architect")
+    assert architect["config"]["pipeline"] == "report"
+    assert architect["context"]["prompt_templates"] == snap["prompt_templates"]
+    assert lab.board()[first]["snapshot"]["revision"] == snap["revision"]
+    assert "Only if CPU" in lab.trace[-1]["prompt"]
+    lab.act("Architect", "blocked")
+    lab.operator("card.unpark", card=second)
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == second
+    assert "Revised CPU" in lab.trace[-1]["prompt"]
+    assert lab.board()[second]["snapshot"]["revision"] != snap["revision"]
+
+
+def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    template = documents.installed("workflow")
+    old = config(lab)["config"]["prompt_templates"]["quiet_host"]
+    change(lab, lambda c: c["prompt_templates"].update(quiet_host=LOCAL_CPU))
+    new_templates(monkeypatch, {"workflow": template.replace(old, UPDATED_CPU)})
+    before = edit(lab)
+    assert edit(lab, "updates")["edited"] == ["prompt_templates.quiet_host"]
+    result = edit(lab, "merge", file="workflow")
+    [(left, right)] = documents.CONFLICT.findall(result["text"])
+    assert LOCAL_CPU in left and UPDATED_CPU in right
+    with pytest.raises(Error, match="conflict"):
+        save(lab, {**before["files"], "workflow": result["text"]})
+    assert edit(lab) == before
+
+
+def earlier_workflow(current, version):
+    header, templates = current.split("\nprompt_templates:")
+    header = header.replace("version: 6", f"version: {version}", 1)
+    if version == 1:
+        return header
+    start = {4: "  # Shared Worker instructions", 5: "  # Local Ollama instructions"}.get(
+        version, "  # Conditional choice guidance."
+    )
+    templates = templates[templates.index(start) :]
+    if version == 2:
+        templates = templates.split("\n  # Corrections and recovery.")[0].rstrip() + "\n"
+    return header + "\nprompt_templates:\n" + templates
+
+
+def test_recovery_guidance_for_an_older_workflow_and_an_edited_template(tmp_path, monkeypatch):
+    current = documents.installed("workflow")
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": earlier_workflow(current, 5)})
+        lab = Lab(tmp_path)
+        lab.create()
+        run = lab.engine.reserve_next(lab.project)
+    ctx = run["context"]
+    assert prompt_templates.workflow_version(ctx["prompt_templates"]) == 5
+    assert "delivery_heads" not in prompts.worker(run, "", [])
+    ctx["recovery"] = {"observed": "b" * 40}
+    old = prompts.worker(run, "", [])
+    assert "provider rejection" in old and encode(ctx["recovery"]) in old
+    ctx["prompt_templates"]["delivery_recovery"] = "Local recovery guidance {{observations}}"
+    updated = prompts.worker(run, "", [])
+    assert "Local recovery guidance " + encode(ctx["recovery"]) in updated
+    assert "provider rejection" not in updated and "delivery_heads" in updated
+
+
+@pytest.mark.parametrize("with_advice", [False, True])
+def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkeypatch, with_advice):
+    current = documents.installed("workflow")
+    old = earlier_workflow(current, 1)
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": old})
+        lab = Lab(tmp_path)
+        change(lab, lambda cfg: cfg["base_prompts"].update(common="Pinned common"))
+        card = lab.create()
+        run = lab.engine.reserve_next(lab.project)
+        # Reproduce the stored shapes before and after the CPU wait feature.
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE workflows SET payload=json_remove(payload,'$.prompt_templates')")
+            ctx = run["context"]
+            del ctx["prompt_templates"]
+            if not with_advice:
+                for choice in ctx["contract"].values():
+                    choice.pop("quiet_host", None)
+            tx.execute("UPDATE runs SET context=? WHERE id=?", encode(ctx), run["id"])
+        before = lab.board()[card]["snapshot"]
+        history = History(lab.store, lab.project)
+        revision = history.revision()
+    new_templates(monkeypatch, {"workflow": current.replace("Only if CPU", "New advice for CPU")})
+    lab.boot()
+    assert history.revision() == revision and history.document() == config(lab)["config"]
+    assert edit(lab, "updates")["changed"] == sorted(
+        "prompt_templates." + k for k in prompt_templates.PROJECT
+    )
+    assert "prompt_templates" not in history.document()
+    assert "New advice" not in protocol.preview(history.document(), DEVELOP_POSITION)["prompt"]
+    lab.engine.launch(run)
+    run = lab.active("Developer")
+    assert ("Only if CPU" in lab.trace[-1]["prompt"]) is with_advice
+    lab.reply(run["request"], raw="{}")
+    lab.boot()
+    lab.engine.tick()
+    retry = lab.active("Developer")
+    assert retry["purpose"] == "resend" and prompts.signature(run) == prompts.signature(retry)
+    assert "Pinned common" in lab.trace[-1]["prompt"] and "New advice" not in lab.trace[-1]["prompt"]
+    assert ("Only if CPU" in lab.trace[-1]["prompt"]) is with_advice
+    assert lab.board()[card]["snapshot"] == before and history.revision() == revision
+    for new in ("New advice", "Later advice"):
+        new_templates(monkeypatch, {"workflow": current.replace("Only if CPU", new + " for CPU")})
+        draft = edit(lab, "merge", file="workflow")
+        assert not draft["conflicts"] and new in draft["text"] and "Pinned common" in draft["text"]
+        save(lab, {**history.files(), "workflow": draft["text"]}, merged={"workflow": draft["template"]})
+        assert edit(lab, "updates") is None and new in history.document()["prompt_templates"]["quiet_host"]
+        assert lab.board()[card]["snapshot"] == before
+
+
+@pytest.mark.parametrize("version", [2, 3])
+def test_upgrade_keeps_local_guidance_and_archived_worker_text_until_save(tmp_path, monkeypatch, version):
+    current = documents.installed("workflow")
+    old = earlier_workflow(current, version)
+    local = dict(quiet_host=LOCAL_CPU)
+    if version == 3:
+        local["reply_status"] = "Local correction. Choose {{choices}}."
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": old})
+        lab = Lab(tmp_path)
+        change(lab, lambda cfg: cfg["prompt_templates"].update(local))
+        card = lab.create()
+        pending = lab.engine.reserve_next(lab.project)
+        original = prompts.worker(pending, "", [])
+        saved = edit(lab)["files"]
+    incoming = current.replace("Choose one result", "Pick a result").replace(
+        "Use only the supplied GitHub App", "Write with the project App"
+    )
+    new_templates(monkeypatch, {"workflow": incoming})
+    lab.boot()
+    assert edit(lab)["files"] == saved
+    assert prompt_templates.workflow_version(config(lab)["config"]["prompt_templates"]) == version
+    draft = edit(lab, "merge", file="workflow")
+    merged = draft["text"]
+    if version == 2:
+        # The local edit was the last line of format 2, where format 3 appended corrections.
+        [(ours, theirs)] = documents.CONFLICT.findall(merged)
+        assert LOCAL_CPU in ours and "reply_status:" in theirs
+        with pytest.raises(Error, match="conflict"):
+            save(lab, dict(saved, workflow=merged))
+        merged = documents.CONFLICT.sub(lambda _: ours + theirs.partition("\n")[2], merged)
+    else:
+        assert not draft["conflicts"]
+    assert "Choose one result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
+    save(lab, dict(saved, workflow=merged), merged={"workflow": draft["template"]})
+    assert edit(lab, "updates") is None
+    templates = config(lab)["config"]["prompt_templates"]
+    assert prompt_templates.workflow_version(templates) == 6
+    assert local.items() <= templates.items()
+    assert "Pick a result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(pending["id"])
+    assert "Local CPU" in original and "Use only the supplied GitHub App" in original
+    assert prompts.worker(run, "", []) == original
+    lab.engine.launch(run)
+    lab.act("Developer", raw="{}")
+    assert lab.active("Developer")["card"] == card
+    text = lab.trace[-1]["prompt"]
+    assert "Choose one result" in text and "Local CPU" in text and "Write with the project App" not in text
+    correction = "Local correction." if version == 3 else "Unexpected verdict."
+    assert text.count(correction + " Choose ready, report, blocked.") == 1
+
+
+@pytest.mark.parametrize("role", ["Developer", "Custom"])
+def test_worker_defaults_and_examples_follow_the_reviewed_workflow(tmp_path, role):
+    cfg = Project.parse(project())
+    worker = cfg["workers"].pop("Developer")
+    worker.update(prompt=" ", role=role, harness="copilot")
+    cfg["workers"]["Builder"] = worker
+    spec = cfg["steps"]["develop"]
+    spec.update(worker="Builder", prompt=r"Keep \{{choices}} literal. {{choices}}")
+    choices = spec["choices"]
+    tested = choices.pop("ready")
+    tested.update(prompt="Show {{choices}} and {{fields}}.", require=["reason"])
+    spec["choices"] = {"tested": tested, **choices}
+    routes = cfg["pipelines"]["develop"]["states"]["develop"]["on"]
+    routes["tested"] = routes.pop("ready")
+    before = protocol.preview(cfg, DEVELOP_POSITION)
+    texts = cfg["prompt_templates"]
+    texts["role_" + role.lower()] = r"Project goal \{{name}}"
+    texts.update(
+        role_prompt="Goal · {{goal}}",
+        operation_prompt="Work · {{operation}}",
+        choices="Options\n{{choices}}",
+        choice="{{name}} / {{description}}",
+        required_fields="Supply {{fields}}",
+        example_reason=r"Proof \{{statuses}}",
+        example_link="work:publication",
+        git_history="Commits {{history}}",
+        checkouts="Repositories {{resources}}",
+        attribution="Sign with {{signature}}",
+        reply="Select {{statuses}}. {{contract}}{{links}} {{memory}}\nSample {{example}}",
+    )
+    preview = protocol.preview(cfg, DEVELOP_POSITION)
+    assert preview["schema"] == before["schema"]
+    lab = Lab(tmp_path, **cfg)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    run = lab.active("Builder")
+    assert lab.board()[card]["snapshot"]["workers"]["Builder"]["prompt"] == "Project goal {{name}}"
+    dirs = [{"config_variable": "GH_CONFIG_DIR_2"}]
+    history = [{"subject": "Keep {{choices}} and {{history}}."}]
+    text = prompts.worker(run, "", dirs, git_history=history)
+    assert preview["instructions"] in text
+    assert "Work · Keep {{choices}} literal. Options\ntested / Show {{choices}} and {{fields}}." in text
+    assert "Supply links.delivery, reason" in text and "Goal · Project goal {{name}}" in text
+    assert "Commits " + encode(history) in text and "Repositories " + encode(dirs) in text
+    assert "Sign with " + prompts.signature(run) in text
+    result = protocol.decode(text.split("\nSample ")[-1], run)
+    assert result == dict(
+        request=run["request"],
+        status="tested",
+        reason="Proof {{statuses}}",
+        links=dict(task=ISSUE, delivery="work:publication"),
+    )
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("conflict_review", "{{comparison}}"),
+        ("new_operation", "Choose {{choices}} or {{choices}}"),
+        ("example_link", "two\nlines"),
+        ("example_link", "x" * 2049),
+        ("new_ready", "x" * 4097),
+    ],
+)
+def test_invalid_worker_defaults_are_rejected(key, value):
+    cfg = Project.parse(project())
+    cfg["prompt_templates"][key] = value
+    with pytest.raises(Error, match=key):
+        Project.parse(cfg)
+
+
+@pytest.mark.parametrize("stage", ["reserved", "completed", "collected", "resend_reserved"])
+def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path, monkeypatch, stage):
+    current = documents.installed("workflow")
+    previous = earlier_workflow(current, 2)
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": previous})
+        lab = Lab(tmp_path)
+        card = lab.create()
+        run = lab.engine.reserve_next(lab.project)
+        assert run["context"]["prompt_templates"].keys() == {"quiet_host"}
+        if stage != "reserved":
+            lab.engine.launch(run)
+            lab.reply(run["request"], raw="{}")
+            # Format 2 had no correction code or separate feedback record.
+            with lab.store.transaction() as tx:
+                tx.execute("UPDATE completions SET metrics=json_remove(metrics,'$.validation.code')")
+            if stage in {"collected", "resend_reserved"}:
+                lab.engine.reconcile()
+                with lab.store.transaction() as tx:
+                    tx.execute("DELETE FROM options WHERE name=?", "worker-feedback-" + card)
+                if stage == "resend_reserved":
+                    resend = lab.engine.reserve_next(lab.project)
+                    with lab.store.transaction() as tx:
+                        tx.execute(
+                            """UPDATE runs SET context=json_set(json_remove(context,'$.feedback'),
+                                  '$.previous_error','private diagnostic') WHERE id=?""",
+                            resend["id"],
+                        )
+        history = History(lab.store, lab.project)
+        original = history.revision()
+    new_templates(monkeypatch, {"workflow": current.replace("Unexpected verdict.", "Changed verdict.")})
+    lab.boot()
+    assert history.revision() == original
+    assert "prompt_templates.reply_status" in edit(lab, "updates")["changed"]
+    draft = edit(lab, "merge", file="workflow")
+    assert not draft["conflicts"]
+    save(lab, {**history.files(), "workflow": draft["text"]}, merged={"workflow": draft["template"]})
+    if stage == "reserved":
+        lab.engine.launch(run)
+        lab.act("Developer", raw="{}")
+    elif stage == "resend_reserved":
+        lab.engine.launch(resend)
+        active = lab.active("Developer")
+        assert active["request"] == resend["request"] != run["request"]
+        assert active["session"] == resend["session"] == run["session"]
+        assert "private diagnostic" not in lab.trace[-1]["prompt"]
+    else:
+        lab.engine.tick()
+    assert lab.active("Developer")["card"] == card
+    assert "Unexpected verdict. Choose ready, report, blocked." in lab.trace[-1]["prompt"]
+    assert "Changed verdict" not in lab.trace[-1]["prompt"]
+    assert lab.board()[card]["snapshot"]["version"] == original
+    lab.act("Developer", "blocked")
+    lab.create(links=dict(task="work:second"))
+    lab.engine.tick()
+    lab.act("Developer", raw="{}")
+    assert "Changed verdict. Choose ready, report, blocked." in lab.trace[-1]["prompt"]

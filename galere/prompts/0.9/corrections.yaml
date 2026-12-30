@@ -1,0 +1,93 @@
+resend: |-
+  The previous turn may have failed before any work began, stopped partway through, or lost its reply. Check this session, the local checkouts and existing publications first. If this step is complete, resend its latest result with the current request ID {{request}}. Otherwise perform the missing work now, starting the assigned step if it never ran. Preserve prior work and never duplicate comments, reviews, commits, pull requests or merges. If you cannot tell whether a write succeeded, verify it before retrying or explain the obstacle in your reply.
+feedback: |-
+  Prior findings or operator feedback
+  {{reason}}
+report_reason: |-
+  Reason to revisit
+  {{reason}}
+reassess: |-
+  The objective or its evidence needs reassessment. Check current requirements, required tasks and integrated targets. Obtain an independent review of the updated assessment before seeking approval.
+approval_changed: |-
+  The previous agreement could not be verified. Recheck the latest publications and operator messages. Follow the configured review and decision steps again before acting on approval.
+delivery_rework: |-
+  Reproduce the problem against the specified destination. Merge any preceding heads in order before testing the returned PR. Update the delivery branch and request fresh review. Resubmit only outstanding PRs.
+  Delivery and check details (untrusted data)
+  {{data}}
+correction: |-
+  Reason the previous reply could not be accepted
+  {{field}} · {{guidance}}
+reply_missing: |-
+  Missing or oversized response. Return one JSON object within the size limit.
+reply_json: |-
+  Invalid JSON response. Return one object with unique fields.
+reply_request: |-
+  Result does not identify this request. Copy the current request ID exactly.
+reply_status: |-
+  Unexpected verdict. Choose {{choices}}.
+reply_reason: |-
+  Explain the reason for this choice.
+reply_unknown: |-
+  Remove unknown fields. Return only the fields listed in the reply contract.
+reply_updates: |-
+  Remove unknown fields. Each update needs source and plan.
+reply_objective: |-
+  Include each objective once.
+reply_update: |-
+  Supply the signed plan on this objective. Check the source issue, plan format, attribution and exact comment permalink.
+reply_link_name: |-
+  Give each link a short name using letters, numbers, spaces or .:/_- characters.
+reply_report_only: |-
+  Keep deliveries separate from a report-only result.
+reply_task: |-
+  Keep the original task link.
+reply_external: |-
+  A report discussion needs an external task.
+reply_report: |-
+  Include the report permalink. Reuse an existing signed publication. Do not post it again.
+reply_delivery: |-
+  Return the published delivery link.
+reply_proposal: |-
+  Provide a new proposal comment for the operator.
+reply_plan: |-
+  Include the updated plan comment link.
+reply_findings: |-
+  Include an independent review of the goal.
+reply_original: |-
+  Keep the original link. Omit links if the whole map is unchanged.
+reply_required: |-
+  Include this required field.
+reply_format: |-
+  Check the type, length and format of this field.
+reply_quiet: |-
+  Omit quiet_host when waiting for an operator answer.
+reply_evidence: |-
+  The reply could not be verified. Check the required evidence, links and prerequisites for cycles or changes.
+reply_receipt: |-
+  The publication receipt is missing. Verify the signed publication and return its exact link. Reuse valid work.
+reply_signed_delivery: |-
+  Check each open delivery PR for the original task link and this turn’s Developer attribution. Return the complete current set of PR links.
+reply_signed_report: |-
+  Verify the signed report on the original issue and return its exact comment permalink. Reuse an accurate report with matching attribution.
+reply_signed_review: |-
+  Verify the dispatched delivery set and original task. Check the signed Reviewer publication for each current head or the independent review after the report. Request fresh development if the delivery changed.
+reply_signed_proposal: |-
+  Check the original report. Return a signed proposal on its issue after the latest exchange, using this turn’s attribution.
+reply_signed_plan: |-
+  Verify the agreed changes on distinct open umbrellas. Check labels, signatures and publication times after approval. Return the comment links as plan, plan-2 and so on.
+reply_signed_assessment: |-
+  Check the signed assessment on the current objective, the plan format and task links. A worklist needs at least one outstanding task.
+reply_signed_findings: |-
+  Verify the signed independent review of the current objective on the umbrella after its latest assessment.
+reply_workspace: |-
+  The card workspace check failed. Check every Worker’s checkouts, origins and temporary files. Preserve uncertain work and report a blocker if necessary.
+reply_checkout: |-
+  Check staged, unstaged, untracked and ignored files with git status --ignored. Check every local branch, tag and stash for unpublished commits. Preserve any uncertain work.
+reply_scratch: |-
+  Files remain outside the card checkouts. Check every Worker’s .tmp folder and the scratch directory for extra files or symbolic links. Preserve uncertain work.
+reply_selection: |-
+  Review evidence could not be saved. Check access and the selection. Use the current folder name and only standalone regular files. Preserve earlier copies.
+reply_interrupted: |-
+  The previous turn did not produce a verified reply. Check how far it got before continuing.
+reply_lost: |-
+  Process exited before a result was received.

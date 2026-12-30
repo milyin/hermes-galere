@@ -92,6 +92,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `github_card_name` | `issue` or `repository-issue` | Use the issue number by default, or include the repository name before it. See [Card names](CARDS.md#card-names). |
 | `project_scratch_directory` | Absolute folder path, empty | Optional [project scratch directory](#project-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
+| `mergeability_analysis` | Boolean, `false` | Let the GitHub Manager [report recurring source conflicts](#recurring-merge-conflicts). |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
 | `resources` | Required list | 1–50 distinct [project resources](#project-resources-and-identities). |
@@ -132,6 +133,19 @@ A repository requires `name` in `owner/repository` form. Its `branch` defaults t
 
 A backup is separate from project resources and uses the repository fields without `type`. Its `branch` is the base to merge from. Its additional `backup` field names the branch to push to and defaults to `galere/active`. The two branches must differ. Use a private, dedicated repository.
 
+## Recurring merge conflicts
+
+Two Developers edit different sentences in a guide. Git asks each of them to resolve a conflict because the sentences share a line. Galère can replay those conflicts with one sentence per line and open an issue showing which PRs would have merged the file cleanly.
+
+In [**Project settings → General**](images/project-priority.png), select **Analyze recurring merge conflicts** and save, or set `mergeability_analysis: true` in `project.yaml`. Leave it off to skip collection and reporting. The [GitHub Manager](TEAM.md#github-manager) needs a schedule and issue write access in each participating repository. No new service or model is required.
+
+- Collection starts when enabled. Galère counts confirmed source conflicts that send work back for a new delivery before approval or in the queue. It skips dirty hints, failed checks, structural conflicts, intermediate stack merges and outputs already marked as generated on the destination.
+- The Manager considers the latest 100 project returns within 90 days. The same PR head and target pair counts once per PR. A suggestion needs the same file as the sole source conflict on at least two distinct PRs with different heads targeting the same repository and branch.
+- For text, Git must merge cleanly in a temporary replay after adding line breaks. For possible generated outputs, all three versions must identify themselves as generated in their opening comment. The issue asks maintainers to prove reproducibility before proposing [queue settings](#merge-checks-and-generated-files). These checks skip binary files, large files and paths that cannot be quoted safely. After a rename, Galère skips the example unless the same path points to the tested content in both linked revisions.
+- Each Manager run can open one unlabeled issue in the affected repository. It includes counts, PRs and exact revisions. Galère checks open and closed issues for prior reports and waits at least an hour before rechecking an interrupted publication. If it cannot check the tracker, it stays quiet.
+
+Review the suggestion and add the [intake label](CARDS.md#intake-label) to select it for work. Analysis leaves approvals, branches, generators and checks unchanged. Turning it off stops new observations and reports. The existing sample remains available if you turn it back on within the window.
+
 ## Merge checks and generated files
 
 The [merge queue](CARDS.md#merge-queues) uses the repository App unless you set `identities.MergeQueue` to another App alias. Grant it access to read the issue and write contents and pull requests. The default queue prepares a Git merge locally and asks GitHub to merge the approved head. It leaves the PR branch untouched. A separate local test suite is optional.
@@ -166,10 +180,11 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `1` | File format of `workflow.yaml`. |
+| `version` | Integer `6` | File format of `workflow.yaml`. [Versions 1–5 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
+| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required from version 2. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
 | `operations` | Map of up to 4,096 Worker operations | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
 | `choice_presets` | Map of up to 128 choices, empty | Starting text and required fields for new choices. Copies remain independent. |
 | `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
@@ -177,6 +192,91 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 | `umbrella_pipeline` | Name, `umbrella` | Pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
 | `default_pipeline` | Name, `develop` | Selected for ordinary tasks unless a pipeline is chosen explicitly. |
 | `schedules` | Name to job map | The template enables `intake` and `plan`. Use `{}` to remove all project jobs. |
+
+## Conditional prompts
+
+A Reviewer may be asked whether a conflict resolution preserves an earlier approval. To inspect that instruction, open **Workflow → Team → Conditional prompts** and select **conflict review**. For example, add a sentence asking the Reviewer to list every file affected by the resolution. Keep `{{choices}}` and `{{comparison}}` once each. Save the draft to use it on future cards.
+
+[![Conflict review editor with the approval rule and the slots for eligible choices and revisions](images/conflict-review.png)](images/conflict-review.png)
+
+Galère supplies the actual positive review choices, the target base, any preceding heads in stack order and three sets of PR heads. After a second conflict, **approved** still points to the original operator-approved revision, **previous** identifies the first correction and **corrected** identifies the new one. An ordinary review, a restart or a failed check alone cannot offer `keep_approval`. Galère checks the current revisions, signed reviews and operator agreement independently of the prompt.
+
+The same selector edits shared text such as **app access**, **checkouts**, **git history**, **attribution** and **dialogue**. Editing instructions cannot change which App Galère selects. For individual assignments, use these groups.
+
+| To change | Entries in `prompt_templates` |
+| --- | --- |
+| The goal inherited by a Worker with an empty role prompt | `role_developer`, `role_reviewer`, `role_architect` or `role_custom`. Choose **Use default role prompt** on a Worker to follow that default. An explicit goal stays with its Worker. |
+| Starting text for **New operation** | Edit `new_operation`, `new_ready` and `new_blocked` before creating the operation. Existing operations and clones keep their own text. The blocked choice still requires a reason. |
+| How Workers see the choices and example reply | Edit `choices`, `choice`, `required_fields` and `reply`. Galère fills in the valid statuses and example object for this turn. `example_link` sets the sample publication value on one line of up to 2,048 characters. `example_reason`, `new_ready` and `new_blocked` allow up to 4,096 characters each. |
+| Review and resumption | `private_evidence`, `restart_review`, `fresh_review`, `conflict_review`, `delivery_recovery`, `quiet_host` and `quiet_resume`. |
+| Scheduled work and planning | `scheduled_ready`, `scheduled_blocked`, `scheduled_links`, `planning_context` and `plan_header`. |
+| Report discussions and umbrella decisions | `held_issues`, `report_reason`, `discussion_memory`, `assessment`, `assessment_exceptions`, `verification` and `verify_exceptions`. |
+
+### Quiet-host example
+
+A Developer who can only finish a benchmark on a quiet machine may ask Galère to try again when CPU use drops. To change how Workers explain this wait, open **Workflow → Team → Conditional prompts** and select **Quiet host · Wait for resolution**. Edit the text and keep `{{example}}` once. Galère fills it with example CPU limits.
+
+[![Conditional prompt editor showing the quiet-host instructions and required example slot](images/conditional-prompts.png)](images/conditional-prompts.png)
+
+Choose **Operations → develop → Preview prompt** to see the draft with the example filled in. Operations can be reused. This preview assumes a resolution wait for each eligible choice. Check the actual destination in **Pipelines**. Galère includes the guidance at dispatch only when the choice requires just a reason, publishes nothing and waits for resolution. Editing the text cannot authorize a retry, change the route or relax CPU limits.
+
+In **workflow.yaml**, replace just the `quiet_host` entry under `prompt_templates`. Keep the other entries in the map. A project might use this shorter instruction.
+
+```yaml
+prompt_templates:
+  quiet_host: |-
+    When CPU contention alone prevents measurement, preserve partial work and explain the remaining test.
+    For automatic resumption include "quiet_host":{{example}} with limits for the actual host.
+```
+
+A template accepts only the slots listed in Team. Use each exactly once. Write `\{{example}}` to show the literal placeholder in addition to the filled example. Single braces and JSON objects are ordinary text. Values are inserted once, so braces in runtime data stay literal. Expressions, attribute access and undeclared names fail validation. The separate `{{choices}}` slot in operation prompts still inserts the choices once.
+
+### Editing a retry
+
+A Reviewer who returns `{}` gets a correction at `/status`. In **Workflow → Team → Conditional prompts**, select **reply status** to edit the sentence. Keep `{{choices}}` once. For example, after renaming `accept` to `verified`, the correction lists `verified` alongside the other results for that step. The slot contains result names only.
+
+[![Team showing the reply status template and its choices slot](images/correction-prompt.png)](images/correction-prompt.png)
+
+The **correction** template combines the safe field path and the selected guidance. Other entries cover missing publications, invalid JSON, workspace checks and changed approval. Edit **resend** to change how a Worker checks for earlier work after an interruption. Its `{{request}}` slot gets the current ID. Card retries get a new ID and scheduled corrections keep the reserved ID. Editing these instructions leaves the retry budget, publication checks and approval rules in force.
+
+### Ollama instructions
+
+A scheduled checklist can give the model one shell command. To ask for a summary of incomplete items after that command, open **Workflow → Team → Conditional prompts** and select **ollama after tool**. Keep `{{reply}}` for the final answer format and `{{task}}` for the original assignment. Choose **Save changes**. The next reservation in this project gets the new wording. A job already reserved finishes with its earlier instructions.
+
+[![Ollama follow-up editor showing the reply and task slots](images/ollama-prompts.png)](images/ollama-prompts.png)
+
+The same entries appear under `prompt_templates` in **workflow.yaml**. Use these names to follow a turn in order.
+
+| Part of the turn | Entries |
+| --- | --- |
+| System message | `ollama_system`, then `ollama_read_only` or `ollama_shell`, then the matching `ollama_read_only_reply` or `ollama_shell_reply`. For operator conversation `ollama_dialogue` replaces the reply instruction. |
+| User message | `ollama_history` wraps the current request when the session has earlier turns. The Worker prompt uses `git_history` for available read-only commit summaries and `dialogue` for operator conversation. |
+| Scheduled routine | `ollama_task`, then `ollama_reply` for read-only work or `ollama_plan` for one script. After the script the model sees the result and `ollama_after_tool` containing `ollama_reply`. |
+| Shell on a card, in dialogue or during project planning | `ollama_tool` describes the shell. The optional CPU runner receives the tool signature in `ollama_cpu_tools` at the end of the system message. After 12 commands Galère removes the tool and asks for the final answer with `ollama_limit`. |
+
+Editing text does not grant [shell access](SETUP.md#how-ollama-runs), change command limits or relax reply validation. Both backends run locally. Keep credentials and private histories out of templates.
+
+**Standalone tasks** use a separate [installation system prompt](../galere/prompts/ollama-v1.md). To replace it, save a private UTF-8 file named `ollama-v1.md` beside the Galère database in the default Hermes profile’s `plugin-data/galere` directory. Use 1–32,000 characters with no slots. Keep the instructions for `answer` and the `ready` and `blocked` statuses. An invalid override stops reservation. Remove the override to restore the packaged default. Each `hermes galere-local` task captures this text on reservation, even with multiple projects. It has no project or shell access.
+
+### Upgrading an existing workflow
+
+Workflows in versions 1–5 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 6` in the same draft.
+
+Version 2 added `prompt_templates.quiet_host`. Version 3 added editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
+
+If you edited the last line of a version 2 workflow, Git may mark your quiet-host text and the incoming corrections as a conflict. Keep your `quiet_host` text and the new entries starting with `resend`. Remove the conflict markers and validate the draft before saving.
+
+Version 4 added editable Worker instructions, including defaults for blank goals and new operations. Versions 1–3 use the [archived 0.9 wording](../galere/prompts/0.9/worker.yaml) for these entries. Saved quiet-host guidance and corrections take precedence. Existing goals, base prompts, operations and scheduled contracts keep their saved text. Local changes to the earlier Python code cannot be recovered from a project file.
+
+Version 5 adds the Ollama instructions above. Older workflows, snapshots and pending jobs use the [archived Ollama wording](../galere/prompts/0.9/ollama.yaml) until a new version applies. Standalone reservations that predate capture use the packaged version 1 system text. Galère cannot recover private edits to an older runner or plugin.
+
+Version 6 adds `delivery_recovery` for [rejected Developer turns](CONTRACTS.md#github-evidence). Older workflows use the [packaged guidance](../galere/prompts/recovery-v1.md) for this new condition. The tested commit IDs remain mandatory for recovered PRs even if you edit the wording.
+
+Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
+
+A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. A scheduled GitHub Manager keeps the reserved role, profile additions and Forum text even if you edit them before the model runs. Opening a separate chat uses the current settings.
+
+Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts.
 
 ## Agents and jobs
 

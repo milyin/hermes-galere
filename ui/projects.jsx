@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp,
+  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useFocusFallback,
 } from './common'
 import { FilterFields, ListTable, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
@@ -8,21 +8,40 @@ import { metrics } from './card-board.mjs'
 
 export function Metric({ metric, project, cards, compact }) {
   const { state, go } = useApp()
-  const { label, match, shortcut, slots } = metric
+  const { label, match, shortcut, slots, parts } = metric
   const limit = state.settings.global_slots
-  const count = slots ? project.used + ' / ' + (project.slots ?? project.config.slots) : cards.filter(match).length
-  const visit = () => slots
-    ? go('Stats', { project: project.id })
-    : go('ProjectCards', shortcut, project.id)
-  return compact ? (
-    <button className="gl-text-btn" aria-label={label + ' · ' + projectName(state, project.id) + ' · ' + count}
-      onClick={visit}>{count}</button>
-  ) : (
-    <button onClick={visit}>
-      <span>{label}</span>
-      <strong>{count}</strong>
-      {slots && limit > 0 && <span>Global · {state.global_used} / {limit}</span>}
-    </button>
+  const rows = cards.filter(match)
+  const owner = compact && projectName(state, project.id)
+  const detail = (title, count) => compact ? title + ' ' + count + ' · ' + owner : undefined
+  const showCards = (key) => go('Cards', { project: project.id, key })
+  const usage = slots && project.used + ' / ' + (project.slots ?? project.config.slots)
+  return (
+    <div className="gl-metric">
+      <button className="gl-metric-count" aria-label={compact ? label + ' · ' + owner + ' · ' + rows.length : undefined}
+        onClick={() => shortcut ? showCards(shortcut) : go('Merge Queues', { project: project.id })}>
+        {!compact && <span>{label}</span>}
+        <strong>{rows.length}</strong>
+      </button>
+      {slots && (
+        <>
+          <button className="gl-text-btn" aria-label={detail('Stats · Worker slots', usage)}
+            onClick={() => go('Stats', { project: project.id, running: true })}>
+            <span>Stats · Worker slots <span className="gl-slot-usage">{usage}</span></span>
+          </button>
+          {!compact && limit > 0 && <span>Global · {state.global_used} / {limit}</span>}
+        </>
+      )}
+      {parts?.map((part) => {
+        const count = rows.filter(part.match).length
+        if (!count && !metric.showEmpty) return null
+        return (
+          <button key={part.shortcut} className="gl-text-btn" aria-label={detail(part.label, count)}
+            onClick={() => showCards(part.shortcut)}>
+            {part.label} {count}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -37,17 +56,23 @@ export function Resources({ items }) {
 
 export function Automation({ project }) {
   const { act, open, live } = useApp()
+  const button = useRef()
+  useLayoutEffect(() => {
+    // The pause notice can push the still-focused button below the viewport.
+    if (button.current.matches(':focus-visible')) button.current.scrollIntoView({ block: 'nearest' })
+  }, [project.paused])
   return (
     <>
       <Tag tone={project.paused || !live ? 'amber' : 'good'}>
         {project.paused ? 'Paused' : live ? 'Active' : 'Waiting for scheduler'}
       </Tag>
       {project.paused ? (
-        <Button tone="primary" icon="play" onClick={() => open('activation', { project: project.id })}>
+        <Button ref={button} tone="primary" icon="play" onClick={() => open('activation', { project: project.id })}>
           Start automation
         </Button>
       ) : (
         <Button
+          ref={button}
           icon="pause"
           onClick={() => act('pause', { project: project.id })}
           title="Stop new work on this project and let active turns finish"
@@ -85,6 +110,8 @@ export function ChooseProject() {
 export function Projects() {
   const { state, go, open } = useApp()
   const [filters, change] = useState({})
+  const filterButton = useRef()
+  const onListFocus = useFocusFallback(filterButton)
   const rows = state.projects.filter((p) =>
     (!filters.status || filters.status === (p.paused ? 'paused' : 'enabled')) &&
     matchesSearch(filters.query || '', p.name, ...state.boards[p.id].resources.flatMap((r) => [r.name, r.branch]))
@@ -112,6 +139,7 @@ export function Projects() {
     <>
       <Heading name="Projects" note={limit > 0 && 'Global Worker slots · ' + state.global_used + ' / ' + limit}>
         <ListDialog
+          buttonRef={filterButton}
           active={Object.values(filters).some(Boolean)}
           summary={rows.length + ' of ' + state.projects.length + ' projects'}
           clear={() => change({})}
@@ -131,6 +159,7 @@ export function Projects() {
           <ListTable
             className="gl-card-table gl-projects"
             name="Projects"
+            onFocus={onListFocus}
             rows={rows}
             rowKey={(p) => p.id}
             columns={columns}

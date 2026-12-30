@@ -5,8 +5,11 @@ import re
 from playwright.sync_api import expect
 
 from galere import cards
+from galere.manager import Manager
+from galere.scheduler import QuietSample, complete
+from galere.store import encode
 
-from .fake import Forge
+from .fake import ISSUE, Forge, item, reuse_develop_key
 from .usability import run_browser_tasks
 
 IDLE = "Idle international shipping operations and logistics planning for the winter release cycle"
@@ -56,7 +59,7 @@ def check_headings(timeline, width):
 
 def compare_projects(w, plan, other_title):
     timeline = w.root.locator(".gl-timeline")
-    expect(w.root.get_by_role("checkbox")).to_have_count(0)
+    expect(w.field("Running tasks only")).not_to_be_checked()
     task = w.button("Collect notes")
     job = timeline.get_by_role("button", name=re.compile("^Inspect lane plan ·"))
     slots = timeline.locator(".gl-slot-tracks")
@@ -130,6 +133,50 @@ def compare_projects(w, plan, other_title):
         w.close()
 
 
+def inspect_changes(w, name):
+    # The change falls exactly where Developer finishes and Reviewer starts.
+    source = name + " · Collect notes"
+    lane = w.root.get_by_role("button", name=re.compile(f"^Inspect lane {source} · 5 events"))
+    mark = lane.locator(".gl-block.status").first
+    expect(lane.locator(".gl-block.status")).to_have_count(3)
+    expect(mark).to_have_css("width", "2px")
+    summary = "Status change · ready · develop / develop → develop / review · Developer"
+    expect(mark).to_have_attribute("title", re.compile(summary))
+    expect(w.root.locator(".gl-slot-tracks .status")).to_have_count(0)
+    group = w.dialog("Events · " + source)
+    for width in (1280, 320):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        lane.press("Enter")
+        expect(group).to_contain_text("5 events")
+        change = group.get_by_role("button", name=re.compile("Status change · ready"))
+        change.press("Enter")
+        details = w.dialog("Status change")
+        expect(details.locator("dd")).to_have_text(
+            ["ready", "develop / develop", "develop / review", "Developer", "Scheduler", re.compile(".+")]
+        )
+        expect(details).to_contain_text(re.compile(r"\d+:\d+:\d+"))
+        w.audit(f"status-change-{width}")
+        w.page.keyboard.press("Escape")
+        expect(change).to_be_focused()
+        release = group.get_by_role("button", name=re.compile("Card returned to workflow"))
+        release.press("Enter")
+        expect(details.locator("dd")).to_have_text(["Card returned to workflow", "review", "Operator"])
+        w.page.keyboard.press("Escape")
+        expect(release).to_be_focused()
+        reviewer = group.get_by_role("button", name=re.compile("Collect notes · Reviewer"))
+        reviewer.press("Enter")
+        expect(w.dialog("Reviewer")).to_contain_text("Duration")
+        w.page.keyboard.press("Escape")
+        expect(reviewer).to_be_focused()
+        w.page.keyboard.press("Escape")
+        expect(lane).to_be_focused()
+        expect(lane).to_be_in_viewport()
+    lane.locator(".gl-block.status").last.click()
+    expect(group).to_contain_text("5 events")
+    w.page.keyboard.press("Escape")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+
+
 def scenarios(w):
     home = w.home
     home.service.github = Forge(lambda *args, **kw: None)
@@ -156,6 +203,8 @@ def scenarios(w):
     home.now += 60
     assert not home.engine.now(project, "plan")
     home.finish()
+    home.service.operator("card.take", dict(project=project, card=card))
+    home.service.operator("card.release", dict(project=project, card=card))
     home.engine.dispatch()  # Reviewer reuses the Developer's slot at the same instant.
     home.now += 180
     assert [r["worker"] for r in home.pending] == ["Architect", "GitHubManager", "Reviewer"]
@@ -240,6 +289,7 @@ def scenarios(w):
     temperature = w.root.get_by_role("slider", name="CPU temperature readings")
     expect(temperature).to_have_count(0)
     w.audit("timeline")
+    inspect_changes(w, name)
     w.tab("Usage")
     runs = w.root.get_by_role("figure", name="Runs")
     expect(runs.locator("figcaption")).to_have_text("Runs · 4")
@@ -262,8 +312,10 @@ def scenarios(w):
     search = w.field("Find a timeline event")
     for reference in (name.lower(), card):
         search.fill(reference)
-        expect(inspect).to_have_count(2)
-        expect(w.root.locator(".gl-timeline-events b")).to_have_text([f"{name} · Collect notes"] * 2)
+        expect(inspect).to_have_count(5)
+        expect(w.root.locator(".gl-timeline-events b")).to_have_text([f"{name} · Collect notes"] * 5)
+    search.fill("Status change")
+    expect(inspect).to_have_count(3)
     search.fill("zzzz-missing")
     expect(inspect).to_have_count(0)
     w.click("Clear")
@@ -314,8 +366,8 @@ def scenarios(w):
     home.engine.sample(
         quotas={
             "codex": {
-                "primary": {"remaining": 70, "minutes": 300},
-                "secondary": {"remaining": 0, "minutes": 10080},
+                "primary": dict(remaining=70, minutes=300, resets_at=home.now + 1800),
+                "secondary": dict(remaining=0, minutes=10080, resets_at=home.now + 6 * 86400),
             }
         }
     )
@@ -334,7 +386,20 @@ def scenarios(w):
         chart.press("PageUp")
     expect(chart).to_have_attribute("aria-valuetext", re.compile("Developer .*Architect"))
     w.audit("token-overlap")
-    home.service.operator("settings", dict(settings=dict(cpu_temperature_c=90)))
+    home.service.operator("settings", dict(settings=dict(cpu_temperature_c=90, codex_allowance_percent=150)))
+    w.click("Refresh")
+    expect(primary.locator("path")).to_have_count(2)
+    expect(primary.locator("path[stroke-dasharray]")).to_have_count(1)
+    primary.press("End")
+    expect(primary).to_have_attribute(
+        "aria-valuetext", re.compile("70 % remaining.*Used · 30 %.*Allowed so far · 135 %")
+    )
+    primary.press("Home")
+    expect(primary).to_have_attribute("aria-valuetext", re.compile("Used · 15 %.*Allowed so far · —"))
+    expect(w.root.get_by_role("slider", name="Codex secondary · 7d readings")).to_have_attribute(
+        "aria-valuetext", re.compile("Used · 100 %.*Allowed so far · 21.429 %")
+    )
+    w.audit("quota-allowance")
     for readings in ({"Package": 57, "Core 0": 60}, {"Package": 65}, {"Package": 78, "Core 0": 81.5}):
         home.now += 1
         home.metrics["cpu_temperatures_c"] = readings
@@ -372,6 +437,7 @@ def scenarios(w):
     expect(w.root.locator(".gl-chart-limit")).to_have_count(0)
     expect(temperature).to_be_visible()
     expect(temperature).to_have_accessible_description("")
+    expect(primary.locator("path")).to_have_count(1)
     expect(paths).to_have_count(2)
     expect(primary).to_be_visible()
     home.now += 750
@@ -436,12 +502,20 @@ def scenarios(w):
     expect(long_task).to_have_attribute("title", re.compile(title))
     w.audit("all-projects-phone")
     w.page.set_viewport_size(dict(width=1280, height=860))
-    w.nav("Project cards")
+    w.project_list()
+    w.click("Awaiting approval 1 · Portside")
+    w.click("Filter")
+    expect(w.field("Project")).to_have_value(project)
+    expect(w.button("Awaiting approval")).to_have_attribute("aria-pressed", "true")
+    w.click("Done")
     row = w.root.get_by_role("row").filter(has_text="Collect notes")
     outcome = row.locator(".gl-current-step").filter(has_text="Reviewer")
     expect(outcome.get_by_role("button", name="develop / review")).to_be_visible()
     expect(outcome.locator(".gl-tag")).to_have_text("accept")
     expect(row).to_contain_text("Delivery decision")
+    row.get_by_role("button", name="Open card Collect notes").press("Enter")
+    expect(w.dialog(f"Card {name}")).to_contain_text(card)
+    w.close()
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     assert w.page.evaluate("getSelection().toString()") == name
@@ -481,17 +555,24 @@ def scenarios(w):
     search = w.field("Search cards")
     for term in ("COLLECT", name.lower(), card, "work:notes"):
         search.fill(term)
-        expect(dialog).to_contain_text("1 of 1 cards")
+        expect(dialog).to_contain_text("1 of 2 cards")
     search.fill("missing")
-    expect(dialog).to_contain_text("0 of 1 cards")
+    expect(dialog).to_contain_text("0 of 2 cards")
     w.click("Clear")
     expect(search).to_have_value("")
     expect(dialog.locator("input:checked")).to_have_count(0)
     w.click("Select all")
     expect(dialog.locator("input:not(:checked)[type=checkbox]")).to_have_count(0)
-    expect(dialog).to_contain_text("1 of 1 cards")
+    expect(dialog).to_contain_text("1 of 2 cards")
+    w.close()
+    w.field("Project").select_option("")
+    w.click("Filter")
+    expect(dialog).to_contain_text("2 of 2 cards")
+    w.close()
+    w.field("Project").select_option(project)
+    w.click("Filter")
     w.field("Pending decision").select_option("proposal")
-    expect(dialog).to_contain_text("0 of 1 cards")
+    expect(dialog).to_contain_text("0 of 2 cards")
     w.audit("card-filter")
     w.page.keyboard.press("Escape")
     expect(w.button("Filter")).to_be_focused()
@@ -499,7 +580,7 @@ def scenarios(w):
     w.click("Show all cards")
     expect(row).to_be_visible()
     w.nav("Stats")
-    w.nav("Project cards")
+    w.nav("Cards")
     expect(row).to_have_count(0)
     w.click("Filter")
     expect(w.field("Pending decision")).to_have_value("proposal")
@@ -512,6 +593,7 @@ def scenarios(w):
     expect(w.root.get_by_role("columnheader", name="Last outcome")).to_have_count(0)
     expect(w.root.get_by_role("columnheader", name="Status")).to_have_count(0)
     w.click("Filter")
+    expect(w.field("Project")).to_have_value(project)
     w.field("Search cards").fill("notes")
     w.field("Hold").select_option("-")
     w.click("Done")
@@ -525,6 +607,7 @@ def scenarios(w):
     expect(w.field("Hold")).to_have_value("-")
     w.click("Restore defaults")
     expect(search).to_have_value("")
+    expect(w.field("Project")).to_have_value(project)
     w.close()
 
     # Two approvals at the same step. Only the base can merge now.
@@ -584,16 +667,16 @@ def scenarios(w):
         ("Last outcome", "approve"),
     ):
         w.field(field).select_option(value)
-    expect(dialog).to_contain_text("2 of 2 cards")
+    expect(dialog).to_contain_text("2 of 3 cards")
     w.field("Run state").select_option("running")
-    expect(dialog).to_contain_text("1 of 2 cards")
+    expect(dialog).to_contain_text("1 of 3 cards")
     w.field("Unmet prerequisites").select_option("some")
-    expect(dialog).to_contain_text("0 of 2 cards")
+    expect(dialog).to_contain_text("0 of 3 cards")
     w.field("Unmet prerequisites").select_option("")
     w.field("Waiting for").select_option(card)
-    expect(dialog).to_contain_text("0 of 2 cards")
+    expect(dialog).to_contain_text("0 of 3 cards")
     w.field("Run state").select_option("-")
-    expect(dialog).to_contain_text("1 of 2 cards")
+    expect(dialog).to_contain_text("1 of 3 cards")
     w.page.set_viewport_size(dict(width=360, height=740))
     w.audit("merge-filters")
     w.click("Done")
@@ -604,12 +687,266 @@ def scenarios(w):
     w.close()
 
     w.page.set_viewport_size(dict(width=1280, height=860))
-    w.nav("Projects")
+    w.project_list()
     w.click(IDLE)
-    w.tab("Cards")
+    w.click("Open cards 1")
     card_tree(w, idle, long_card, title)
-    queued_transfer(w)
+    preview = queued_transfer(w)
     combined_usage(w, project)
+    inspect_recovered_stall(w, preview)
+    inspect_queued_approval(w)
+    inspect_decisions_and_waits(w)
+    check_quota_polling(w)
+
+
+def check_quota_polling(w):
+    home = w.home
+    home.scheduler(None, True, 5)
+    home.service.operator("settings", dict(settings=dict(codex_allowance_percent=100)))
+    home.now += 3600
+    reset = home.now + 29 * 60
+    for i in range(13):
+        if i:
+            home.now += 300
+        if i == 11:  # No scheduler pulse.
+            continue
+        if i == 8:  # Pulse with a failed account poll.
+            home.engine.sample(quotas={"codex": {}})
+            continue
+        if i == 6:
+            reset += 300 * 60
+        remaining = 30 - i * 4 if i < 6 else 100 - (i - 6) * 3
+        window = dict(remaining=remaining, minutes=300, resets_at=reset)
+        home.engine.sample(quotas={"codex": {"primary": window}})
+
+    # Changing the schedule must not disconnect older five-minute readings.
+    home.scheduler(None, True, 1)
+    w.click("Refresh")
+    w.nav("Stats")
+    w.field("Interval").select_option("3600")
+    chart = w.root.get_by_role("slider", name="Codex primary · 5h readings")
+    expect(chart).to_have_attribute("aria-valuemax", "11")
+    paths = chart.locator("path")
+    expect(paths).to_have_count(2)
+    for path in paths.all():
+        # Five segments before reset, then separate runs around both missed readings.
+        assert "".join(re.findall("[ML]", path.get_attribute("d"))) == "MLLLLLMLMLM"
+    w.audit("quota-polling")
+
+
+def inspect_recovered_stall(w, project):
+    home = w.home
+    run = next(r for r in home.pending if r["project"] == project)
+    data = dict(project=project, card=run["card"])
+    home.service.operator("card.terminate", data)
+    home.now += 10
+    home.pending.remove(run)
+    complete(home.store, run["request"], error="Stopped")
+    assert home.engine.collect(run["request"])
+    home.now += 10
+    home.service.operator("card.retry", data)
+    w.field("Project").select_option(project)
+    w.tab("Timeline")
+    lane = w.root.get_by_role("button", name=re.compile("Inspect lane .*Prepare release · 3 events"))
+    lane.press("Enter")
+    group = w.dialog("Events · PREV-local-1 · Prepare release")
+    change = group.get_by_role("button", name=re.compile("Status change · Run terminated"))
+    change.press("Enter")
+    expect(w.dialog("Status change").locator("dd")).to_have_text(
+        ["Run terminated", "develop / develop", "Stalled", "Operator", "Scheduler", run["id"]]
+    )
+    w.audit("recovered-stall")
+    w.page.keyboard.press("Escape")
+    expect(change).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(lane).to_be_focused()
+
+
+def inspect_queued_approval(w):
+    queued = w.root.get_by_role("button", name=re.compile("Inspect lane .*Publish release · 2 events"))
+    queued.press("Enter")
+    group = w.dialog("Events · PREV-local-2 · Publish release")
+    move = group.get_by_role("button", name=re.compile("Status change · Queued step changed"))
+    move.press("Enter")
+    expect(w.dialog("Status change").locator("dd")).to_have_text(
+        ["Queued step changed", "Work · develop / develop", "Approval · approval / decision", "Operator"]
+    )
+    w.audit("queued-approval")
+    w.page.keyboard.press("Escape")
+    expect(move).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(queued).to_be_focused()
+
+
+def inspect_decisions_and_waits(w):
+    home = w.home
+    cfg = home.overview()["project"]["config"]
+    cfg.update(name="Benchmarks", slots=1, operator="benchmark-owner")
+    cfg["pipelines"]["approval"] = {**cfg["pipelines"]["develop"], "entry": "decision"}
+    project = home.service.projects.create(cfg, paused=False)
+
+    def task(title, pipeline="develop"):
+        return home.service.operator(
+            "card.create",
+            dict(project=project, title=title, links={"task": "work:" + pipeline}, pipeline=pipeline),
+        )
+
+    task("Measure throughput")
+    for delay, reply in [
+        (0, dict(status="blocked", reason="Waiting for idle CPUs", quiet_host={"max_busy_cpus": 1})),
+        (120, None),
+        (60, dict(status="ready")),
+    ]:
+        home.now += delay
+        home.start(home.engine.reserve_next(project, sample=QuietSample(at=home.now, busy=0)))
+        run = home.pending.pop()
+        home.now += 10
+        if reply:
+            complete(home.store, run["request"], encode(dict(request=run["request"], **reply)))
+        else:
+            complete(home.store, run["request"], error="Process exited")
+        assert home.engine.collect(run["request"])
+
+    # Replay the two journal records made by a conflicting prerequisite check.
+    conflict = task("Rework release")
+    with home.store.transaction() as tx:
+        cards.bind(tx, tx.card(conflict), tx.project(project))
+        tx.event(
+            "pipeline.preflight",
+            project,
+            card=conflict,
+            pipeline="develop",
+            step="check",
+            destination="develop",
+            state="decision",
+            from_status="Prerequisites",
+            to_status="Approval",
+            cause="Delivery conflict",
+        )
+        tx.event(
+            "pipeline.transition",
+            project,
+            card=conflict,
+            pipeline="develop",
+            step="decision",
+            destination="develop",
+            state="develop",
+            result="revise",
+        )
+    accepted = task("Approve release", "approval")
+    with home.store.transaction("GitHubManager") as tx:
+        cards.command(tx, project, accepted, "accept", dict(evidence={"operator": "fixture"}))
+    home.now += 10
+    with home.store.transaction("GitHubManager") as tx:
+        cards.command(tx, project, accepted, "close")
+
+    # An edited workflow reuses the same key for approval. A verified
+    # operator reply then routes the queued card to the renamed Worker step.
+    forge = Forge(lambda *args, **kw: None)
+    manager = Manager(home.store, project, forge)
+    forge.open(author=manager.operator, label=manager.cfg["label"])
+    forge.issues[ISSUE]["title"] = "Revise benchmark"
+    queued = manager.intake(dict(issue=ISSUE))
+    with home.store.transaction(read=True) as tx:
+        saved = tx.project(project)
+    reuse_develop_key(saved["config"])
+    home.service.projects.save(project, saved["config"], saved["revision"])
+    home.now += 10
+    reply = ISSUE + "#issuecomment-42"
+    forge.issues[ISSUE]["comments_log"].append(item(manager.operator, reply, "Please revise"))
+    assert manager.feedback(dict(card=queued, evidence=reply)) == "routed"
+    for number in (43, 44):
+        home.now += 10
+        reply = ISSUE + f"#issuecomment-{number}"
+        forge.issues[ISSUE]["comments_log"].append(item(manager.operator, reply, "Please review"))
+        assert manager.feedback(dict(card=queued, evidence=reply, worker="Reviewer")) == "routed"
+    w.click("Refresh")
+    w.field("Project").select_option("")
+    w.has("Approve release")
+
+    def inspect(title, expected, capture=None):
+        lane = w.root.get_by_role("button", name=re.compile(f"^Inspect lane .* · {title} ·"))
+        expect(lane.locator(".gl-block.status")).to_have_count(len(expected))
+        lane.press("Enter")
+        buttons = w.root.get_by_role("button", name=re.compile(f"^Inspect .* · {title} · Status change"))
+        expect(buttons).to_have_count(len(expected))
+        for index, (button, values) in enumerate(zip(buttons.all(), expected, strict=True)):
+            button.press("Enter")
+            expect(w.dialog("Status change").locator("dd")).to_have_text(values)
+            if capture:
+                w.audit(f"{capture[index]}-{width}")
+            w.page.keyboard.press("Escape")
+            expect(button).to_be_focused()
+        w.page.keyboard.press("Escape")
+        expect(lane).to_be_focused()
+
+    for width, scope in ((320, project), (1280, "")):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        w.field("Project").select_option(scope)
+        inspect(
+            "Approve release",
+            [
+                ["closed", "approval / close", "Complete", "GitHub Manager"],
+                ["approve_local", "approval / decision", "approval / close", "Operator", "GitHub Manager"],
+            ],
+            ("local-closure", "verified-approval"),
+        )
+        inspect(
+            "Revise benchmark",
+            [
+                [
+                    "Card returned to a Worker",
+                    "develop / implement",
+                    "develop / review",
+                    "Operator",
+                    "GitHub Manager",
+                ],
+                ["revise", "develop / develop", "develop / implement", "Operator", "GitHub Manager"],
+                [
+                    "Queued step changed",
+                    "Work · develop / develop",
+                    "Approval · develop / develop",
+                    "Operator",
+                ],
+            ],
+            ("verified-route", "verified-feedback", "reused-step"),
+        )
+        inspect(
+            "Rework release",
+            [
+                [
+                    "Delivery conflict",
+                    "Prerequisites · develop / check",
+                    "Approval · develop / decision",
+                    "Scheduler",
+                ],
+                ["revise", "develop / decision", "develop / develop", "Scheduler"],
+            ],
+        )
+        inspect(
+            "Measure throughput",
+            [
+                [
+                    "ready",
+                    "develop / develop",
+                    "develop / review",
+                    "Developer",
+                    "Scheduler",
+                    re.compile(".+"),
+                ],
+                ["Resumed on a quiet host", "Scheduler"],
+                ["Waiting for a quiet host", "Wait for quiet host", "Scheduler", re.compile(".+")],
+                ["Resumed on a quiet host", "Scheduler"],
+                [
+                    "blocked",
+                    "develop / develop",
+                    "Wait for quiet host",
+                    "Developer",
+                    "Scheduler",
+                    re.compile(".+"),
+                ],
+            ],
+        )
 
 
 def combined_usage(w, project):
@@ -640,6 +977,7 @@ def queued_transfer(w):
     home = w.home
     cfg = home.overview()["project"]["config"]
     cfg.update(name="Preview routes", slots=1)
+    cfg["pipelines"]["approval"] = {**cfg["pipelines"]["develop"], "entry": "decision"}
     cfg["pipelines"]["gate"] = {
         "entry": "check",
         "states": {
@@ -665,6 +1003,11 @@ def queued_transfer(w):
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.click("Refresh")
     w.nav("Cards")
+    w.field("Project").select_option("")
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.click("Done")
+    w.click("List")
     row = w.root.get_by_role("row").filter(has_text="Publish release")
     expect(row.get_by_role("button", name="develop / develop")).to_be_visible()
     outcome = row.locator(".gl-current-step").filter(has_text="gate / check")
@@ -689,6 +1032,9 @@ def queued_transfer(w):
     dialog.get_by_role("button", name="gate / check").click()
     expect(gate.locator("li")).to_be_focused()
     w.close()
+    home.now += 10
+    home.service.operator("card.edit", dict(project=project, card=queued, pipeline="approval"))
+    return project
 
 
 def check_branch(parent, child):
@@ -744,8 +1090,8 @@ def card_tree(w, project, manual, manual_title):
     expect(w.dialog("Card IDLE-48").locator(".gl-map .current")).to_be_focused()
     w.has("develop · Preview")
     w.close()
-    w.nav("Overview")
-    w.nav("Project cards")
+    w.project_list()
+    w.click(f"Open cards · {IDLE} · 4")
     expect(w.button("Tree")).to_have_attribute("aria-pressed", "true")
     w.click("Filter")
     w.field("Waiting for").select_option(draft)
@@ -761,6 +1107,7 @@ def card_tree(w, project, manual, manual_title):
     expect(references.last.locator(".gl-tree-elbow")).to_have_count(1)
     w.click("Filter")
     w.click("Restore defaults")
+    expect(w.field("Project")).to_have_value(project)
     w.field("Search cards").fill("updates")
     w.click("Done")
     expect(rows).to_have_count(2)
@@ -776,6 +1123,7 @@ def card_tree(w, project, manual, manual_title):
     w.page.set_viewport_size(dict(width=320, height=700))
     w.click("Filter")
     w.click("Restore defaults")
+    expect(w.field("Project")).to_have_value(project)
     w.click("Done")
     assert rows.first.bounding_box()["x"] < rows.nth(1).bounding_box()["x"]
     w.page.emulate_media(color_scheme="dark")
@@ -827,7 +1175,9 @@ def card_tree(w, project, manual, manual_title):
     toolbar = w.field("Search all cards")
     for term in ("IDLE-58", "58"):
         toolbar.fill(term)
-        expect(rows.filter(has_text="IDLE-58")).to_contain_text("#58 Check spelling")
+        # A second matching card may mention IDLE-58 among its dependencies.
+        match = rows.filter(has=w.page.get_by_role("button", name="Copy card name IDLE-58", exact=True))
+        expect(match).to_contain_text("#58 Check spelling")
     toolbar.fill("")
     expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
     expect(references.first).to_have_text(f"Filtered open {', '.join(labels)}, closed IDLE-58")

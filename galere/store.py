@@ -154,6 +154,7 @@ class Tx:
         self.conn = conn
         self.at = at
         self.actor = actor
+        self.initiator = None
         self.workflows = {}
 
     def execute(self, query, *params):
@@ -222,6 +223,8 @@ class Tx:
         self.execute("INSERT OR REPLACE INTO options VALUES(?,?)", name, encode(value))
 
     def event(self, kind, project="", *, card=None, run=None, **data):
+        if self.initiator:
+            data.setdefault("initiator", self.initiator)
         if not run and (key := event_log.get()):
             data["_log"] = key
         self.execute(

@@ -276,6 +276,7 @@ def _staff(store, run, log, check, *, github_commands=None):
         raise Error("Create project profiles in Workflow → Team and shared profiles in Settings → Services.")
     profiles.before_turn(store, profile, run, log)
     env = host.environment(host.home(store))
+    env["GALERE_STAFF_RUN"] = run["id"]
     toolsets = "galere,terminal" if "merge" in run["context"] else "galere,memory,terminal"
     argv = [
         "hermes",
@@ -335,20 +336,20 @@ def _updates(manager, run, result):
         try:
             source = canonical(manager.cfg, update["source"], "issues")
         except Error as exc:
-            raise protocol.InvalidReply(f"/updates/{i}/source", str(exc), "evidence") from exc
+            raise protocol.InvalidReply(f"/updates/{i}/source", str(exc), "evidence", code="update") from exc
         if source in checked:
-            raise protocol.InvalidReply(f"/updates/{i}/source", "Include each objective once.")
+            raise protocol.InvalidReply(f"/updates/{i}/source", "Duplicate objective.", code="objective")
         issue = manager.gh.issue(source)
         note = next((c for c in issue["comments_log"] if c["html_url"] == update["plan"]), None)
         if not note or not (note.get("body") or "").startswith(roadmap.marker(manager.cfg["label"]) + "\n"):
             raise protocol.InvalidReply(
-                f"/updates/{i}/plan", "Supply the signed plan on this objective.", "evidence"
+                f"/updates/{i}/plan", "Signed plan missing from the objective.", "evidence", code="update"
             )
         try:
             reports._attribution(run, reference(manager.cfg, source, "issues")[0]["name"], note)
             plan = roadmap.parse(manager.cfg, source, issue, note)
         except Error as exc:
-            raise protocol.InvalidReply(f"/updates/{i}/plan", str(exc), "evidence") from exc
+            raise protocol.InvalidReply(f"/updates/{i}/plan", str(exc), "evidence", code="update") from exc
         roadmap.outcomes(manager, plan)
         checked[source] = note["html_url"]
         plans[source] = plan
@@ -395,8 +396,6 @@ def _publication(manager, run, result, raw, output, original, check):
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
                 return manager.check_delivery(run, refs, result.get("delivery_heads"))
-        elif output == "report":
-            raise Error("A report discussion needs an external task.")
     elif output == "review":
         if ctx.get("source"):
             reviews = manager.check_review(run, result.get("links", ctx["links"]))
@@ -418,6 +417,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
     result = protocol.decode(raw, run)
     output = steps.publication(run["config"], result["status"])
     if output:
+        protocol.check_report_source(output, run["context"].get("source"))
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
         except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess):
@@ -425,7 +425,9 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
         except Error as exc:
             if isinstance(exc, GitHubResponseError) and exc.status != 404:
                 raise
-            raise protocol.InvalidReply(steps.field_path(output), str(exc), "evidence") from exc
+            raise protocol.InvalidReply(
+                steps.field_path(output), str(exc), "evidence", code="signed_" + steps.duty(output)
+            ) from exc
         return {"published": output, **extra}
     if result.get("updates"):
         return _updates(manager, run, result)
@@ -556,7 +558,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             gh = GitHub(run["context"]["project"], grants, apps.client)
             manager = Manager(store, run["project"], gh, run["context"]["project"], apps=apps)
             if "forum" not in run["context"]:
-                manager.reconcile()
+                manager.reconcile(check)
                 check()
             with channel.serve(store, run, manager):
                 raw = _staff(store, run, log, check, github_commands=manager_commands(*auth))
@@ -622,11 +624,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 except (roadmap.Reassess, InvalidAgreement, harness.Interrupted, Unavailable):
                     raise
                 except Error as exc:
-                    fault = {
-                        "category": getattr(exc, "category", "evidence"),
-                        "field": getattr(exc, "path", "/"),
-                        "attempt": run["config"].get("attempt", 1),
-                    }
+                    fault = protocol.failure_facts(exc)
+                    fault["attempt"] = run["config"].get("attempt", 1)
                     if run["card"] or run["config"].get("attempt", 1) > retries:
                         metrics["validation"] = fault
                         raise
@@ -634,7 +633,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
 
                     with store.transaction("supervisor") as tx:
                         failure(tx, store, run, {"raw": raw, "metrics": {}}, fault, str(exc))
-                    run["context"]["previous_error"] = str(exc)
+                    run["context"]["feedback"] = {"fault": fault}
                     run["config"]["attempt"] = run["config"].get("attempt", 1) + 1
                     run["purpose"] = "resend"
                     if checkout is None:
@@ -726,6 +725,9 @@ def _quotas(store):
     with store.transaction(read=True) as tx:
         configured = tx.one("""
             SELECT 1 FROM projects p, json_each(p.config, '$.workers') w
+            WHERE p.removed IS NULL AND json_extract(w.value, '$.harness')='codex'
+            UNION ALL
+            SELECT 1 FROM workflows f JOIN projects p ON p.id=f.project, json_each(f.payload, '$.workers') w
             WHERE p.removed IS NULL AND json_extract(w.value, '$.harness')='codex' LIMIT 1
         """)
     if not configured:
@@ -746,6 +748,7 @@ def pulse(store):
             with store.transaction() as tx:
                 if not tx.option("cron", {}).get("enabled"):
                     return
+                pace_codex = settings(tx)["codex_allowance_percent"]
                 checked_at = tx.at
                 tx.set_option("pulse", checked_at)
             with diagnostics.operation(store, "pulse", {}):
@@ -759,6 +762,9 @@ def pulse(store):
                     diagnostics.step("Installation in progress. Resume dispatch on the next check")
                     return
                 profiles.refresh_idle(store)
+                if pace_codex:
+                    diagnostics.step("Record machine and quota readings before admission")
+                    scheduler.sample(quotas=_quotas(store))
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.timers(checked_at=checked_at)
                 scheduler.health()
@@ -767,9 +773,10 @@ def pulse(store):
                 scheduler.review_repairs()
                 diagnostics.step("Dispatch eligible work and prune old logs")
                 scheduler.dispatch()
-                # Account polling may need the network. Start eligible work first.
-                diagnostics.step("Record machine and quota readings")
-                scheduler.sample(quotas=_quotas(store))
+                if not pace_codex:
+                    # Avoid delaying starts for optional network telemetry.
+                    diagnostics.step("Record machine and quota readings")
+                    scheduler.sample(quotas=_quotas(store))
                 logs.prune(store)
             with store.transaction(read=True) as tx:
                 candidates = tx.all(

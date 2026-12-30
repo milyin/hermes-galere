@@ -33,6 +33,7 @@ from galere.store import Error, encode
 from .browser_engine import add_browser_options, browser_target
 from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
+from .stats_browser import check_quota_polling
 from .token_stats_browser import forum_turns, standalone
 from .usability import browser
 
@@ -83,6 +84,19 @@ def rejected_turn(w, folder):
     w.close()
     w.click("Open card Update release notes")
     w.contains("have the Technician repair this card")
+    assert not w.failures
+
+
+def quota_polling(w, folder):
+    w.home.create(name="Portside")
+    check_quota_polling(w)
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.page.set_viewport_size(dict(width=1280, height=1500))
+    header = w.root.locator(".gl-group").filter(has_text="Codex quota used").bounding_box()
+    primary = w.root.locator(".gl-axis-row").filter(has_text="Codex primary").bounding_box()
+    header["height"] = primary["y"] + primary["height"] - header["y"]
+    w.page.screenshot(path=folder / "quota-polling.png", clip=header)
     assert not w.failures
 
 
@@ -139,6 +153,76 @@ def review_evidence(w, folder):
     assert not w.failures
 
 
+def stalled_cards(w, folder):
+    """Stop a real review loop, then find it alongside an ordinary block."""
+    home = w.home
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+
+    def create(title, task):
+        home.service.operator("card.create", dict(project=project, title=title, links={"task": task}))
+
+    create("Handle empty imports", "work:imports")
+    for _ in range(3):
+        home.engine.dispatch()
+        home.finish("ready")
+        home.engine.dispatch()
+        home.finish("decline", reason="Check the empty file case.")
+    home.engine.dispatch()
+    assert not home.pending
+    create("Update the export format", "work:export")
+    home.engine.dispatch()
+    home.finish("blocked", reason="Which date format should we use?")
+    create("Document the new format", "work:guide")
+
+    w.click("Refresh")
+    expect(w.button("Blocked or waiting · Portside · 2")).to_be_visible()
+    expect(w.button("Blocked 1 · Portside")).to_be_visible()
+    w.click("Stalled 1 · Portside")
+    board = w.root.get_by_role("table", name="Cards")
+    expect(board.locator("tbody tr")).to_have_count(1)
+    expect(board).to_contain_text("Handle empty imports")
+    w.button("Filter").press("Enter")
+    stalled = w.button("Stalled")
+    expect(stalled).to_have_attribute("aria-pressed", "true")
+    stalled.press("Enter")
+    expect(stalled).to_be_focused()
+    expect(stalled).to_have_attribute("aria-pressed", "false")
+    w.page.keyboard.press("Escape")
+    expect(board.locator("tbody tr")).to_have_count(3)
+    w.project_list()
+    w.click("Ready to start · Portside · 1")
+    expect(board.locator("tbody tr")).to_have_count(1)
+    expect(board).to_contain_text("Document the new format")
+    w.nav("Overview")
+    expect(w.button("Open cards 3")).to_be_visible()
+    expect(w.button("Stalled 1")).to_be_visible()
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("stalled-overview")
+    w.root.locator(".gl-metrics").screenshot(path=folder / "stalled-overview.png")
+    w.click("Blocked 1")
+    expect(board.locator("tbody tr")).to_have_count(1)
+    expect(board).to_contain_text("Update the export format")
+    w.nav("Overview")
+    w.click("Blocked or waiting 2")
+    expect(board.locator("tbody tr")).to_have_count(2)
+    expect(board.locator("tr").filter(has_text="Handle empty imports")).to_contain_text("Stalled")
+    expect(board.locator("tr").filter(has_text="Update the export format")).to_contain_text("Blocked")
+    w.page.set_viewport_size(dict(width=1180, height=500))
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("stalled-cards")
+    w.root.screenshot(path=folder / "stalled-cards.png")
+    w.click("Open card Handle empty imports")
+    w.contains("Loop paused after 3 visits to develop/develop")
+    w.close()
+    w.click("Open card Update the export format")
+    w.contains("Which date format should we use?")
+    assert not w.failures
+
+
 def quiet_host(w, folder):
     home = w.home
     ids = random.Random(42)
@@ -149,11 +233,33 @@ def quiet_host(w, folder):
     title = "Measure callback latency"
     home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
     home.engine.dispatch()
-    home.finish(
-        "blocked",
-        reason="Eight pairs met the load limits. Continue with the remaining 24 pairs.",
-        quiet_host={"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}},
-    )
+    home.finish("blocked", reason="Eight pairs met the load limits. Continue with the remaining 24 pairs.")
+    w.click("Refresh")
+    w.click("Portside")
+    w.click("Blocked or waiting 1")
+    w.button("Open card " + title).press("Enter")
+    w.click("Wait for a quiet host")
+    expect(w.button("Start waiting")).to_be_disabled()
+    w.field("Maximum busy CPUs").fill("1")
+    expect(w.button("Start waiting")).to_be_enabled()
+    w.field("Also check individual CPUs").check()
+    w.field("Maximum use per selected CPU (%)").fill("10")
+    w.field("Logical CPU IDs").fill("1,")
+    expect(w.button("Start waiting")).to_be_disabled()
+    w.field("Logical CPU IDs").fill("1, 5")
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.page.set_viewport_size(dict(width=1280, height=640))
+    w.audit("blocked-quiet-host")
+    w.dialog("Wait for a quiet host").screenshot(path=folder / "blocked-quiet-host.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("blocked-quiet-host-phone")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.click("Start waiting")
+    dialog = w.dialog("Card PORT-1")
+    expect(dialog).to_contain_text("Logical CPUs 1, 5")
+    expect(w.button("Wait for a quiet host")).to_have_count(0)
+    w.close()
     home.now += 60
     with patch(
         "galere.scheduler.logical_cpu_load", return_value=dict(enumerate([50, 25, 30, 30, 50, 40, 10, 5]))
@@ -161,8 +267,6 @@ def quiet_host(w, folder):
         home.engine.dispatch()
     assert not home.pending
     w.click("Refresh")
-    w.click("Portside")
-    w.click("Blocked or waiting 1")
     w.contains("Waiting for quiet host")
     w.button("Open card " + title).press("Enter")
     dialog = w.dialog("Card PORT-1")
@@ -271,7 +375,7 @@ def issue_wait(w, folder):
     forge.issues[task]["title"] = "Measure key rotation on the target branch"
     forge.issues[earlier].update(state="closed", state_reason="completed")
     forge.issues[pending].update(state="closed", state_reason="completed")
-    forge.pulls[pull] = item("author", pull, pending, merged=False)
+    forge.pulls[pull] = item("author", pull, pending, merged=False, base=dict(ref="main"))
     manager.intake(
         dict(
             issue=task,
@@ -391,11 +495,18 @@ def example(home, *, extra_resources=(), label="ready"):
                 disk_mib=round(47000 - slots * 3350 - t * 7),
                 workspace_disks={"7": dict(free_mib=12500 - slots * 2200 - t * 12, projects=[project])},
             )
+            elapsed = (t + 20) % 300
             home.engine.sample(
                 quotas={
                     "codex": {
-                        "primary": {"remaining": 98 - int(t / 5), "minutes": 300},
-                        "secondary": {"remaining": 76 - int(t / 30), "minutes": 10080},
+                        "primary": dict(
+                            remaining=100 - int(elapsed / 5),
+                            minutes=300,
+                            resets_at=home.now + (300 - elapsed) * 60,
+                        ),
+                        "secondary": dict(
+                            remaining=76 - int(t / 30), minutes=10080, resets_at=start + 6 * 86400
+                        ),
                     }
                 }
             )
@@ -662,6 +773,7 @@ def gallery(w, folder):
     w.nav("System")
     w.field("Global Worker slots").fill("3")
     w.field("CPU temperature limit (°C)").fill("85")
+    w.field("Codex quota allowance (%)").fill("100")
     w.click("Save installation settings")
     w.has("Changes saved")
     w.page.set_viewport_size(dict(width=1280, height=1100))
@@ -674,13 +786,23 @@ def gallery(w, folder):
     w.has("Global · 2 / 3")
     decisions = w.root.locator(".gl-line").filter(has=w.page.get_by_role("button", name="View card"))
     expect(decisions.filter(has_text="Remember the selected project")).to_contain_text("PORT-41")
-    capture("overview")
+    w.root.locator(".gl-metrics button").filter(has_text="Worker slots").click()
+    expect(w.field("Running tasks only")).to_be_checked()
+    expect(w.root.locator(".gl-task-row")).to_have_count(2)
+    expect(w.root.locator(".gl-task-row .gl-lane-name small")).to_have_text(
+        ["312 tokens · partial", "Tokens pending"]
+    )
+    capture("running-cards", 560, width=1000)
     w.nav("Project")
     capture("project-navigation", 388, width=668)
+    analysis = w.field("Analyze recurring merge conflicts")
+    expect(analysis).not_to_be_checked()
+    analysis.check()
     w.field("Project priority").fill("9")
     w.click("Save changes")
     w.has("Saved to project Git")
     assert w.home.overview()["project"]["config"]["priority"] == 9
+    assert w.home.overview()["project"]["config"]["mergeability_analysis"] is True
     capture("project-priority")
     w.click("Add GitHub repository")
     w.field("GitHub repository 2").fill("portside/docs")
@@ -812,7 +934,6 @@ def gallery(w, folder):
     w.click("Done")
     w.has("Filtered open PORT-52")
     w.has("Filtered open PORT-53, closed PORT-51")
-    capture("card-tree")
     w.field("Search all cards").fill("PORT-51")
     expect(w.button("Open card #51 Remove expired keys")).to_be_visible()
     capture("card-search", 520)
@@ -846,18 +967,78 @@ def gallery(w, folder):
     )
     w.home.service.projects.pause(tools, False)
     w.click("Refresh")
-    w.nav("Projects")
+    w.project_list()
     w.has("Build tools")
     expect(decisions.filter(has_text="Link failed checks")).to_contain_text("PORT-43")
     capture("projects", 640)
+    w.click("Portside")
+    expect(decisions.filter(has_text="Remember the selected project")).to_contain_text("PORT-41")
+    capture("overview")
     w.nav("Cards")
     w.click("List")
     w.click("Filter")
     w.click("Restore defaults")
     w.click("Done")
+    w.field("Project").select_option("")
     w.has("Publish the migration checklist")
     capture("all-cards")
+    w.project_list()
+    w.click("Awaiting approval 2 · Portside")
+    expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(2)
+    capture("project-approvals", 500, width=1180)
+
+    w.field("Search all cards").fill("HAND-73")
+    w.click("Open card Publish the migration checklist")
+    w.click("New topic")
+    w.click("Cancel")
+    w.button("Copy card name HAND-73").wait_for()
+    w.click("New topic")
+    expect(w.root.locator(".gl-project-selector option:checked")).to_have_text("Portside")
+    expect(w.root.locator("main").get_by_label("Project", exact=True)).to_have_value(handbook)
+    expect(w.field("Link a card (optional)").locator("option:checked")).to_contain_text("HAND-73")
+    capture("forum-card-owner", 580)
+    w.click("Cancel")
+    w.nav("Cards")
+    expect(w.field("Project")).to_have_value(project_id)
+
+    # The second member also depends on the first. Keep both in plan order.
+    forge = w.home.service.github
+    source = "https://github.com/portside/example/issues/54"
+    forge.open(source, label="ready")
+    forge.label(source, "umbrella")
+    forge.issues[source]["title"] = "Roll out key rotation"
+    goal = Manager(w.home.store, project_id, forge).intake({"issue": source})
+    with w.home.store.transaction() as tx:
+        plan = dict(
+            priority=900,
+            url=source + "#issuecomment-1",
+            children=[tx.card(issues[n])["source"] for n in ("42", "50", "52")],
+        )
+        cards.record_plan(tx, tx.card(goal), plan, {})
+    w.click("Refresh")
+    w.click("Tree")
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.field("Search cards").fill("rotation")
+    w.click("Done")
+    w.has("Plan items · Filtered open PORT-52")
+    w.has("Also needed by PORT-50")
+    w.click("Columns")
+    w.field("Run").uncheck()
+    w.field("Last outcome").uncheck()
+    w.click("Done")
+    capture("card-tree")
     assert not w.failures
+
+
+def correction_guide(w, folder):
+    w.field("Template").select_option("reply_status")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("correction-prompt")
+    w.root.locator(".gl-panel").filter(has_text="Conditional prompts").screenshot(
+        path=folder / "correction-prompt.png"
+    )
+    w.field("Template").select_option("quiet_host")
 
 
 def pipeline_guide(w, folder):
@@ -885,6 +1066,16 @@ def pipeline_guide(w, folder):
     w.nav("Team")
     w.page.mouse.move(1, 1)
     w.audit("team")
+    conditional = w.root.locator(".gl-panel").filter(has_text="Conditional prompts")
+    for key, name in (
+        ("quiet_host", "conditional-prompts"),
+        ("conflict_review", "conflict-review"),
+        ("ollama_after_tool", "ollama-prompts"),
+    ):
+        w.field("Template").select_option(key)
+        w.page.evaluate("document.activeElement?.blur()")
+        conditional.screenshot(path=folder / (name + ".png"))
+    correction_guide(w, folder)
     w.root.locator(".gl-panel").filter(has_text="Each Worker has separate checkouts").screenshot(
         path=folder / "team.png"
     )
@@ -983,6 +1174,10 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         token_lanes(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        quota_polling(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         review_evidence(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         quiet_host(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        stalled_cards(browser(stack, pw, target, Path(tmp)), args.output)

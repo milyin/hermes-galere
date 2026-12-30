@@ -66,6 +66,7 @@ def scenarios(w):
     expect(rows.nth(1)).to_contain_text("Ship the next release")
     expect(rows.nth(2)).to_contain_text("Remove duplicate allocations")
     w.audit("card-order")
+    check_tree(w)
     w.click("Edit priority for Remove duplicate allocations, effective priority 900")
     w.contains("The plan sets the order")
     w.field("Priority").fill("950")
@@ -81,6 +82,13 @@ def scenarios(w):
     w.contains("2 of 2 open")
     assert w.link("Read plan").fragment == "issuecomment-42"
     w.audit("objectives")
+    expect(w.button("Ready to start 2")).to_be_visible()
+    expect(w.button("Dependencies 1")).to_be_visible()
+    expect(w.button("Tasks 0")).to_be_visible()
+    w.button("Umbrellas 1").press("Enter")
+    expect(rows).to_have_count(2)
+    expect(rows.nth(1)).to_contain_text("Ship the next release")
+    w.nav("Overview")
     w.click("Latest planning log")
     w.contains("Result for Architect")
     w.close()
@@ -131,6 +139,58 @@ def scenarios(w):
     w.contains("New evidence on · Idle queue on")
     w.audit("planning-schedules")
     report_flow(w, manager, forge, first)
+
+
+def check_tree(w):
+    w.button("Tree").press("Enter")
+    rows = w.root.locator(".gl-card-table tbody tr:has(.gl-name)")
+    names = rows.locator(".gl-name")
+    for width in (320, 1280):
+        w.page.set_viewport_size(dict(width=width, height=860))
+        expect(names).to_have_text(
+            [
+                "#1 Ship the next release",
+                "#12 Remove duplicate allocations",
+                "#11 Verify release documentation",
+            ]
+        )
+        left = [row.bounding_box()["x"] for row in rows.all()]
+        assert left[0] < left[1] == left[2]
+        expect(names.first).to_have_accessible_description("Umbrella with 2 plan items")
+        for index in (1, 2):
+            expect(rows.nth(index)).to_contain_text(f"Plan item {index} of PORT-1")
+            expect(names.nth(index)).to_have_accessible_description(
+                "In the plan for PORT-1 · Ship the next release"
+            )
+        w.audit(f"plan-tree-{width}")
+
+        w.button("Filter").press("Enter")
+        w.field("Search cards").fill("release")
+        w.page.keyboard.press("Escape")
+        expect(names).to_have_count(2)
+        reference = w.root.locator(".gl-card-references")
+        expect(reference).to_have_text("Plan items · Filtered open PORT-12")
+        opener = reference.get_by_role("button", name="Open PORT-12 · Remove duplicate allocations")
+        expect(opener).to_have_accessible_description("Plan item of PORT-1 · Filtered open")
+        opener.press("Enter")
+        expect(w.dialog("Card PORT-12")).to_contain_text("Remove duplicate allocations")
+        w.page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        expect(names).to_have_count(2)
+        w.button("Filter").press("Enter")
+        expect(w.field("Search cards")).to_have_value("release")
+        w.field("Search cards").fill("")
+        w.page.keyboard.press("Escape")
+
+        search = w.field("Search all cards")
+        search.fill("PORT-11")
+        expect(names).to_have_text("#11 Verify release documentation")
+        expect(reference).to_have_text("Umbrellas · Filtered open PORT-1")
+        expect(reference.get_by_role("button")).to_have_accessible_description(
+            "Umbrella for PORT-11 · Filtered open"
+        )
+        search.fill("")
+    w.button("List").press("Enter")
 
 
 def report_flow(w, manager, forge, source):
