@@ -729,6 +729,7 @@ def _restart_review(tx, row, pending):
 def _reset(tx, row, pending):
     forget_conflict(tx, row)
     _restart_review(tx, row, pending)
+    tx.execute("DELETE FROM options WHERE name=?", "scope-review-" + row["id"])
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
@@ -778,6 +779,8 @@ def track(tx, row, pipeline):
 def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None, feedback=None):
     """Expose the current state to existing board, notice and recovery consumers."""
     previous = current(row)
+    if steps.has(previous, "review"):
+        tx.execute("DELETE FROM options WHERE name=?", "scope-review-" + row["id"])
     state = flow.step(snap)
     if reason and feedback is None:
         # Automatic invalidations have an operator diagnostic, never Worker-authored findings.

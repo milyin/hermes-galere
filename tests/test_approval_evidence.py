@@ -9,7 +9,7 @@ from galere.store import Error
 from .fake import HEAD, ISSUE, PR, Lab, item
 from .test_completion import Landing, events, landed_pair
 from .test_conflict_approval import FIX, return_conflict
-from .test_decisions import delivery_replay, route, self_review
+from .test_decisions import assert_queue_stops, delivery_replay, route, self_review
 from .test_intake import RESOURCES
 from .test_manager import OTHER, deliver, deliver_pair, intake, republish
 
@@ -37,7 +37,7 @@ def old_approval(lab, stage):
                 record.pop(key, None)
         cards.change(tx, row, acceptance=proof)
         tx.execute(
-            """UPDATE runs SET metrics=json_remove(metrics, '$.review_evidence', '$.task_revision',
+            """UPDATE runs SET metrics=json_remove(metrics, '$.review_evidence', '$.reviewed_pulls', '$.task_revision',
                 '$.delivery_scopes') WHERE card=?""",
             card,
         )
@@ -73,6 +73,7 @@ def test_upgrade_needs_one_explicit_scope_confirmation(tmp_path, stage, change):
             manager.close(dict(card=card))
         lab.engine.dispatch()
         assert not events(lab, child, "run.reserved") and not replay.writes
+    fresh_review(lab, card)
     note = renew(lab, manager, card)
     approval = dict(card=card, comment=note["html_url"])
     if change != "unchanged":
@@ -105,6 +106,7 @@ def test_upgrade_cannot_override_contrary_evidence(tmp_path, change):
     lab = Lab(tmp_path, resources=RESOURCES)
     card, child = old_approval(lab, "landed")
     landing = Landing(lab)
+    fresh_review(lab, card)
     note = renew(lab, landing.manager, card)
     if change == "dismiss":
         lab.forge.pulls[OTHER]["reviews"][0]["state"] = "DISMISSED"
@@ -231,3 +233,164 @@ def test_examples_cannot_authorize_automatic_decisions(tmp_path, example):
     assert decisions.preview(replay.scan()) == {ISSUE: "judgment"}
     assert route(replay) == "judgment"
     assert not lab.board()[card]["acceptance"]
+
+
+def fresh_review(lab, card):
+    lab.tool("confirm", card=card, renew_review=True)
+    lab.engine.tick()
+    review = lab.active("Reviewer")
+    for url, pull in lab.forge.pulls.items():
+        lab.forge.report(review, url, pull["head"]["sha"])
+    lab.act("Reviewer", "accept")
+    lab.boot()
+
+
+@pytest.mark.parametrize("stage", ["queue", "landed", "lost"])
+@pytest.mark.parametrize("change", ["withdraw", "replace", "unchanged"])
+def test_scope_does_not_infer_independent_acceptance(tmp_path, stage, change):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card, child = old_approval(lab, stage)
+    review = lab.forge.pulls[OTHER]["comments_log"][0]
+    review["created_at"] = "2026-03-01T09:30:00Z"
+    if change == "withdraw":
+        review.update(body="I withdraw acceptance.\n" + review["body"], updated_at="2026-03-01T13:00:00Z")
+    if change == "replace":
+        review.update(html_url=OTHER + "#issuecomment-51")
+    with pytest.raises(Error, match="review"):
+        lab.tool("confirm", card=card)
+    assert not events(lab, card, "approval.scope")
+    fresh_review(lab, card)
+    landing = Landing(lab)
+    note = renew(lab, landing.manager, card)
+    proof = landing.manager.confirm(dict(card=card, comment=note["html_url"]))
+    assert proof["pulls"][OTHER]["review"] == lab.forge.pulls[OTHER]["comments_log"][-1]["html_url"]
+    assert proof["pulls"][OTHER]["review"] != review["html_url"]
+    if stage == "queue":
+        landing.manager.preflight(lab.board()[card])
+    else:
+        assert landing.check() == {ISSUE: "closed"}
+        assert landing.writes == ([] if stage == "lost" else [ISSUE])
+        lab.engine.dispatch()
+        assert len(events(lab, child, "run.reserved")) == 1
+
+
+@pytest.mark.parametrize("stage", ["queue", "scheduled", "explicit", "retained"])
+@pytest.mark.parametrize("change", ["task", "fence", "replace", "edit", "unchanged"])
+def test_automatic_approval_pins_developer_declaration(tmp_path, monkeypatch, stage, change):
+    lab = Lab(tmp_path)
+    card, pull, note, text = self_review(lab)
+    note.update(body=text, html_url=PR + "#issuecomment-4")
+    pull["comments_log"].append(note)
+    developer = pull["comments_log"][0]
+    assert route(delivery_replay(lab)) == "confirm"
+    head = HEAD
+    if stage == "retained":
+        lab.engine.tick()
+        return_conflict(lab)
+        head = FIX
+        pull["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
+        republish(lab, head)
+        lab.forge.report(lab.active("Reviewer"), head=head)
+        lab.act("Reviewer", "accept", keep_approval=True)
+    if stage in ("scheduled", "explicit"):
+        lab.engine.tick()
+        lab.forge.merge(lab.active("Merge queue"), head=head)
+        lab.act("Merge queue")
+    child = lab.create(dependencies=[card], require_closed=[card])
+    lab.boot()
+    if change == "task":
+        developer["body"] = developer["body"].replace(ISSUE, ISSUE + "1")
+    elif change == "fence":
+        developer["body"] = "```\n" + developer["body"] + "\n```"
+    elif change == "replace":
+        developer["html_url"] = PR + "#issuecomment-77"
+    elif change == "edit":
+        developer["body"] = "Withdrawing this delivery.\n" + developer["body"]
+    landing = Landing(lab)
+    manager = landing.manager
+    if stage in ("queue", "retained"):
+        if change == "unchanged":
+            manager.preflight(lab.board()[card])
+        elif stage == "queue":
+            assert_queue_stops(lab, card, lab.engine.reserve_next(lab.project), landing, monkeypatch)
+        else:
+            with pytest.raises(InvalidAgreement):
+                manager.preflight(lab.board()[card])
+        return
+    if stage == "scheduled":
+        assert manager.reconcile() == {ISSUE: "closed" if change == "unchanged" else "inconsistent"}
+    elif change == "unchanged":
+        manager.close(dict(card=card))
+    else:
+        with pytest.raises(InvalidAgreement):
+            manager.close(dict(card=card))
+    lab.engine.dispatch()
+    assert len(landing.writes) == len(events(lab, child, "run.reserved")) == int(change == "unchanged")
+
+
+@pytest.mark.parametrize("change", ["typo", "retitle", "hold", "dismiss", "edit", "trailing_hold"])
+def test_retry_scope_reply_without_deleting_history(tmp_path, change):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card, child = old_approval(lab, "landed")
+    landing = Landing(lab)
+    manager = landing.manager
+    fresh_review(lab, card)
+    first = renew(lab, manager, card)
+    if change == "retitle":
+        lab.forge.pulls[OTHER]["title"] += " Updated"
+    elif change == "trailing_hold":
+        first["body"] += " Please hold."
+    else:
+        first["body"] += "."
+    with pytest.raises(Error):
+        manager.confirm(dict(card=card, comment=first["html_url"]))
+    notes = lab.forge.issues[ISSUE]["comments_log"]
+    if change == "hold":
+        notes.append(item("operator", ISSUE + "#issuecomment-82", "Hold"))
+    if change == "dismiss":
+        lab.forge.pulls[OTHER]["reviews"][0]["state"] = "DISMISSED"
+    if change == "edit":
+        first["updated_at"] = "2026-03-01T14:01:00Z"
+    if change not in ("typo", "retitle"):
+        with pytest.raises(Error):
+            manager.confirm(dict(card=card))
+        assert not landing.writes and lab.board()[child]["waiting"] == [card]
+        return
+    lab.boot()
+    retry = manager.confirm(dict(card=card))
+    assert retry["superseded"] == [first["html_url"]]
+    assert retry["reply"] != first["body"].rstrip(".")
+    second = item("operator", ISSUE + "#issuecomment-83", retry["reply"], created_at="2026-03-01T15:00:00Z")
+    notes.append(second)
+    manager.confirm(dict(card=card, comment=second["html_url"]))
+    assert notes == [first, second]
+    assert landing.check() == {ISSUE: "closed"} and landing.writes == [ISSUE]
+
+
+@pytest.mark.parametrize("change", ["reuse", "decline", "withdraw", "head", "dismiss"])
+def test_failed_scope_review_cannot_release_an_older_agreement(tmp_path, change):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card, child = old_approval(lab, "landed")
+    lab.tool("confirm", card=card, renew_review=True)
+    lab.boot()
+    lab.engine.tick()
+    review = lab.active("Reviewer")
+    if change == "decline":
+        lab.act("Reviewer", "decline", reason="Withdrawn")
+        assert lab.board()[card]["node"] == "develop"
+    else:
+        if change != "reuse":
+            for url, pull in lab.forge.pulls.items():
+                lab.forge.report(review, url, pull["head"]["sha"])
+        consumer = lab.forge.pulls[OTHER]
+        if change == "head":
+            consumer["head"]["sha"] = "e" * 40
+        lab.act("Reviewer", "accept")
+        if change == "withdraw":
+            consumer["comments_log"][-1]["body"] = "Withdrawn.\n" + consumer["comments_log"][-1]["body"]
+        if change == "dismiss":
+            consumer["reviews"][0]["state"] = "DISMISSED"
+    with pytest.raises(Error):
+        lab.tool("confirm", card=card)
+    assert not events(lab, card, "approval.scope")
+    assert lab.board()[child]["waiting"] == [card]

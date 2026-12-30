@@ -235,28 +235,17 @@ def _source(manager, case, row, heads):
 def _explicit_publications(manager, row, pull, receipt):
     """Only explicit declarations can bypass Manager interpretation of prose."""
     reviewers = manager._authors(row, "Reviewer")
-    developers = manager._authors(row, "Developer")
-    if not developers:
-        with manager.store.transaction(read=True) as tx:
-            prior = tx.option("restart-review-" + row["id"], {})
-            if prior.get("generation") == row["generation"] and prior.get("run"):
-                developers = [tx.run(prior["run"])["config"]]
-    if not reviewers or not developers:
-        return False
+    if not reviewers:
+        return None
     notes = pull["comments_log"] + pull["reviews"]
     review = next((n for n in notes if n["html_url"] == receipt["review"]), None)
     if not review:
-        return False
-    repo = reference(manager.cfg, pull["html_url"], "pull")[0]["name"]
-    items = pull["comments_log"] if actor(pull) == manager.operator else [pull]
+        return None
     try:
         publications.review_reference(manager.cfg, pull, review, reviewers[0])
-        return any(
-            publications.signed_delivery(manager.cfg, row["source"], item, repo, developers[0])
-            for item in items
-        )
+        return manager.developer_reference(row, pull)
     except Error:
-        return False
+        return None
 
 
 def _related(manager, case, row, heads, *, inspect=True):
@@ -280,7 +269,7 @@ def _related(manager, case, row, heads, *, inspect=True):
             if link not in case["pulls"] and link not in case["problems"]:
                 pull = case["pulls"][link] = _delivery(manager, row, link, heads, inspect=inspect)
                 if receipt := case.get("review", {}).get(link):
-                    receipt["explicit"] = _explicit_publications(manager, row, pull, receipt)
+                    receipt["developer"] = _explicit_publications(manager, row, pull, receipt)
         except (Error, KeyError, TypeError) as exc:
             case["problems"][link] = _problem(exc)
     for link, edge in row["issue_dependencies"].items():

@@ -109,7 +109,7 @@ def _pull(url, pull, receipt, operator):
     notes = pull["comments_log"] + pull["reviews"]
     review = next((n for n in notes if n["html_url"] == receipt["review"]), None)
     if (
-        not receipt.get("explicit")
+        not receipt.get("developer")
         or not receipt["published"]
         or "prior_decisions" not in receipt
         or not review
