@@ -28,6 +28,8 @@ from .local_model import codex_home, endpoint
 from .queue_fixture import REPO, Repo
 from .test_codex import repo
 from .test_conflict_approval import return_conflict
+from .test_decisions import delivery_replay
+from .test_decisions import route as route_decision
 from .test_manager import agreement, deliver, intake
 from .test_operations import status_marks
 from .test_steps import defaults
@@ -251,9 +253,14 @@ def rejected_rework(lab, monkeypatch, *, unavailable=False):
     apps = Mock()
     apps.grants.return_value = {"demo/project": "fixture"}
     monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
-    if unavailable:
-        monkeypatch.setattr(lab.forge, "pull_record", Mock(side_effect=Unavailable("private failure")))
     with monkeypatch.context() as scripted:
+        if unavailable:
+            # The supervisor first checks draft state, then compares heads after rejection.
+            scripted.setattr(
+                lab.forge,
+                "pull_record",
+                Mock(side_effect=[lab.forge.pull(PR), Unavailable("private failure")]),
+            )
         scripted.setattr(codex, "Client", lambda *_: client)
         scripted.setattr(codex, "_models", lambda *_: {"test": ["high"]})
         scripted.setattr(codex, "subprocess", Mock())
@@ -396,6 +403,7 @@ def test_deferred_recovery_cannot_attest_to_a_later_push(tmp_path, monkeypatch, 
 
     def execute(store, run, *_):
         runtime.runs.identify(store, run, "test")
+        outage.setattr(lab.forge, "pull", Mock(side_effect=Unavailable("offline")))
         pull["body"] += "\nTested " + PUSH
         reply = dict(request=run["request"], status="ready", links=LINKS, delivery_heads={PR: PUSH})
         return encode(reply)
@@ -407,7 +415,6 @@ def test_deferred_recovery_cannot_attest_to_a_later_push(tmp_path, monkeypatch, 
     monkeypatch.setattr(codex, "execute", worker)
     with monkeypatch.context() as outage:
         outage.setattr(runtime.time, "sleep", lambda _: None)
-        outage.setattr(lab.forge, "pull", Mock(side_effect=Unavailable("offline")))
         launch(turn)
     assert lab.board()[card]["run_state"] == "verifying"
     lab.boot()
@@ -433,6 +440,35 @@ def test_deferred_recovery_cannot_attest_to_a_later_push(tmp_path, monkeypatch, 
     lab.act("Reviewer", "accept")
     lab.forge.approve(head=PUSH)
     assert lab.tool("confirm", card=card)["pulls"][PR]["head"] == PUSH
+
+
+def test_draft_correction_preserves_recovery_until_independent_review(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = rejected_rework(lab, monkeypatch)
+    pull = lab.forge.pulls[PR]
+    pull["body"] = f"Tested {PUSH}\n{pull['body']}"
+    pull["draft"] = False
+    lab.operator("card.retry", card=card)
+    lab.engine.tick()
+    lab.act("Developer", links=LINKS, delivery_heads={PR: PUSH})
+    assert "gh pr ready URL --undo" in lab.trace[-1]["prompt"]
+    assert "recovery" in lab.active("Developer")["context"]
+
+    pull["draft"] = True
+    lab.act("Developer", links=LINKS)
+    assert "/delivery_heads" in lab.active("Developer")["context"]["previous_error"]
+    lab.act("Developer", links=LINKS, delivery_heads={PR: PUSH})
+    lab.reconcile_sources()
+    assert pull["draft"] and lab.active("Reviewer")["context"]["fresh_review"]
+    lab.forge.report(lab.active("Reviewer"), head=PUSH)
+    lab.act("Reviewer", "accept")
+    assert not pull["draft"] and lab.board()[card]["phase"] == "approval"
+    lab.forge.approve(head=PUSH)
+    replay = delivery_replay(lab)
+    assert route_decision(replay) == "confirm"
+    row = lab.board()[card]
+    assert row["acceptance"]["pulls"][PR]["head"] == PUSH
+    replay.manager.preflight(row)
 
 
 def test_recovery_requires_exact_attestation_and_signed_revision(tmp_path, monkeypatch):
@@ -519,7 +555,12 @@ def test_rejected_conflict_rework_requires_fresh_review_and_consent(tmp_path, mo
     else:
         head = pull["head"]["sha"] = PUSH
         pull["body"] += "\nTested " + head
+    if route == "restart":
+        pull["draft"] = True
     lab.act("Developer", links=LINKS, delivery_heads={PR: head})
+    if route == "restart":
+        lab.reconcile_sources()
+        assert pull["draft"]
     if not with_review:
         lab.forge.approve(head=head)
         with pytest.raises(InvalidAgreement, match="independent review"):

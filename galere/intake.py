@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import cards, conflicts, issue_dependencies, reports, roadmap
+from . import cards, conflicts, issue_dependencies, publications, reports, roadmap
 from .config import UMBRELLA
 from .github import (
     LINK,
@@ -149,7 +149,7 @@ def _discussion(manager, url, record):
     return result
 
 
-def _delivery(manager, row, url, heads):
+def _delivery(manager, row, url, heads, *, inspect=True):
     pull = manager.gh.pull(url, verify_counts=True)
     repo = reference(manager.cfg, url, "pull")[0]
     head, base = pull["head"], pull["base"]
@@ -168,6 +168,7 @@ def _delivery(manager, row, url, heads):
         raise Unavailable("Missing review state or approved revision.")
     result = dict(
         **_discussion(manager, url, pull),
+        title=pull.get("title"),
         head=dict(sha=head["sha"], ref=head.get("ref"), repository=(head.get("repo") or {}).get("full_name")),
         base=dict(ref=base["ref"], sha=base.get("sha")),
         pushed_at=manager.gh.head_pushed_at(pull),
@@ -187,7 +188,8 @@ def _delivery(manager, row, url, heads):
             raise Unavailable("Waiting for the merge commit and destination.")
         result["integrated"] = integrated(manager.gh, repo, commit, heads)
     if (
-        row["phase"] == "approval"
+        inspect
+        and row["phase"] == "approval"
         and cards.current(row).get("wait") == "delivery"
         and not (row["run"] or row["hold"])
     ):
@@ -230,18 +232,44 @@ def _source(manager, case, row, heads):
         case["objective"] = objective
 
 
-def _related(manager, case, row, heads):
+def _explicit_publications(manager, row, pull, receipt):
+    """Only explicit declarations can bypass Manager interpretation of prose."""
+    reviewers = manager._authors(row, "Reviewer")
+    if not reviewers:
+        return None
+    notes = pull["comments_log"] + pull["reviews"]
+    review = next((n for n in notes if n["html_url"] == receipt["review"]), None)
+    if not review:
+        return None
+    try:
+        publications.review_reference(manager.cfg, pull, review, reviewers[0])
+        return manager.developer_reference(row, pull)
+    except Error:
+        return None
+
+
+def _related(manager, case, row, heads, *, inspect=True):
     case.update(hold=row["hold"], run=row["run"], links=row["links"], acceptance=row["acceptance"])
     case["dependencies"] = row["dependencies"]
     case["require_closed"] = row["require_closed"]
     case["board_waiting"] = row["waiting"]
+    if row["phase"] in {"approval", "report_decision"}:
+        case["wait"] = cards.current(row).get("wait")
+        case["position"] = roadmap.fingerprint(row["snapshot"], row["selection"])
+        with manager.store.transaction(read=True) as tx:
+            case["feedback"] = tx.option("feedback-" + row["id"], [])
+            if case["wait"] == "delivery":
+                receipt = cards.latest_publication(tx, row["id"], row["generation"])
+                case["review"] = receipt.get("review_evidence", {})
     case["pulls"] = {}
     case["prerequisites"] = {}
     for link in pull_links(row["links"]):
         try:
             link = canonical(manager.cfg, link, "pull")
             if link not in case["pulls"] and link not in case["problems"]:
-                case["pulls"][link] = _delivery(manager, row, link, heads)
+                pull = case["pulls"][link] = _delivery(manager, row, link, heads, inspect=inspect)
+                if receipt := case.get("review", {}).get(link):
+                    receipt["developer"] = _explicit_publications(manager, row, pull, receipt)
         except (Error, KeyError, TypeError) as exc:
             case["problems"][link] = _problem(exc)
     for link, edge in row["issue_dependencies"].items():
@@ -400,6 +428,38 @@ def collect(manager, *, verify=None, limit=None):
         ):
             scan.update(status="stale", cases={}, heads={})
     return scan
+
+
+def recheck(manager, row, scan):
+    """Refresh a single pending decision after Git inspection, without another discovery or trial."""
+    source = row["source"]
+    case = scan["cases"][source]
+    reader = Manager(manager.store, manager.project, _Reads(manager), manager.cfg, apps=manager.apps)
+    targets = {reference(manager.cfg, url)[0]["name"] for url in case["pulls"]}
+    if cards.tracking(row) or row["issue_dependencies"]:
+        targets.update(scan["branches"])
+    heads = {r["name"]: reader.gh.target(r) for r in manager.cfg["resources"] if r["name"] in targets}
+    if any(heads[name] != scan["heads"].get(name) for name in targets):
+        raise Unavailable("The destination moved. Refresh the scan.")
+    live = dict(source=source, problems={})
+    _related(reader, live, row, heads, inspect=False)
+    _source(reader, live, row, heads)
+
+    # Conflict inspection is separate. GitHub may also catch up to a stable live tip.
+    def evidence(pulls):
+        results = {}
+        for url, pull in pulls.items():
+            facts = pull.copy()
+            facts.pop("conflict", None)
+            if pull["base"]["ref"] == pull["target"]:
+                facts["base"] = {"ref": pull["target"]}
+            results[url] = facts
+        return results
+
+    if evidence(live.pop("pulls")) != evidence(case["pulls"]) or any(
+        case.get(key) != value for key, value in live.items()
+    ):
+        raise Unavailable("The decision evidence changed. Refresh the scan.")
 
 
 def preview(scan):

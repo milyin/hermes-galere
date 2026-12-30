@@ -22,6 +22,15 @@ class Landing(Replay):
         self.after_write = None
         self.lose_response = True
         super().__init__(lab)
+        for url, pull in lab.forge.pulls.items():
+            head = pull.get("head", {})
+            if head.get("pushed_at") and (not pull["merged"] or head.get("repo")):
+                repo = url.removeprefix("https://github.com/").split("/pull/")[0]
+                head.setdefault("repo", dict(full_name=repo))
+                head.setdefault("ref", "topic")
+                self.routes[repo + "/activity"] = [
+                    dict(ref="refs/heads/" + head["ref"], after=head["sha"], timestamp=head["pushed_at"])
+                ]
 
     def request(self, req):
         if req.method == "PATCH":
@@ -60,7 +69,7 @@ def test_partial_then_advanced_release_once_after_restart(tmp_path):
     lab.engine.github = replay.manager.gh
     lab.act("Merge queue")
     assert lab.board()[card]["phase"] == "verify" and lab.board()[child]["waiting"] == [card]
-    assert replay.reads.total() == 12 and not replay.writes
+    assert replay.reads.total() == 13 and not replay.writes
     before = events(lab, card, "pipeline.transition")
     requests = [r for r in lab.trace if r["operation"] in {"worker.request", "staff.request"}]
     assert replay.check() == replay.check() == {ISSUE: "wait"}
@@ -610,3 +619,72 @@ def test_unavailable_merge_comparison_recovers_once(tmp_path, external, status):
     replay.fail.clear()
     replay.routes[path] = dict(status="ahead")
     assert_recovery(replay, card, child, before, explicit=not external)
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+@pytest.mark.parametrize("explicit", [True, False])
+@pytest.mark.parametrize(
+    "source, field", [(ISSUE, "title"), (ISSUE, "body"), (OTHER, "title"), (OTHER, "body"), (None, None)]
+)
+def test_approved_scope_through_landing(tmp_path, automatic, explicit, source, field):
+    from galere.github import InvalidAgreement
+
+    from .test_decisions import delivery_replay, route
+
+    lab = Lab(
+        tmp_path,
+        resources=[dict(type="github_repository", name=name) for name in ("demo/project", "demo/consumer")],
+    )
+    card, _ = deliver_pair(lab)
+    lab.forge.approve()
+    replay = delivery_replay(lab)
+    if automatic:
+        assert route(replay) == "confirm"
+    else:
+        replay.manager.confirm(dict(card=card))
+    lab.engine.tick()
+    run = lab.active("Merge queue")
+    lab.forge.merge(run)
+    lab.forge.merge(run, OTHER, "b" * 40)
+    lab.act("Merge queue")
+    child = lab.create(dependencies=[card], require_closed=[card])
+    before = events(lab, card, "pipeline.transition")
+    if source:
+        record = lab.forge.issues[ISSUE] if source == ISSUE else lab.forge.pulls[source]
+        record[field] = "Keep open. Do not start the dependent yet. " + record[field]
+    lab.boot()
+    landing = Landing(lab)
+    landing.routes.update({k: v for k, v in replay.routes.items() if k.endswith("/activity")})
+    if not source:
+        assert landing.check(apply=False) == {ISSUE: "close"}
+        assert_recovery(landing, card, child, before, explicit)
+        return
+    assert landing.check(apply=False) == {ISSUE: "inconsistent"}
+    if explicit:
+        with pytest.raises(InvalidAgreement):
+            landing.manager.close(dict(card=card))
+    else:
+        assert landing.manager.reconcile() == {ISSUE: "inconsistent"}
+    lab.engine.dispatch()
+    lab.engine.dispatch()
+    assert not landing.writes and not events(lab, card, "card.close")
+    assert not events(lab, child, "run.reserved") and not lab.board()[card]["closed"]
+
+
+@pytest.mark.parametrize("source", [ISSUE, PR])
+def test_changed_scope_after_lost_close_reply_holds_child(tmp_path, source):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    child = lab.create(dependencies=[card], require_closed=[card])
+    replay = Landing(lab)
+    replay.after_write = lambda: replay.fail.update({("demo/project/issues/1", 1): 503})
+    assert replay.check() == {ISSUE: "retry"} and replay.writes == [ISSUE]
+    record = lab.forge.issues[ISSUE] if source == ISSUE else lab.forge.pulls[PR]
+    record["title"] += " Keep open."
+    lab.boot()
+    later = Landing(lab)
+    assert later.manager.reconcile() == {ISSUE: "inconsistent"}
+    lab.engine.dispatch()
+    assert not later.writes and not events(lab, card, "card.close")
+    assert not events(lab, child, "run.reserved")

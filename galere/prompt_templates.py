@@ -124,11 +124,13 @@ WORKFLOWS = {
     3: {"quiet_host": ("example",), **CORRECTIONS},
     4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
     5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
-    6: {
+    6: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA, "reply_draft_delivery": ()},
+    7: {
         "quiet_host": ("example",),
         **CORRECTIONS,
         **WORKER,
         **OLLAMA,
+        "reply_draft_delivery": (),
         "delivery_recovery": ("observations",),
     },
 }

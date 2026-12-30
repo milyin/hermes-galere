@@ -80,7 +80,9 @@ def worker(run, memory, directories, *, git_history=None):
         blocks.append(
             render("private_evidence", choices=", ".join(positive), folder=workspace.evidence_name(run))
         )
-    if "restart_review" in ctx:
+    if ctx.get("scope_review"):
+        blocks.append(render("fresh_review"))
+    elif "restart_review" in ctx:
         blocks.append(render("restart_review", links=ctx["restart_review"]))
     elif conflict := ctx.get("conflict"):
         pulls = conflict["evidence"]["pulls"]

@@ -17,7 +17,7 @@ from . import (
     terminal,
 )
 from . import pipelines as flow
-from .github import canonical
+from .github import canonical, pull_links
 from .store import Error, encode
 
 DEPENDENCY_FIELDS = {"dependencies", "require_closed", "merge_evidence"}
@@ -629,6 +629,16 @@ def feedback(tx, row):
     return tx.option("worker-feedback-" + row["id"], {})
 
 
+def attention(row):
+    return row["phase"] in {"approval", "report_decision"} or (
+        row["phase"] == "blocked" and bool(row["links"].get("question"))
+    )
+
+
+def ci_choice(row):
+    return row["phase"] in {"approval", "delivery"} and bool(row["source"]) and any(pull_links(row["links"]))
+
+
 def change(tx, row, *, feedback=None, **fields):
     for key in fields:
         if key not in {
@@ -676,6 +686,24 @@ def change(tx, row, *, feedback=None, **fields):
         forum.resolved(tx, key, "The card left the rejected step.")
     if row["phase"] == "quiet_host" and "phase" in fields and fields["phase"] != "quiet_host":
         tx.execute("DELETE FROM options WHERE name=?", "quiet-host-" + row["id"])
+    if row["phase"] == "approval" and ("phase" in fields or "links" in fields):
+        tx.execute("DELETE FROM options WHERE name=?", "ci-" + row["id"])
+    if "phase" in fields or "generation" in fields or ("links" in fields and fields["links"] != row["links"]):
+        tx.execute("DELETE FROM options WHERE name=?", "read-" + row["id"])
+        # A rework round can reuse both the generation and every delivery URL.
+        updated = row | fields
+        if attention(row) or ci_choice(row) or attention(updated) or ci_choice(updated):
+            key = "decision-revision-" + row["id"]
+            tx.set_option(key, tx.option(key, 0) + 1)
+    if (
+        "generation" in fields
+        or fields.get("phase") == "closed"
+        or ("links" in fields and set(pull_links(fields["links"])) != set(pull_links(row["links"])))
+        or ("phase" in fields and steps.has(current(row | fields), "delivery", "review"))
+    ):
+        tx.execute("DELETE FROM options WHERE name=?", "ignore-ci-" + row["id"])
+    if row["phase"] == "delivery" and "phase" in fields:
+        tx.execute("DELETE FROM options WHERE name=?", "ci-after-" + row["id"])
     row.update(fields)
     if fields.get("source"):
         _bind_dependencies(tx, row)
@@ -737,6 +765,7 @@ def _restart_review(tx, row, pending):
 def _reset(tx, row, pending):
     forget_conflict(tx, row)
     _restart_review(tx, row, pending)
+    tx.execute("DELETE FROM options WHERE name=?", "scope-review-" + row["id"])
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
@@ -786,6 +815,8 @@ def track(tx, row, pipeline):
 def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None, feedback=None):
     """Expose the current state to existing board, notice and recovery consumers."""
     previous = current(row)
+    if steps.has(previous, "review"):
+        tx.execute("DELETE FROM options WHERE name=?", "scope-review-" + row["id"])
     state = flow.step(snap)
     if reason and feedback is None:
         # Automatic invalidations have an operator diagnostic, never Worker-authored findings.
@@ -857,13 +888,15 @@ def forget_conflict(tx, row):
     tx.execute("DELETE FROM options WHERE name=?", "conflict-approval-" + row["id"])
 
 
-def latest_publication(tx, card, generation):
+def latest_publication(tx, card, generation, *, include_review=True):
+    """A repeated review needs the delivery or report that preceded the first attempt."""
     latest = tx.one(
         """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
-           AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','review','report')
+           AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','report',?)
            ORDER BY rowid DESC LIMIT 1""",
         card,
         generation,
+        "review" if include_review else None,
     )
     return latest["metrics"] if latest else {}
 

@@ -34,6 +34,7 @@ from .browser_engine import add_browser_options, browser_target
 from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .stats_browser import check_quota_polling
+from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
 from .token_stats_browser import forum_turns, standalone
 from .usability import browser
 
@@ -52,11 +53,13 @@ def rejected_turn(w, folder):
     home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
     home.engine.dispatch()
     forge.publish(home.pending[0])
+    forge.pulls[PR]["draft"] = True
     home.finish(links={"task": ISSUE, "delivery": PR})
     home.engine.dispatch()
     home.finish("decline", reason="Run the checks with assertions disabled.")
     home.engine.dispatch()
     run = home.pending.pop()
+    forge.pulls[PR]["head"]["sha"] = "b" * 40
     complete(
         home.store,
         run["request"],
@@ -71,11 +74,13 @@ def rejected_turn(w, folder):
         home.engine.dispatch()
         complete(home.store, home.pending.pop()["request"], error="Missing reply")
         home.engine.reconcile()
+    w.page.set_viewport_size(dict(width=1280, height=1160))
     w.click("Refresh")
     w.nav("Cards")
     w.click("Open card " + title)
     dialog = w.dialog("Card PORT-1")
     w.page.mouse.move(1, 1)
+    expect(dialog.locator(".gl-card-pulls")).to_contain_text("bbbbbbbb")
     advice = dialog.locator(".gl-advice")
     expect(advice).to_contain_text("Only the operator")
     expect(advice).to_contain_text("Leave it stalled")
@@ -363,6 +368,112 @@ def verification_retry(w, folder):
     assert not w.failures
 
 
+def delivery_ci(w, folder):
+    home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
+    api = Actions(forge)
+    api.checks[SECOND] = [action(200, "Integration tests", "failure", SECOND)]
+    project = home.create(name="Portside", resources=[resource(), resource(SECOND)])
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    manager = Manager(home.store, project, forge)
+    forge.open()
+    forge.issues[ISSUE]["title"] = "Build the command line client for macOS"
+    card = manager.intake(dict(issue=ISSUE))
+    home.engine.dispatch()
+    for url in (PR, OTHER):
+        forge.publish(home.pending[0], url)
+        forge.pulls[url]["draft"] = True
+    home.finish(links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
+    home.engine.dispatch()
+    for url in (PR, OTHER):
+        forge.report(home.pending[0], url)
+    home.finish("accept")
+    manager.reconcile()
+    w.click("Refresh")
+    w.nav("Overview")
+    panel = w.root.locator(".gl-panel").filter(has_text="Needs your decision")
+    expect(panel).to_contain_text("CI · Passed")
+    expect(panel).to_contain_text("CI · Failed")
+    expect(panel.get_by_role("link", name="Integration tests")).to_have_attribute(
+        "href", api.checks[SECOND][0]["details_url"]
+    )
+    w.audit("delivery-ci")
+    panel.screenshot(path=folder / "delivery-ci.png")
+    w.click("View card")
+    dialog = w.dialog("Card PORT-1")
+    expect(dialog).to_contain_text("Integration tests")
+    expect(dialog).to_contain_text("Ready")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("delivery-card")
+    dialog.screenshot(path=folder / "delivery-card.png")
+
+    def keyboard():
+        dialog.get_by_role("link", name="demo/project#2").focus()
+        for control in (
+            dialog.get_by_role("link", name="demo/consumer#42"),
+            dialog.get_by_role("link", name="Integration tests"),
+            w.field("Failed CI at merge"),
+        ):
+            w.page.keyboard.press("Tab")
+            expect(control).to_be_focused()
+
+    keyboard()
+    w.field("Failed CI at merge").select_option("true")
+    expect(w.field("Failed CI at merge")).to_have_value("true")
+    w.click("Mark read")
+    w.click("Mark unread")
+    w.click("Mark read")
+    w.button("Mark unread").wait_for()
+    w.close()
+    expect(panel).to_contain_text("Read")
+    w.click("View card")
+    w.button("Mark read").wait_for()
+    expect(w.field("Failed CI at merge")).to_have_value("true")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    keyboard()
+    w.audit("delivery-ci-phone")
+    w.close()
+    w.page.set_viewport_size(dict(width=1280, height=1000))
+    w.nav("Project")
+    policy = w.field("Ignore failed CI by default when merging")
+    expect(policy).not_to_be_checked()
+    policy.check()
+    w.click("Save changes")
+    w.has("Saved to project Git")
+    assert home.overview()["project"]["config"]["ignore_failed_ci"]
+    policy.locator("..").screenshot(path=folder / "delivery-default.png")
+
+    evidence = ISSUE + "#issuecomment-42"
+    forge.issues[ISSUE]["comments_log"].append(item(manager.operator, evidence, "Please review again."))
+    manager.feedback(dict(card=card, evidence=evidence, worker="Reviewer"))
+    for repo, number in ((REPO, 42), (SECOND, 43)):
+        api.suites[repo] = [dict(suite(jobs=1), id=number)]
+        api.checks[repo][0]["check_suite"] = {"id": number}
+    home.engine.dispatch()
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(dialog.get_by_text("Draft", exact=True)).to_have_count(2)
+    expect(dialog).to_contain_text("CI · Pending")
+    expect(dialog).to_contain_text("CI · Failed")
+    for number, url in ((42, PR), (43, OTHER)):
+        expect(dialog.get_by_role("link", name=f"GitHub Actions suite #{number}")).to_have_attribute(
+            "href", url + "/checks"
+        )
+    expect(dialog.get_by_role("link", name="Integration tests")).to_have_attribute(
+        "href", api.checks[SECOND][0]["details_url"]
+    )
+    expect(w.field("Failed CI at merge")).to_have_count(0)
+    expect(w.button("Mark read")).to_have_count(0)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("delivery-rework")
+    dialog.screenshot(path=folder / "delivery-rework.png")
+    assert not w.failures
+
+
 def issue_wait(w, folder):
     home = w.home
     home.service.github = forge = Forge(lambda *args, **kw: None)
@@ -397,6 +508,60 @@ def issue_wait(w, folder):
     )
     w.page.set_viewport_size(dict(width=390, height=844))
     w.audit("issue-prerequisites-phone")
+    assert not w.failures
+
+
+def approval_reply(w, folder, *, proposal):
+    home = w.home
+    home.service.github = forge = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside")
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    forge.open()
+    issue = forge.issues[ISSUE]
+    title = "Reduce parser allocations" if proposal else "Keep the last selected project"
+    issue["title"] = title
+    Manager(home.store, project, forge).intake({"issue": ISSUE})
+    home.engine.tick(timers=False)
+    if proposal:
+        links = dict(task=ISSUE)
+        for key in ("report", "proposal"):
+            links[key] = ISSUE + "#issuecomment-" + str(len(links))
+            issue["comments_log"].append(
+                item(
+                    "example[bot]",
+                    links[key],
+                    signature(home.pending[0]),
+                    updated_at=f"2026-01-01T10:0{len(links)}:00Z",
+                )
+            )
+            home.finish("report" if key == "report" else "ready", links=links)
+            home.engine.tick(timers=False)
+        name = "proposal-approval"
+    else:
+        forge.publish(home.pending[0])
+        pull = forge.pulls[PR]
+        pull["comments_log"].append(item("example[bot]", PR + "#issuecomment-1", pull["body"]))
+        pull.update(user={"login": "operator"}, body=ISSUE)
+        home.finish(links=dict(task=ISSUE, delivery=PR))
+        home.engine.tick(timers=False)
+        forge.report(home.pending[0])
+        home.finish("accept")
+        name = "pr-approval"
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card " + title)
+    field = w.root.locator(".gl-approval-reply code")
+    expect(field).to_contain_text(links["proposal"] if proposal else HEAD)
+    w.audit(name)
+    w.root.locator(".gl-advice").screenshot(path=folder / f"{name}.png")
+    w.page.evaluate(
+        "Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => window.copied = text}})"
+    )
+    w.click("Copy approval")
+    assert w.page.evaluate("window.copied") == field.inner_text()
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit(name + "-phone")
     assert not w.failures
 
 
@@ -441,6 +606,9 @@ def umbrella_decision(w, folder):
         assert w.link("Read latest review").geturl() == links["report"]
         assert w.link("Read plan").geturl() == links["plan"]
         w.audit(name)
+        expect(w.root.get_by_role("button", name="Copy approval")).to_have_count(
+            int(name != "umbrella-completed")
+        )
         if name != "umbrella-completed":
             w.root.locator(".gl-advice").screenshot(path=folder / f"{name}.png")
         w.close()
@@ -464,7 +632,7 @@ def example(home, *, extra_resources=(), label="ready"):
     # Keep the synthetic IDs stable when regenerating screenshots.
     ids = random.Random(42)
     home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
-    home.service.github = forge = Forge(lambda *args, **kw: None)
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
     repo = "portside/example"
     url = f"https://github.com/{repo}"
     home.now += 11 * 3600
@@ -1164,8 +1332,13 @@ if __name__ == "__main__":
         gallery(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         merge_queues(browser(stack, pw, target, Path(tmp)), args.output)
+    for proposal in (True, False):
+        with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+            approval_reply(browser(stack, pw, target, Path(tmp)), args.output, proposal=proposal)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        delivery_ci(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:

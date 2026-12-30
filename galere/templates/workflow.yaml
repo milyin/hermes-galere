@@ -1,4 +1,4 @@
-version: 6
+version: 7
 
 # Role prompts set goals across all assignments. App identities belong in project.yaml.
 workers:
@@ -59,6 +59,7 @@ operations:
     choices:
       ready:
         prompt: |-
+          Create delivery PRs with gh pr create --draft. Before revising your existing PR, return it to draft with gh pr ready URL --undo. Keep it in draft through independent review. Galère marks it ready at operator decision.
           Test your work, publish the exact revision with reproducible checks and link the delivery from the task. Return links.delivery and every other current delivery link, including any PRs for documentation or measurements.
         publish: delivery
       report:
@@ -491,6 +492,9 @@ prompt_templates:
     For a PR delivery, include a top-level delivery_heads object mapping every delivered PR URL to its tested 40-character lowercase commit SHA. Omit delivery_heads for other outcomes.
     The following observations may be stale and do not establish who pushed the changes.
     {{observations}}
+
+  reply_draft_delivery: |-
+    A delivery PR owned by your App is ready too early. Check all delivery PRs. For each ready PR owned by your App, use gh pr ready URL --undo and verify it is draft. Leave other authors’ PRs unchanged. Return the same signed revisions and complete set of delivery links for independent review.
 
   # Local Ollama instructions
   ollama_system: |-

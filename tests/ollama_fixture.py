@@ -175,7 +175,7 @@ def supervise(root, run_id, phase):
             forge.open()
             read_pull = forge.pull
 
-            def unavailable(_url):
+            def unavailable(_url, *, verify_counts=False):
                 raise github.Unavailable("Waiting for the PR read.")
 
             if phase in {"verification", "recovery"}:

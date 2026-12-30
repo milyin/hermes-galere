@@ -357,7 +357,10 @@ def _updates(manager, run, result):
 
 
 def _review_receipt(run, result, reviews):
-    receipt = {"reviewed_pulls": list(reviews)}
+    heads = {url: note["head"] for url, note in reviews.items()}
+    receipt = {"reviewed_pulls": list(reviews), "reviewed_heads": heads, "review_evidence": reviews}
+    if run["context"].get("scope_review"):
+        receipt["renewed_scope"] = True
     conflict = run["context"].get("conflict")
     if not conflict:
         return receipt
@@ -368,15 +371,32 @@ def _review_receipt(run, result, reviews):
         pipeline=run["config"]["pipeline"],
         step=run["config"]["step"],
     )
-    if not result.get("keep_approval") or conflict["heads"] != {
-        url: note["head"] for url, note in reviews.items()
-    }:
+    if not result.get("keep_approval") or conflict["heads"] != heads:
         return receipt
     previous = conflict["evidence"]
     pulls = {}
     for url, old in previous["pulls"].items():
-        record = dict(old, approved_head=old.get("approved_head", old["head"]), **reviews[url])
-        if "approved_head" in old:
+        fresh = reviews[url]
+        resolution = {key: fresh[key] for key in ("head", "review", "review_digest")}
+        if (
+            not fresh["published"]
+            or not fresh["task_revision"]
+            or fresh["task_revision"] != previous.get("task_revision")
+            or old.get("author") != fresh["author"]
+            or old.get("description") != fresh["description"]
+            or not fresh["pushed_at"]
+        ):
+            return receipt
+        if url != conflict["url"]:
+            if old.get("pushed_at") != fresh["pushed_at"] or old["head"] != fresh["head"]:
+                return receipt
+        else:
+            # Keep consent tied to the original push. Bind queue checks to the correction.
+            if "approved_head" not in old and "pushed_at" in old:
+                resolution["approved_pushed_at"] = old["pushed_at"]
+            resolution["pushed_at"] = fresh["pushed_at"]
+        record = dict(old, approved_head=old.get("approved_head", old["head"]), **resolution)
+        if "review" in old:
             prior = {key: old[key] for key in ("head", "review", "review_digest")}
             record["prior_reviews"] = [*old.get("prior_reviews", []), prior]
         pulls[url] = record
@@ -398,8 +418,8 @@ def _publication(manager, run, result, raw, output, original, check):
                 return manager.check_delivery(run, refs, result.get("delivery_heads"))
     elif output == "review":
         if ctx.get("source"):
-            reviews = manager.check_review(run, result.get("links", ctx["links"]))
-            if reviews and ctx.get("fresh_review"):
+            reviews = manager.check_review(run, result.get("links", ctx["links"]), original=original)
+            if reviews:
                 return _review_receipt(run, result, reviews)
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
@@ -420,7 +440,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
         protocol.check_report_source(output, run["context"].get("source"))
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
-        except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess):
+        except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess, protocol.InvalidReply):
             raise
         except Error as exc:
             if isinstance(exc, GitHubResponseError) and exc.status != 404:
@@ -573,10 +593,24 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
             check()
-            if run["context"].get("fresh_review"):
+            if (
+                run["context"].get("source")
+                and run["purpose"] != "dialogue"
+                and steps.has(run["config"], "delivery", "review")
+            ):
                 cfg = run["context"]["project"]
-                Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_review(run)
+
+                # A dedicated Reviewer only needs read access to pull requests.
+                # Keep the Manager's write grant inside the supervisor.
+                def draft_writer():
+                    return GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
+
+                manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
+                manager.before_delivery(run, check, writer=draft_writer)
                 check()
+                if steps.has(run["config"], "review"):
+                    original = manager.before_review(run)
+                    check()
             if report_stage:
                 log.write(
                     "progress",

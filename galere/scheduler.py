@@ -18,6 +18,7 @@ from croniter import croniter
 
 from . import (
     cards,
+    ci,
     conflicts,
     forum,
     issue_dependencies,
@@ -519,6 +520,8 @@ class _CheckTransition:
     code: str = "workspace"
     conflict: dict | None = None
     retained: dict | None = None
+    problems: list | None = None
+    drafts: tuple | None = None
 
     @classmethod
     def request(cls, tx, row, review, destination, checked, links=None):
@@ -542,6 +545,11 @@ class _CheckTransition:
             and checked.root == root
             and checked.delivery == delivery
         ):
+            if delivery and not checked.error:
+                tx.set_option(
+                    "ci-" + row["id"],
+                    checked.problems if checked.problems is not None else {"unavailable": True},
+                )
             return checked
         return cls(review, project, root, delivery)
 
@@ -625,6 +633,22 @@ def _retry(tx, row, run, reason, fault, *, approval_changed=False):
     feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
     if approval_changed:
         feedback["approval_changed"] = True
+    if fault.get("code") == "draft_delivery" and "reply_draft_delivery" not in run["context"].get(
+        "prompt_templates", {}
+    ):
+        # The saved workflow cannot explain the draft requirement. Resume only
+        # on explicit retry, retaining findings but no unsupported correction.
+        feedback.pop("fault")
+        return _stall(
+            tx,
+            row,
+            run,
+            cause="Delivery needs draft PRs",
+            initiator=tx.actor,
+            purpose="resend",
+            reason=reason + " This saved workflow lacks draft guidance. After conversion, choose Retry step.",
+            feedback=feedback,
+        )
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
         _stall(
@@ -656,11 +680,49 @@ def _restore_review(tx, row, review):
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
 
 
+def request_scope_review(tx, row):
+    """Repeat the independent check for an older approval whose review receipt is missing."""
+    snap = row["snapshot"]
+    review = _last_review(tx, row)
+    proof = row["acceptance"]
+    if (
+        not review
+        or not library.has(review["config"], "review")
+        or not any("review" not in p for p in proof["pulls"].values())
+        # On older releases only a restart or rework recorded the PR list.
+        or set(review["metrics"].get("reviewed_pulls", proof["pulls"])) != proof["pulls"].keys()
+    ):
+        raise Error("No matching independent review to renew.")
+    previous = dict(active=snap["active"], state=snap["state"], proof=proof, links=row["links"])
+    _restore_review(tx, row, review)
+    tx.set_option("scope-review-" + row["id"], previous)
+
+
+def _resume_scope(tx, row, run, result):
+    refs = result.get("links", row["links"])
+    # Resume the same operation with the incomplete agreement. A fresh
+    # review cannot itself approve the scope or release a queued delivery.
+    saved = tx.option("scope-review-" + row["id"])
+    if not saved or row["links"] != saved["links"] or refs != saved["links"]:
+        raise Error("The delivery set changed during scope review.")
+    previous = cards.status_position(row)
+    snap = dict(row["snapshot"], active=saved["active"], state=saved["state"])
+    cards.enter(tx, row, snap, approval=saved["proof"])
+    if cards.current(row).get("operation") == "merge":
+        cards.change(tx, row, phase="blocked", reason="Confirm the approved scope before retrying.")
+    cards.record_move(tx, row, previous, "approval.reviewed", run=run["id"])
+
+
 def _review_for(tx, row, destination):
     """Find the review that led through custom steps or local checks to this decision."""
     snap = row["snapshot"]
     if not snap or flow.phase(destination) != "approval":
         return None
+    return _last_review(tx, row)
+
+
+def _last_review(tx, row):
+    snap = row["snapshot"]
     review = tx.one(
         """SELECT * FROM runs WHERE card=? AND generation=? AND state='finished'
            AND result!='held' AND json_extract(config,'$.graph_revision')=?
@@ -682,6 +744,17 @@ def checked_transition(store, apps, apply, *, github=None):
     while True:
         result = apply(checked)
         if not isinstance(result, _CheckTransition):
+            if checked and checked.drafts:
+                manager, pulls = checked.drafts
+                card, generation, source, links, _ = checked.delivery
+                # The transition is durable now. Never publish readiness for an
+                # abandoned transition, a held card or an obsolete delivery.
+                try:
+                    row = manager.card(card)
+                    if row["generation"] == generation and row["links"] == links and row["source"] == source:
+                        manager.refresh_pulls(row, pulls)
+                except Error:
+                    pass  # The scheduled Manager reconciles pending drafts.
             return result
         checked = result
         cfg = checked.project["config"]
@@ -700,12 +773,16 @@ def checked_transition(store, apps, apply, *, github=None):
             try:
                 gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
                 manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
-                checked.conflict = conflicts.find(manager, card, source, links)
+                checked.conflict, pulls = conflicts.find(manager, card, source, links)
                 if proposed and not checked.conflict:
                     row = manager.card(card)
                     if row["generation"] == generation and row["source"] == source:
                         manager.preflight(dict(row, links=links, acceptance=proposed), review=checked.review)
                         checked.retained = proposed
+                if not checked.conflict and not checked.retained:
+                    checked.problems = ci.inspect(gh, cfg, pulls)
+                    if any(p["draft"] for p in checked.problems):
+                        checked.drafts = manager, pulls
             except Error:
                 # An inaccessible PR cannot establish a conflict. The Manager
                 # still has to verify the complete delivery before confirmation.
@@ -920,6 +997,8 @@ class Scheduler:
                     context["restart_review"] = prior["links"]
                 elif conflict := cards.conflict_review(tx, card):
                     context["conflict"] = conflict
+            if library.has(state, "review") and (renew := tx.option("scope-review-" + card["id"])):
+                context["scope_review"] = {url: p["head"] for url, p in renew["proof"]["pulls"].items()}
             if library.has(state, "assessment"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))
             if library.has(state, "findings"):
@@ -1539,7 +1618,9 @@ class Scheduler:
                 detail = reason or reply["metrics"].get("detail", "")
                 if result == "retry" and row["failures"] >= settings(tx)["retries"]:
                     result = "blocked"
-                if result in {"paused", "retry"}:
+                if result == "ci_pending":
+                    tx.set_option("ci-after-" + card, tx.at + 30)
+                if result in {"paused", "retry", "ci_pending"}:
                     cards.change(tx, row, reason=detail, failures=row["failures"] + int(result == "retry"))
                     tx.event("merge.deferred", project, card=card, run=key, reason=detail)
                 else:
@@ -1659,15 +1740,22 @@ class Scheduler:
                                     )
                                 if publication == "findings":
                                     tx.set_option("review-" + card, reply["metrics"]["review"])
-                            cards.transition(
-                                tx,
-                                row,
-                                run,
-                                result,
-                                proof=proof,
-                                assessment=assessment,
-                                delivery_heads=reply["metrics"].get("delivery_heads"),
-                            )
+                            if (
+                                publication == "review"
+                                and run["context"].get("scope_review")
+                                and not pending.conflict
+                            ):
+                                _resume_scope(tx, row, run, result)
+                            else:
+                                cards.transition(
+                                    tx,
+                                    row,
+                                    run,
+                                    result,
+                                    proof=proof,
+                                    assessment=assessment,
+                                    delivery_heads=reply["metrics"].get("delivery_heads"),
+                                )
                             if pending and pending.conflict:
                                 cards.return_delivery(tx, row, pending.conflict)
                             elif pending and pending.retained:

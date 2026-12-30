@@ -319,7 +319,7 @@ def test_current_delivery_set_and_independent_review_with_shared_app(tmp_path):
     for url, head in heads.items():
         lab.forge.report(reviewer, url, head)
     manager = Manager(lab.store, lab.project, lab.forge)
-    receipts = manager.check_review(reviewer, links)
+    receipts = manager.check_review(reviewer, links, original=reviewer["original"])
     pulls = deepcopy(lab.forge.pulls)
     pulls[old] = dict(pulls[PR], html_url=old)
     cfg = manager.cfg
@@ -366,7 +366,17 @@ def test_current_delivery_set_and_independent_review_with_shared_app(tmp_path):
     assert note["user"] == pull["user"]
     with pytest.raises(Error):
         publications.review_reference(cfg, pull, note, developer["config"])
-    assert publications.review_reference(cfg, pull, note, reviewer["config"]) == receipts[PR]
+    assert receipts[PR] == dict(
+        **publications.review_reference(cfg, pull, note, reviewer["config"]),
+        author=BOT,
+        base="main",
+        target="main",
+        description=roadmap.scope_revision(pull),
+        prior_decisions=[],
+        pushed_at=None,
+        published=True,
+        task_revision=roadmap.scope_revision(lab.forge.issues[ISSUE]),
+    )
     for body in (
         "> " + note["body"],
         "<div>\n" + note["body"],

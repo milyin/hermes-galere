@@ -16,6 +16,9 @@ external_issues: authorize
 # Let the GitHub Manager open unlabeled issues for recurring source conflicts.
 mergeability_analysis: false
 
+# Default for the merge queue. A card can require passing CI or ignore failures.
+ignore_failed_ci: false
+
 # Relative weight when choosing a project for each card start (1–9999).
 priority: 1
 

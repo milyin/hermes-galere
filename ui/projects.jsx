@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useFocusFallback,
+  Button, DeliveryChecks, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useFocusFallback,
 } from './common'
 import { FilterFields, ListTable, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
@@ -183,8 +183,10 @@ export function Decisions({ scoped = false }) {
             <div className="gl-grow">
               <span className="gl-eyebrow">
                 {projectName(state, n.project)} · {n.kind}{n.card_name && ' · ' + n.card_name}
+                {n.decision_read != null && (n.decision_read ? ' · Read' : ' · Unread')}
               </span>
               <h4>{n.title}</h4>
+              <DeliveryChecks results={n.ci} compact />
               {n.kind === 'proposal' && (
                 <p>Reply on the issue to approve the plan, ask a question or suggest changes.</p>
               )}
