@@ -395,6 +395,35 @@ class QuietSample:
         return allowed, summary
 
 
+def quota_threshold(window, allowance, sampled_at, *, now=None):
+    """Percent of a Codex window available by this instant, or no usable limit."""
+    duration = window.get("minutes", 0) * 60
+    reset = window.get("resets_at")
+    at = sampled_at if now is None else now
+    if allowance and reset and reset - duration <= sampled_at <= at < reset:
+        return allowance * (at - (reset - duration)) / duration
+    return None
+
+
+def quota_refusal(tx, limits, worker):
+    allowance = limits["codex_allowance_percent"]
+    if not allowance or not worker or worker.get("harness") != "codex":
+        return None
+    # Manual starts and wake-ups share the pulse reading. Never reuse a
+    # previous window after reset or reach back across a failed poll.
+    sample = tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1")
+    if not sample:
+        return None
+    for key, window in sample["metrics"].get("quotas", {}).get("codex", {}).items():
+        threshold = quota_threshold(window, allowance, sample["at"], now=tx.at)
+        if threshold is None:
+            continue
+        used = 100 - window["remaining"]
+        if used >= threshold:
+            return dict(quota_window=key, used_percent=used, threshold_percent=round(threshold, 4))
+    return None
+
+
 def refusal(metrics, limits):
     for reading, threshold, reason in (
         ("available_mib", "memory_mib", "memory"),
@@ -925,12 +954,19 @@ class Scheduler:
 
     def _admit(self, tx, proj, metrics, *, job, staff=False):
         limits = settings(tx)
-        if not staff and (reason := slot_refusal(tx, proj, limits)):
-            return reason
-        return self._resources(tx, proj["id"] if proj else "", metrics, limits, job=job)
+        worker = None
+        if not staff:
+            if reason := slot_refusal(tx, proj, limits):
+                return reason
+            cfg = proj["config"]
+            worker = cfg["workers"][cfg["schedules"][job]["agent"]]
+        return self._resources(tx, proj["id"] if proj else "", metrics, limits, job=job, worker=worker)
 
-    def _resources(self, tx, project, metrics, limits, *, card=None, job=None):
+    def _resources(self, tx, project, metrics, limits, *, card=None, job=None, worker=None):
         why = refusal(metrics, limits)
+        if not why and (quota := quota_refusal(tx, limits, worker)):
+            why = "codex_quota"
+            metrics = {**metrics, **quota}
         if why:
             # Keep full sensor histories in samples and just the peak in the event.
             metrics = metrics.copy()
@@ -1001,6 +1037,7 @@ class Scheduler:
         metrics = self.probe()
         capacity = {root: free for _, root, _, free in workspace_readings(self.store, project)}
         refused = set()
+        codex_waiting = False
         with self.store.transaction() as tx:
             proj = tx.project(project)
             cfg = proj["config"]
@@ -1084,7 +1121,13 @@ class Scheduler:
                 readings = metrics
                 if root and (root not in capacity or capacity[root] is not None):
                     readings = dict(metrics, workspace_mib=capacity.get(root))
-                reason = self._resources(tx, project, readings, limits, card=card)
+                worker = workers[name]
+                if codex_waiting and worker["harness"] == "codex":
+                    continue
+                reason = self._resources(tx, project, readings, limits, card=card, worker=worker)
+                if reason == "codex_quota":
+                    codex_waiting = True
+                    continue
                 if reason in {"workspace_disk", "workspace_unavailable"}:
                     # Other cards may still be using an earlier scratch directory.
                     refused.add(root)
@@ -1278,7 +1321,7 @@ class Scheduler:
                 if not job or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
                     continue
                 name, spec = job
-                if planning_busy(tx, key):
+                if quota_refusal(tx, limits, cfg["workers"][spec["agent"]]) or planning_busy(tx, key):
                     continue
                 if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
                     continue
@@ -1755,7 +1798,7 @@ class Scheduler:
             cursor = max(tx.at - limits["miss_minutes"] * 60, tx.option("counted-through", 0))
             count = tx.one(
                 """SELECT count(*) AS n FROM occurrences WHERE at>? AND
-                 ((outcome='skipped' AND reason!='paused') OR outcome='failed')""",
+                 ((outcome='skipped' AND reason NOT IN ('paused','codex_quota')) OR outcome='failed')""",
                 cursor,
             )["n"]
             if count >= limits["miss_limit"]:

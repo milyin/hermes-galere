@@ -55,6 +55,9 @@ const titles = {
   floor_mib: 'Available memory floor (MiB)',
   disk_floor_mib: 'Free disk floor (MiB)',
   ceiling: 'CPU ceiling (%)',
+  quota_window: 'Codex window',
+  used_percent: 'Quota used (%)',
+  threshold_percent: 'Allowed so far (%)',
   cpu_percent: 'CPU usage (%)',
   hottest_cpu_c: 'Hottest CPU sensor (°C)',
   temperature_limit_c: 'CPU temperature limit (°C)',
@@ -63,6 +66,7 @@ const titles = {
   available_mib: 'Available memory (MiB)',
 }
 function reasonLabel(reason) {
+  if (reason === 'codex_quota') return 'Codex quota allowance reached'
   if (reason === 'workspace_disk') return 'Low free space on the project scratch disk'
   if (reason === 'workspace_unavailable') return 'Project scratch directory unavailable'
   return reason === 'cpu' ? 'CPU' : String(reason)
@@ -111,7 +115,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
   // Moving the cursor should not redraw a month of readings for every core.
   const paths = React.useMemo(() => {
     if (areas) return areas
-    return (lines || [{ color }]).map(({ name, color }) => {
+    return (lines || [{ color }]).map(({ name, color, dashed }) => {
       let d = ''
       let previous
       for (const [at, value, gapBefore, channels] of points) {
@@ -131,6 +135,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
           fill="none"
           stroke={color}
           strokeWidth="1.8"
+          strokeDasharray={dashed ? '5 3' : undefined}
           vectorEffect="non-scaling-stroke"
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -164,7 +169,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     <div className="gl-axis-row">
       <div>
         <b>{caption}</b>
-        <p>{lines ? 'Max ' + reading : reading}</p>
+        <p>{lines && !describe ? 'Max ' + reading : reading}</p>
       </div>
       <div
         className={lines ? 'gl-track gl-sensor-track' : 'gl-track'}
@@ -431,15 +436,18 @@ function TokenChart({ stats, color }) {
   )
 }
 
-function QuotaCharts({ stats }) {
+function QuotaCharts({ stats, allowance }) {
   const samples = stats.samples
   if (!samples.some((s) => s.quotas?.codex)) return null
   return (
     <>
-      <div className="gl-group">Codex quota remaining · shared</div>
+      <div className="gl-group">
+        {allowance ? 'Codex quota used · shared · ' + count(allowance) + '% allowance' : 'Codex quota remaining · shared'}
+      </div>
       {['primary', 'secondary'].map((key) => {
         const points = []
-        let minutes
+        let minutes, reset
+        let max = 100
         let missing = false
         for (const sample of samples) {
           const window = sample.quotas?.codex?.[key]
@@ -447,12 +455,18 @@ function QuotaCharts({ stats }) {
             missing = true
             continue
           }
-          points.push([sample.at, window.remaining, missing || minutes !== window.minutes])
+          const gap = missing || minutes !== window.minutes || reset !== window.resets_at
+          const values = { Used: 100 - window.remaining, 'Allowed so far': window.threshold }
+          points.push([sample.at, window.remaining, gap, values])
+          max = Math.max(max, window.threshold ?? 0)
+          reset = window.resets_at
           minutes = window.minutes
           missing = false
         }
         if (!points.length && key === 'secondary') return null
         const duration = minutes && interval(minutes * 60)
+        const color = key === 'primary' ? 'var(--gl-blue)' : 'var(--gl-green)'
+        const paced = allowance > 0 && points.length > 0
         return (
           <Chart
             key={key}
@@ -460,8 +474,13 @@ function QuotaCharts({ stats }) {
             points={points}
             caption={'Codex ' + key + (duration ? ' · ' + duration : '')}
             unit="%"
-            color={key === 'primary' ? 'var(--gl-blue)' : 'var(--gl-green)'}
-            max={100}
+            color={color}
+            max={max}
+            lines={paced ? [
+              { name: 'Used', color },
+              { name: 'Allowed so far', color: 'var(--gl-red)', dashed: true },
+            ] : undefined}
+            describe={paced ? (i) => count(points.at(i)[1]) + ' % remaining' : undefined}
           />
         )
       })}
@@ -845,7 +864,8 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
             A question mark flags an incomplete or uncertain count in a short block.
             Token areas estimate consumption by spreading each reported total evenly over its run.
             Colors stack when agents overlap. Runs without reports are omitted. Codex percentages
-            show the quota left in each account window.
+            show the quota left in each account window. With an allowance in Settings → System,
+            compare usage with the dashed red line showing how much is allowed so far.
           </p>
           <p>
             Machine charts show the latest value in the interval. Dashed red lines start with the current
@@ -917,7 +937,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
             {() => (
               <>
                 <TokenChart stats={stats} color={color} />
-                <QuotaCharts stats={stats} />
+                <QuotaCharts stats={stats} allowance={state.settings.codex_allowance_percent} />
                 <HealthCharts stats={stats} projects={projects} limits={state.settings} />
               </>
             )}

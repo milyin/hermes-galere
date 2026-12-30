@@ -431,11 +431,18 @@ def example(home, *, extra_resources=(), label="ready"):
                 disk_mib=round(47000 - slots * 3350 - t * 7),
                 workspace_disks={"7": dict(free_mib=12500 - slots * 2200 - t * 12, projects=[project])},
             )
+            elapsed = (t + 20) % 300
             home.engine.sample(
                 quotas={
                     "codex": {
-                        "primary": {"remaining": 98 - int(t / 5), "minutes": 300},
-                        "secondary": {"remaining": 76 - int(t / 30), "minutes": 10080},
+                        "primary": dict(
+                            remaining=100 - int(elapsed / 5),
+                            minutes=300,
+                            resets_at=home.now + (300 - elapsed) * 60,
+                        ),
+                        "secondary": dict(
+                            remaining=76 - int(t / 30), minutes=10080, resets_at=start + 6 * 86400
+                        ),
                     }
                 }
             )
@@ -702,6 +709,7 @@ def gallery(w, folder):
     w.nav("System")
     w.field("Global Worker slots").fill("3")
     w.field("CPU temperature limit (°C)").fill("85")
+    w.field("Codex quota allowance (%)").fill("100")
     w.click("Save installation settings")
     w.has("Changes saved")
     w.page.set_viewport_size(dict(width=1280, height=1100))

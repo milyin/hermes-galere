@@ -366,8 +366,8 @@ def scenarios(w):
     home.engine.sample(
         quotas={
             "codex": {
-                "primary": {"remaining": 70, "minutes": 300},
-                "secondary": {"remaining": 0, "minutes": 10080},
+                "primary": dict(remaining=70, minutes=300, resets_at=home.now + 1800),
+                "secondary": dict(remaining=0, minutes=10080, resets_at=home.now + 6 * 86400),
             }
         }
     )
@@ -386,7 +386,20 @@ def scenarios(w):
         chart.press("PageUp")
     expect(chart).to_have_attribute("aria-valuetext", re.compile("Developer .*Architect"))
     w.audit("token-overlap")
-    home.service.operator("settings", dict(settings=dict(cpu_temperature_c=90)))
+    home.service.operator("settings", dict(settings=dict(cpu_temperature_c=90, codex_allowance_percent=150)))
+    w.click("Refresh")
+    expect(primary.locator("path")).to_have_count(2)
+    expect(primary.locator("path[stroke-dasharray]")).to_have_count(1)
+    primary.press("End")
+    expect(primary).to_have_attribute(
+        "aria-valuetext", re.compile("70 % remaining.*Used · 30 %.*Allowed so far · 135 %")
+    )
+    primary.press("Home")
+    expect(primary).to_have_attribute("aria-valuetext", re.compile("Used · 15 %.*Allowed so far · —"))
+    expect(w.root.get_by_role("slider", name="Codex secondary · 7d readings")).to_have_attribute(
+        "aria-valuetext", re.compile("Used · 100 %.*Allowed so far · 21.429 %")
+    )
+    w.audit("quota-allowance")
     for readings in ({"Package": 57, "Core 0": 60}, {"Package": 65}, {"Package": 78, "Core 0": 81.5}):
         home.now += 1
         home.metrics["cpu_temperatures_c"] = readings
@@ -424,6 +437,7 @@ def scenarios(w):
     expect(w.root.locator(".gl-chart-limit")).to_have_count(0)
     expect(temperature).to_be_visible()
     expect(temperature).to_have_accessible_description("")
+    expect(primary.locator("path")).to_have_count(1)
     expect(paths).to_have_count(2)
     expect(primary).to_be_visible()
     home.now += 750
@@ -1125,7 +1139,9 @@ def card_tree(w, project, manual, manual_title):
     toolbar = w.field("Search all cards")
     for term in ("IDLE-58", "58"):
         toolbar.fill(term)
-        expect(rows.filter(has_text="IDLE-58")).to_contain_text("#58 Check spelling")
+        # A second matching card may mention IDLE-58 among its dependencies.
+        match = rows.filter(has=w.page.get_by_role("button", name="Copy card name IDLE-58", exact=True))
+        expect(match).to_contain_text("#58 Check spelling")
     toolbar.fill("")
     expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
     expect(references.first).to_have_text(f"Filtered open {', '.join(labels)}, closed IDLE-58")

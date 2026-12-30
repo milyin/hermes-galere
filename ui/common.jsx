@@ -127,6 +127,7 @@ export function skipReason(reason) {
     workspace_unavailable: 'Check the project scratch directory, mount and write permissions on the gateway.',
     cpu: 'CPU usage reached the installation limit.',
     cpu_temperature: 'CPU temperature reached the installation limit.',
+    codex_quota: 'Codex usage reached the current allowance. Check Shared statistics in Stats.',
   }
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason
 }

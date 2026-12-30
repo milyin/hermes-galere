@@ -17,6 +17,7 @@ from galere.scheduler import complete
 
 from .fake import Lab, project
 from .local_model import codex_home, endpoint
+from .test_cards import change
 
 
 @pytest.mark.parametrize("prior", [None, "saved", "expired"])
@@ -301,8 +302,8 @@ def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatc
             rateLimits=dict(primary=dict(usedPercent=99)),
             rateLimitsByLimitId=dict(
                 codex=dict(
-                    primary=dict(usedPercent=24.5, windowDurationMins=300),
-                    secondary=dict(usedPercent=100, windowDurationMins=10080),
+                    primary=dict(usedPercent=24.5, windowDurationMins=300, resetsAt=lab.now() + 3600),
+                    secondary=dict(usedPercent=100, windowDurationMins=10080, resetsAt=True),
                     credits=dict(balance="private"),
                 )
             ),
@@ -321,7 +322,7 @@ def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatc
     assert [row["quotas"] for row in samples] == [
         {
             "codex": {
-                "primary": {"remaining": 75.5, "minutes": 300},
+                "primary": {"remaining": 75.5, "minutes": 300, "resets_at": lab.epoch + 3600},
                 "secondary": {"remaining": 0, "minutes": 10080},
             }
         },
@@ -338,6 +339,104 @@ def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatc
     lab.service.projects.create(project(name="Copilot only", workers=workers))
     assert runtime._quotas(lab.store) == {}
     assert client.rpc.call_count == 3
+
+
+def test_pulse_paces_cards_and_schedules_before_any_codex_launch(tmp_path, monkeypatch):
+    lab = Lab(tmp_path / "plugin-data/galere", schedules={"job": dict(agent="Architect", cron="* * * * *")})
+    card = lab.create()
+    assert lab.service.read("overview", {})["settings"]["codex_allowance_percent"] == 0
+    lab.operator("settings", settings=dict(codex_allowance_percent=50, miss_limit=2))
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True})
+    lab.t = 60
+    # One day into a week, 10% used. The shorter window has ample capacity.
+    poll = Mock(
+        return_value=dict(
+            primary=dict(remaining=95, minutes=300, resets_at=lab.now() + 3600),
+            secondary=dict(remaining=90, minutes=10080, resets_at=lab.now() + 6 * 86400),
+        )
+    )
+    monkeypatch.setattr(codex, "quota", poll)
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    runtime.pulse(lab.store)
+    poll.assert_called_once_with(lab.store)
+    assert not lab.pending and lab.board()[card]["eligible"] and not lab.board()[card]["snapshot"]
+    stats = lab.service.read("stats", {})
+    assert stats["samples"][-1]["quotas"]["codex"]["secondary"]["threshold"] == pytest.approx(50 / 7)
+    assert stats["occurrences"][-1]["reason"] == "codex_quota"
+    refusals = [r for r in stats["timeline"] if r["kind"] == "refusal"]
+    assert len(refusals) == 2
+    for event in refusals:
+        assert event["reason"] == "codex_quota" and event["quota_window"] == "secondary"
+        assert event["used_percent"] == 10 and event["threshold_percent"] == 7.1429
+    lab.t += 1
+    assert not lab.engine.now(lab.project, "job")
+    lab.engine.health()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.option("counted-through")
+    lab.operator("settings", settings=dict(codex_allowance_percent=100))
+    previous = lab.service.read("stats", {})["samples"][-1]["quotas"]["codex"]
+    assert previous["secondary"]["threshold"] == pytest.approx(100 / 7)
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == card
+
+
+@pytest.mark.parametrize(
+    "allowance, delay, allowed", [(0, 0, True), (100, 0, False), (100, 1, True), (150, 0, True)]
+)
+def test_codex_requires_usage_strictly_below_current_threshold(tmp_path, allowance, delay, allowed):
+    lab = Lab(tmp_path)
+    lab.operator("settings", settings=dict(codex_allowance_percent=allowance))
+    lab.create()
+    window = dict(remaining=50, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    lab.t += delay
+    lab.engine.dispatch()
+    assert bool(lab.pending) == allowed
+
+
+@pytest.mark.parametrize("missing", ["poll", "reset", "duration", "expired", "future"])
+def test_unusable_codex_windows_do_not_hold_work(tmp_path, missing):
+    lab = Lab(tmp_path)
+    lab.operator("settings", settings=dict(codex_allowance_percent=50))
+    lab.create()
+    window = dict(remaining=0, minutes=300, resets_at=lab.now() + 1)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    assert not lab.engine.reserve_next(lab.project)
+    lab.t += 1
+    if missing != "expired":
+        window["resets_at"] = lab.now() + 30
+        if missing == "reset":
+            del window["resets_at"]
+        if missing == "duration":
+            del window["minutes"]
+        if missing == "future":
+            window["resets_at"] += 86400
+        lab.engine.sample(quotas={"codex": {} if missing == "poll" else {"primary": window}})
+    assert lab.engine.reserve_next(lab.project)
+
+
+def test_codex_wait_uses_captured_harness_and_allows_other_workers(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")})
+    first = lab.create(priority=9)
+    lab.engine.dispatch()
+    lab.operator("settings", settings=dict(codex_allowance_percent=50))
+
+    def switch(cfg):
+        for worker in cfg["workers"].values():
+            worker["harness"] = "copilot"
+
+    change(lab, switch)
+    second = lab.create()
+    window = dict(remaining=20, minutes=300, resets_at=lab.now() + 9000)
+    monkeypatch.setattr(codex, "quota", lambda store: {"primary": window})
+    lab.engine.sample(quotas=runtime._quotas(lab.store))
+    lab.act("Developer")
+    assert lab.board()[first]["eligible"] and lab.board()[first]["snapshot"]
+    assert lab.active("Developer")["card"] == second
+    assert lab.active("Developer")["config"]["harness"] == "copilot"
+    assert lab.engine.now(lab.project, "intake")
 
 
 @pytest.mark.parametrize("outcome", ["failed", "invalid", "ready"])
