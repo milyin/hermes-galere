@@ -415,7 +415,7 @@ def _publication(manager, run, result, raw, output, original, check):
                 for name, link in refs.items():
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
-                return manager.check_delivery(run, refs)
+                return manager.check_delivery(run, refs, result.get("delivery_heads"))
     elif output == "review":
         if ctx.get("source"):
             reviews = manager.check_review(run, result.get("links", ctx["links"]), original=original)
@@ -700,6 +700,22 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             with store.transaction("operator") as tx:
                 runs.cancel_local(tx, run)
         raise
+    except codex.Rejected as exc:
+        error = str(exc)
+        metrics["provider_rejection"] = exc.code
+        if (
+            run["card"]
+            and run["purpose"] != "dialogue"
+            and run["context"].get("source")
+            and steps.has(run["config"], "delivery")
+        ):
+            cfg = run["context"]["project"]
+            try:
+                manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
+                metrics["changed_heads"] = manager.changed_heads(run, check)
+            except Exception:
+                # Even a failed diagnostic must leave the rejection terminal.
+                log.write("provider", "Could not compare the current PRs with the last Developer handoff.")
     except roadmap.Reassess as exc:
         metrics["reassess"] = True
         error = str(exc)

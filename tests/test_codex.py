@@ -224,6 +224,59 @@ def test_unavailable_model_has_a_safe_actionable_failure():
     client.log.write.assert_called_once_with("error", failure)
 
 
+@pytest.mark.parametrize(
+    "code", ["cyberPolicy", "bioPolicy", "misalignmentPolicyViolation", "inferenceHookDenied"]
+)
+def test_codex_rejection_is_terminal_and_does_not_expose_provider_text(code):
+    failure = dict(message="Sensitive server output", codexErrorInfo=code)
+    turn = dict(id="turn", status="failed", error=failure)
+    client = Mock(pending=deque([dict(method="turn/completed", params=dict(turn=turn))]))
+    with pytest.raises(codex.Rejected) as exc:
+        codex.Client.answer(client, "thread", "turn", 0, {})
+    assert exc.value.code == code
+    assert "Sensitive" not in str(exc.value)
+    client.log.write.assert_not_called()
+
+
+def test_codex_rejection_only_for_current_turn_and_terminal_events():
+    def event(turn, retry):
+        error = dict(message="Your request was rejected as a result of our safety system.")
+        return dict(method="error", params=dict(turnId=turn, error=error, willRetry=retry))
+
+    text = "Your request was rejected as a result of our safety system."
+    message = dict(method="item/completed", params=dict(item=dict(type="agentMessage", text=text)))
+    done = dict(method="turn/completed", params=dict(turn=dict(id="turn", status="completed")))
+    client = Mock(pending=deque([event("old", False), event("turn", True), message, done]))
+    assert codex.Client.answer(client, "thread", "turn", 0, {}) == text
+    client.pending.extend([event("turn", False), done])
+    with pytest.raises(codex.Rejected):
+        codex.Client.answer(client, "thread", "turn", 0, {})
+
+
+def test_codex_rejection_before_turn_or_on_moderated_output():
+    client = Mock(seq=0)
+    error = dict(message="Sensitive server output", data=dict(codexErrorInfo="inferenceHookDenied"))
+    client.receive.return_value = dict(id=1, error=error)
+    with pytest.raises(codex.Rejected, match="inferenceHookDenied"):
+        codex.Client.rpc(client, "turn/start", {})
+    item = dict(type="agentMessage", text="Sensitive answer", moderation=dict(display=dict(mode="block")))
+    client.pending = deque([dict(method="item/completed", params=dict(item=item))])
+    with pytest.raises(codex.Rejected, match="moderation"):
+        codex.Client.answer(client, "thread", "turn", 0, {})
+    client.log.write.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "code", ["badRequest", "serverOverloaded", {"httpConnectionFailed": {"httpStatusCode": 503}}]
+)
+def test_codex_other_failures_keep_the_normal_retry_path(code):
+    failure = dict(message="Connection failed", codexErrorInfo=code)
+    turn = dict(id="turn", status="failed", error=failure)
+    client = Mock(pending=deque([dict(method="turn/completed", params=dict(turn=turn))]))
+    with pytest.raises(codex.Error, match="did not complete"):
+        codex.Client.answer(client, "thread", "turn", 0, {})
+
+
 def test_visible_codex_models_use_invocation_names_and_supported_levels_across_pages():
     client = Mock()
     first = dict(

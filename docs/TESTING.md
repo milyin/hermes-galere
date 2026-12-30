@@ -320,6 +320,7 @@ python -m tests.layout --firefox
 - [Gallery](../tests/gallery.py) runs a separate busy-project scenario.
   It also follows [Add a testing step](PIPELINES.md#add-a-testing-step), validates the exact sample in that guide and generates `pipeline.png`, `step.png` and `test-reply.png`.
   The gallery also takes a card through three review cycles and checks the **Stalled**, **Blocked** and **Ready to start** shortcuts in `stalled-overview.png` and `stalled-cards.png`.
+  The [rejected turn](CARDS.md#retry-park-restart-or-delete) walkthrough checks operator guidance after a Codex rejection and Technician guidance after ordinary retry exhaustion.
   Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board.
   The Staff walkthrough compares main and managed settings, refreshes after a terminal change and saves a project draft and a shared service using manual IDs.
   The Ollama walkthrough checks that switching harnesses clears shell access.
