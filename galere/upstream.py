@@ -22,7 +22,7 @@ def _target(tx, project):
     for repo in cfg["resources"]:
         if repo["name"].casefold() == REPOSITORY.casefold():
             return repo["branch"], cfg["apps"][repo["app"]]
-    raise Error(f"Choose a project configured for {REPOSITORY}")
+    raise FollowUp("repair_project", f"This project is not configured for {REPOSITORY}.")
 
 
 def checkout(store, project, path):

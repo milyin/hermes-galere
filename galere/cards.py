@@ -1198,7 +1198,7 @@ def _repair(tx, row, cfg, name):
     if row["phase"] not in {"invalid", "stalled"}:
         raise Error("Only interrupted pipelines can be repaired")
     if name not in cfg["pipelines"]:
-        raise Error("Select a valid replacement pipeline")
+        raise FollowUp("tool_pipeline", "Unknown replacement pipeline.")
     snap = row["snapshot"]
     kind = category(row)
     if kind != "report" and cfg["pipelines"][name].get("input", "task") != kind:
@@ -1432,7 +1432,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         if not snap:
             raise FollowUp("tool_pipeline")
         if reporting(row):
-            raise Error("Discuss the plan on the original task. The Architect handles revisions.")
+            raise FollowUp("tool_report")
         worker = data.get("worker")
         explicit = data.get("step")
         if action == "route" and not worker and not explicit and "wait" in current(row):

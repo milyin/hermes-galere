@@ -224,6 +224,8 @@ PROJECT = WORKFLOWS[max(WORKFLOWS)]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
 OLLAMA_FILE = "ollama-v1.md"
 SHARED_FOLLOW_UPS = (
+    "forum_text",
+    "forum_type",
     "forum_address",
     "forum_run",
     "forum_repair",
@@ -234,6 +236,7 @@ SHARED_FOLLOW_UPS = (
     "tool_require_closed",
     "tool_priority",
     "tool_pipeline",
+    "tool_report",
     "tool_step",
     "forum_closed",
     "forum_stale",
@@ -260,6 +263,20 @@ SHARED = {
     **{help_key(action): () for action in COMMON},
 }
 REPAIR_FOLLOW_UPS = (
+    "repair_file",
+    "repair_files",
+    "repair_operation",
+    "repair_conflicts",
+    "repair_setting",
+    "repair_yaml",
+    "repair_git",
+    "repair_merge_failed",
+    "repair_markers",
+    "repair_format",
+    "repair_field",
+    "repair_project",
+    "repair_state_key",
+    "repair_state_value",
     "repair_state_participant",
     "repair_state_small",
     "repair_state_paused",
@@ -558,6 +575,11 @@ class FollowUp(Error):
             else:
                 instruction = self.installation_instruction(installation())
         return " ".join(filter(None, (self.fact, instruction)))
+
+
+def diagnostic(exc):
+    """Persist the observation without binding it to one caller's instructions."""
+    return exc.fact if isinstance(exc, FollowUp) else str(exc)
 
 
 def failure(exc):

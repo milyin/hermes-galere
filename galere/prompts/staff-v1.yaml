@@ -39,6 +39,10 @@ help_configuration: |-
   Read the current project settings and revision. Installation Staff supply project.
 
 # Shared follow-up guidance
+forum_text: |-
+  Supply nonblank text within this limit, without null characters.
+forum_type: |-
+  Correct the field type and retry the Forum action.
 forum_closed: |-
   Start a new topic to continue.
 forum_stale: |-
@@ -113,7 +117,7 @@ technician_help_retry: |-
 repair_help_health: |-
   Inspect incidents, failed cards, current runs and samples.
 repair_help_documents: |-
-  Project YAML. Supply project and op: open, validate, compare, format, status, updates or merge. Preview only.
+  Preview project YAML with project and op (open, validate, compare, format, status, updates or merge). For compare and merge set file to project or workflow without the .yaml extension. To preview a draft, send both texts in files under project and workflow. Format also requires config.
 repair_help_configure: |-
   Save a tested project repair. Supply project, current revision from configuration and exactly one of changes (complete top-level settings to replace), config (full object) or files (both YAML documents). Includes merge generators and checks. Returns the saved revision.
 repair_help_repairs: |-
@@ -138,6 +142,34 @@ repair_help_retain: |-
   id and assessment of an earlier fix for this version.
 
 # Repair Service follow-up guidance
+repair_file: |-
+  Set file to project or workflow without the .yaml extension.
+repair_files: |-
+  Supply both YAML texts in files under project and workflow.
+repair_operation: |-
+  Choose an op listed by help for documents.
+repair_conflicts: |-
+  Resolve every merge conflict before saving.
+repair_setting: |-
+  Check the file and spelling.
+repair_yaml: |-
+  Check indentation, quotes and field names.
+repair_git: |-
+  Check Git on the Hermes computer.
+repair_merge_failed: |-
+  Check file size and encoding.
+repair_markers: |-
+  Check the YAML files before merging.
+repair_format: |-
+  Review the draft.
+repair_field: |-
+  Supply concise, nonblank text within this limit.
+repair_project: |-
+  Choose a project that includes the upstream repository.
+repair_state_key: |-
+  Supply exactly these fields in key with text or numeric values.
+repair_state_value: |-
+  Check the current value with state.inspect and supply a different value of the required type.
 repair_state_object: |-
   Choose an object from state.inspect
 repair_state_fields: |-
@@ -292,6 +324,8 @@ tool_require_closed: |-
   Select require_closed for issues with merge evidence
 tool_priority: |-
   Choose an integer priority from -9999 to 9999
+tool_report: |-
+  Discuss the plan on the original task. The Architect handles revisions.
 tool_pipeline: |-
   Select an existing pipeline
 tool_step: |-

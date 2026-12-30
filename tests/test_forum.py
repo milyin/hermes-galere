@@ -849,10 +849,14 @@ def test_invalid_staff_override_preserves_chat_and_recovers(tmp_path, monkeypatc
     assert "Restored policy" in chat and "Profile addition" in chat and "staff-v1.yaml" not in chat
 
 
-def registered_error(lab, profile):
+def registered_handler(lab, profile):
     ctx = Mock()
     staff.register_tool(ctx, resolver=lambda: (lab.service, profile))
-    handler = ctx.register_tool.call_args.kwargs["handler"]
+    return ctx.register_tool.call_args.kwargs["handler"]
+
+
+def registered_error(lab, profile):
+    handler = registered_handler(lab, profile)
 
     def error(action, **data):
         response = json.loads(handler(dict(action=action, data=data)))
@@ -950,4 +954,101 @@ def test_stale_settings_follow_ups_use_callers_scope(tmp_path, monkeypatch, role
                 "documents", project=lab.project, op="merge", file="workflow", revision=stale["revision"]
             ) == ("Configuration changed while you were editing. " + version + " files")
         assert lab.tool("configuration") == current
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+def test_registered_repair_validation_and_retries(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    profile = member(lab, "RepairService").profile
+    card = lab.create()
+    handler = registered_handler(lab, profile)
+
+    def call(action, **data):
+        response = json.loads(handler(dict(action=action, data=data)))
+        assert response["ok"], response
+        return response["result"]
+
+    error = registered_error(lab, profile)
+    docs = dict(project=lab.project)
+    help_text = call("help")["actions"]["documents"]
+    assert "file" in help_text and "project or workflow without" in help_text
+    assert "project or workflow without" in error("documents", op="compare", **docs)
+    saved = call("documents", **docs)
+
+    def edit(version):
+        keys = (
+            "repair_help_documents",
+            "repair_file",
+            "repair_files",
+            "repair_operation",
+            "repair_yaml",
+            "repair_conflicts",
+            "repair_setting",
+            "repair_field",
+            "repair_state_key",
+            "repair_state_value",
+            "forum_text",
+            "forum_type",
+            "repair_project",
+        )
+        install_overrides(lab, **{key: f"{version} {key}" for key in keys})
+
+    edit("Reserved")
+    lab.operator("forum.create", body="@RepairService investigate")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active("RepairService")["id"])
+    edit("Interactive")
+    for version in ("Reserved", "Interactive"):
+        assert call("help")["actions"]["documents"] == version + " repair_help_documents"
+        for op in ("compare", "merge"):
+            for bad in ({}, {"file": "project.yaml"}, {"file": "workflow.yaml"}):
+                assert error("documents", op=op, **docs, **bad) == (
+                    "Invalid file selector. " + version + " repair_file"
+                )
+            for name in ("project", "workflow"):
+                result = call("documents", op=op, file=name, **docs)
+                if op == "compare":
+                    assert not result["changes"]
+                else:
+                    assert not result["conflicts"] and result["text"] == saved["files"][name]
+        assert (
+            error("documents", op="unknown", **docs)
+            == f"Unknown document operation. {version} repair_operation"
+        )
+        assert (
+            error("documents", op="validate", files={}, **docs)
+            == f"Invalid files mapping. {version} repair_files"
+        )
+        for text, key in (
+            ("version: 1\nlabel: [", "repair_yaml"),
+            ("version: 1\nunknown: true", "repair_setting"),
+            ("<<<<<<< Project", "repair_conflicts"),
+        ):
+            draft = dict(saved["files"], project=text)
+            message = error("documents", op="validate", files=draft, **docs)
+            assert message.startswith("project.yaml · Line ") and message.endswith(f"{version} {key}")
+        assert call("documents", **docs) == saved
+        for title in ("", "x" * 201):
+            assert (
+                error("prepare", title=title) == f"title requires 1 to 200 characters. {version} repair_field"
+            )
+        assert error("prepare", title="Wrong source", source="hermes-agent", **docs).endswith(
+            version + " repair_project"
+        )
+        record = call("prepare", title=version + " investigation")
+        assert call("repairs", id=record["id"])["title"] == version + " investigation"
+        assert error("state.inspect", kind="cards", key={}) == (
+            f"Required key fields for cards · id. {version} repair_state_key"
+        )
+        target = dict(kind="cards", key={"id": card})
+        view = call("state.inspect", **target)
+        assert view["card"] == card
+        assert error(
+            "state.propose", **target, revision=view["revision"], reason="Test", changes={"priority": "wrong"}
+        ) == (f"priority is unchanged or has the wrong type. {version} repair_state_value")
+        assert error("forum.list", unread=1) == f"unread requires true or false. {version} forum_type"
+        assert error("forum.create") == f"body requires 1 to 8,000 characters. {version} forum_text"
+        body = "@Operator " + version
+        topic = call("forum.create", body=body)
+        assert call("forum.read", topic=topic)["posts"][0]["body"] == body
         monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

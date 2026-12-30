@@ -253,6 +253,8 @@ Edit `github_repository` for a repository absent from the project and `github_gr
 
 When verification stops, use `github_targets` for changed assessment targets and `github_child` for an open required task. Use `github_history` for an unavailable comparison, `github_merge_history` for a branch that moved during verification, `github_discussion` for a changed task and `github_reopen` for an earlier close request. Conflict filenames are bounded separately. The tool preserves the revisions, routing outcome and complete next step.
 
+A scheduled GitHub Manager normally reads `cards` first. The scan records what changed and routes the card for reassessment. For example, a moved target leaves “The integrated revision changed.” in the card reason. A direct `confirm` refusal adds the caller’s `github_targets` instructions. A reserved turn keeps its saved wording and chat uses the current project wording.
+
 Use `project_reload` for a stale configuration save. Repair Service takes its own `project_reload` and `repair_reload` (stale document requests) from the installation file.
 
 Keep the role and general Forum policy in **Project base prompts**. Use **Team → Edit** for profile additions and **Schedules** for a job's own prompt. Each applies once. A direct chat uses the current project settings and receives no turn-specific GitHub commands.
@@ -273,6 +275,10 @@ repair_review: |-
 All three slots receive the same assigned ID. Keep each declared slot once. For YAML conflicts, `repair_merge` takes one `{{case}}` containing the untrusted files and marked conflicts. The only output is a draft. Review it and explicitly save to change the project. Tool permissions, the first read, review scope and the emergency stop remain enforced by Galère.
 
 The tool keeps observed facts separate from editable next steps. For example, a stale close reports “A new reply arrived.” Set `forum_stale` to change what Staff should do next, or `forum_closed` to explain how to continue after closure. These entries apply across profiles. Use `repair_state_topic` for a malformed `state.apply` call and `repair_upstream_topic` for an unknown upstream review. Follow-up guidance uses the same reserved or interactive version as action help, including when a separate process performs the action.
+
+For Repair Service, edit `repair_help_documents` for the YAML preview instructions and `repair_file` for an invalid selector. Both `compare` and `merge` use the extensionless keys `project` and `workflow`. For example, `{"action":"documents","data":{"project":"demo","op":"compare","file":"workflow"}}` compares the saved workflow. To compare a draft, add both YAML strings in `data.files`. A preview leaves project Git unchanged.
+
+Use `repair_field` for an invalid repair title or evidence field, `repair_state_key` for missing object keys and `forum_text` for a missing or oversized message. The tool supplies the field names and limits even when you change the instructions.
 
 A failed automatic installation retains the candidate and its evidence. Edit `repair_rebuild` for build verification failures, `repair_release` for a release check in progress and `repair_changed` for a changed plugin. Galère also supplies `repair_retry_install` for a fresh installation attempt or `repair_retry_replacement` for a replacement. Keep `{{replaces}}` once in the latter so the tool identifies the original repair.
 

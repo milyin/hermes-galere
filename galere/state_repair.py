@@ -41,7 +41,7 @@ def _read(tx, kind, key):
         or set(key) != set(keys)
         or any(type(v) not in (str, int, float) for v in key.values())
     ):
-        raise Error("Supply the exact object key fields " + ", ".join(keys))
+        raise FollowUp("repair_state_key", f"Required key fields for {kind} · {', '.join(keys)}.")
     if kind == "cards":
         key = {"id": tx.card_id(key["id"])}
     where = " AND ".join(name + "=?" for name in keys)
@@ -103,7 +103,7 @@ def _validate(tx, row, view, changes):
         else:
             valid = isinstance(value, str) or (value is None and field in {"thread", "url"})
         if not valid or value == old:
-            raise Error("Supply a changed value of the correct type for " + field)
+            raise FollowUp("repair_state_value", f"{field} is unchanged or has the wrong type.")
     if kind == "projects" and changes.get("paused", 0) not in (0, 1):
         raise FollowUp("repair_state_paused")
     if kind == "schedules" and "expression" in changes:

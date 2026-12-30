@@ -40,7 +40,7 @@ from .github import (
     reference,
     signed_by,
 )
-from .prompt_templates import FollowUp
+from .prompt_templates import FollowUp, diagnostic
 from .store import Error, encode
 
 
@@ -1081,7 +1081,8 @@ class Manager:
         try:
             issue, report = self._verify_landing(row, heads)
         except (InvalidAgreement, roadmap.Reassess) as exc:
-            self._outcome(row, "stale", str(exc))
+            reason = diagnostic(exc)
+            self._outcome(row, "stale", reason or "The recorded approval is no longer valid.")
             raise
         if not issue:
             self._outcome(row, "pending", "Every accepted PR must land on its configured target.")

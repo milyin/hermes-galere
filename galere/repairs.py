@@ -9,7 +9,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from . import VERSION, activation, forum, host
-from .prompt_templates import FollowUp, installed
+from .prompt_templates import FollowUp, diagnostic, installed
 from .safe_text import public
 from .store import Error, encode
 
@@ -75,7 +75,7 @@ def _git(folder, *args, raw=False, patch=None, index=None):
 def _field(data, key, limit=4000):
     text = data.get(key)
     if not isinstance(text, str) or not text.strip() or len(text) > limit:
-        raise Error("Supply a concise " + key)
+        raise FollowUp("repair_field", f"{key} requires 1 to {limit:,} characters.")
     return public(text.strip())
 
 
@@ -273,7 +273,7 @@ class RetainedRepair(FollowUp):
     def __init__(self, record, cause):
         self.replaces = record["details"].get("replaces")
         self.cause = cause
-        fact = cause.fact if isinstance(cause, FollowUp) else str(cause)
+        fact = diagnostic(cause)
         super().__init__(
             "repair_retry_replacement" if self.replaces else "repair_retry_install",
             f"{fact} Candidate {record['id']} was retained for reference.",

@@ -58,16 +58,16 @@ CREATE INDEX IF NOT EXISTS forum_turn ON forum_deliveries(run);
 """
 
 
-def _text(value, label, limit):
+def _text(value, field, limit):
     if not isinstance(value, str) or not (1 <= len(value.strip()) <= limit) or "\0" in value:
-        raise Error(f"Supply {label} of 1 to {limit:,} characters.")
+        raise FollowUp("forum_text", f"{field} requires 1 to {limit:,} characters.")
     return public(value.strip())
 
 
 def _url(value):
     if not value:
         return None
-    text = _text(value, "a link", 2048)
+    text = _text(value, "url", 2048)
     try:
         parts = urlsplit(text)
         if parts.scheme in {"http", "https"} and parts.hostname and parts.username is None:
@@ -234,10 +234,10 @@ def _validate(data):
     # before they can select a project, filter another member's posts or bind SQL.
     for field in ("project", "invite_project", "card", "repair", "run", "topic", "query", "url"):
         if field in data and not isinstance(data[field], str):
-            raise Error(f"Supply {field} as text.")
+            raise FollowUp("forum_type", f"{field} requires text.")
     for field in ("mine", "unread"):
         if field in data and type(data[field]) is not bool:
-            raise Error(f"Use true or false for {field}.")
+            raise FollowUp("forum_type", f"{field} requires true or false.")
 
 
 def _limit(data, default):
@@ -276,7 +276,7 @@ def listing(tx, data, actor=OPERATOR, scope="", *, attention=False):
         params.append(before)
     query = data.get("query", "")
     if query:
-        query = _text(query, "a search term", 200).lower()
+        query = _text(query, "query", 200).lower()
         clauses.append("""(instr(lower(t.title),?) OR instr(lower(c.name),?) OR instr(lower(t.card),?) OR EXISTS (
                         SELECT 1 FROM forum_posts s WHERE s.topic=t.id AND instr(lower(s.body),?)))""")
         params.extend([query] * 4)
@@ -410,7 +410,7 @@ def _seen(tx, row, actor, through):
 
 def _title(value, body):
     if not isinstance(value, str) or value.strip():
-        return _text(value, "a topic title", 180)
+        return _text(value, "title", 180)
     # Derive a stable subject before the duplicate check, without a model call
     # inside the write transaction. Skip addressing at the start of the post.
     text = body
@@ -422,7 +422,7 @@ def _title(value, body):
 
 def _create(tx, data, actor, scope):
     project = scope or data.get("project", "")
-    body = _text(data.get("body"), "a message", 8000)
+    body = _text(data.get("body"), "body", 8000)
     title = _title(data.get("title", ""), body)
     if project:
         tx.project(project)
@@ -484,10 +484,10 @@ def write(tx, action, data, profile=None):
         through = data.get("through", expected)
         if type(through) is not int or through != row["latest"]:
             raise FollowUp("forum_stale", "A new reply arrived.")
-        note = _text(data["body"], "a closing note", 8000) if data.get("body", "") != "" else ""
+        note = _text(data["body"], "body", 8000) if data.get("body", "") != "" else ""
         _post(tx, topic, actor, note, closing=True)
     elif action == "forum.reply":
-        body = _text(data.get("body"), "a message", 8000)
+        body = _text(data.get("body"), "body", 8000)
         invite = data.get("invite_project")
         mentions = _handles(actor, row["project"] or invite, data, body)
         if invite:

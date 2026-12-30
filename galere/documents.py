@@ -61,7 +61,7 @@ GROUPS = {"project": PROJECT, "workflow": WORKFLOW}
 
 def file_name(name):
     if name not in FILES:
-        raise Error("Choose project.yaml or workflow.yaml.")
+        raise prompt_templates.FollowUp("repair_file", "Invalid file selector.")
     return name + ".yaml"
 
 
@@ -156,7 +156,9 @@ def _load(name, text):
     checked(text)
     if marker := MARKER.search(text):
         line = text.count("\n", 0, marker.start()) + 1
-        raise Error(f"{label} · Line {line} · Resolve every merge conflict before saving.")
+        raise prompt_templates.FollowUp(
+            "repair_conflicts", f"{label} · Line {line} · Unresolved merge conflict."
+        )
     try:
         yaml = _yaml()
         obj = yaml.load(text)
@@ -176,8 +178,10 @@ def _load(name, text):
         for key in obj:
             if key != "version" and key not in GROUPS[name]:
                 line = obj.lc.key(key)[0] + 1
-                raise Error(f"Line {line} · Unknown setting. Check the file and spelling.")
+                raise prompt_templates.FollowUp("repair_setting", f"{label} · Line {line} · Unknown setting.")
         return obj, _tree(obj)
+    except prompt_templates.FollowUp:
+        raise
     except Error as exc:
         raise Error(f"{label} · {exc}") from None
     except (
@@ -194,7 +198,7 @@ def _load(name, text):
         mark = getattr(exc, "problem_mark", None)
         here = f"Line {mark.line + 1}, column {mark.column + 1} · " if mark else ""
         kind = "Duplicate key" if "duplicate" in type(exc).__name__.lower() else "Invalid YAML"
-        raise Error(f"{label} · {here}{kind}. Check indentation, quotes and field names.") from None
+        raise prompt_templates.FollowUp("repair_yaml", f"{label} · {here}{kind}.") from None
 
 
 def installed(name):
@@ -309,7 +313,7 @@ def _location(roots, path, message):
 
 def _pair(files):
     if not isinstance(files, dict) or set(files) != set(FILES):
-        raise Error("Supply project.yaml and workflow.yaml together.")
+        raise prompt_templates.FollowUp("repair_files", "Invalid files mapping.")
     roots, values = {}, {}
     for key in FILES:
         roots[key], values[key] = _load(key, files[key])
@@ -549,14 +553,14 @@ def merge(name, ours, base, template):
                 timeout=10,
             )
         except (OSError, subprocess.TimeoutExpired):
-            raise Error("Could not run git merge-file. Check Git on the Hermes computer.") from None
+            raise prompt_templates.FollowUp("repair_git", "Could not run git merge-file.") from None
     # merge-file reports the conflict count (capped at 127), or a negative
     # error status converted by the shell to 255.
     if not 0 <= proc.returncode <= 127:
-        raise Error("Git could not merge the template. Check file size and encoding.")
+        raise prompt_templates.FollowUp("repair_merge_failed", "Git could not merge the template.")
     result = checked(proc.stdout.decode())
     if bool(proc.returncode) != bool(MARKER.search(result)):
-        raise Error("Unexpected Git conflict markers. Check the YAML files before merging.")
+        raise prompt_templates.FollowUp("repair_markers", "Unexpected Git conflict markers.")
     if name == "workflow" and not proc.returncode and result != ours:
         changes = workflow_updates(ours, base, template)
         return _review_edits(ours, result, [path for path, edited in changes.items() if edited])
@@ -612,16 +616,18 @@ def edit(store, data):
         }
     files = data.get("files", saved)
     if not isinstance(files, dict) or set(files) != set(FILES):
-        raise Error("Supply both YAML files.")
+        raise prompt_templates.FollowUp("repair_files", "Invalid files mapping.")
     if op == "format":
         cfg = Project.parse(data["config"])
         files = render(cfg, files)
         actual = parse(files)
         if actual != cfg:
-            raise Error("Could not display this configuration as YAML. Review the draft.")
+            raise prompt_templates.FollowUp("repair_format", "Could not display this configuration as YAML.")
         return {"files": files}
     if op == "validate":
         return {"config": parse(files)}
+    if op not in ("compare", "merge"):
+        raise prompt_templates.FollowUp("repair_operation", "Unknown document operation.")
     name = data.get("file")
     label = file_name(name)
     text = checked(files[name])
@@ -632,11 +638,9 @@ def edit(store, data):
             "template": diff(bases[name], template, "Previous template", "Installed template"),
             "local": diff(template, text, "Installed template", "Draft " + label),
         }
-    if op == "merge":
-        parse(files)
-        merged = merge(name, text, bases[name], template)
-        return {"text": merged, "template": digest(template), "conflicts": len(CONFLICT.findall(merged))}
-    raise Error("Choose status, updates, open, validate, format, compare or merge.")
+    parse(files)
+    merged = merge(name, text, bases[name], template)
+    return {"text": merged, "template": digest(template), "conflicts": len(CONFLICT.findall(merged))}
 
 
 CONFLICT = re.compile(

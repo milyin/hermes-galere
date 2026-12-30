@@ -23,7 +23,7 @@ from .github import (
     signed,
     signed_by,
 )
-from .prompt_templates import FollowUp
+from .prompt_templates import FollowUp, diagnostic
 from .store import Error, encode
 
 
@@ -50,7 +50,7 @@ def marker(label):
 def _field(lines, name):
     values = [s.split(":", 1)[1].strip() for s in lines if s.lower().startswith(name + ":")]
     if len(values) != 1:
-        raise Error(f"Give the plan one {name} field.")
+        raise Error(f"The plan requires exactly one {name} field.")
     return values[0]
 
 
@@ -58,13 +58,13 @@ def parse(cfg, source, issue, note):
     lines = [line.strip() for line in note["body"].splitlines()]
     priority = _field(lines, "priority")
     if not re.fullmatch(r"[1-9][0-9]{0,3}", priority):
-        raise Error("Give each plan a priority from 1 to 9999, highest first.")
+        raise Error("Plan priority must be an integer from 1 to 9999.")
     children, open_items = [], []
     for line in lines:
         if re.match(r"(?:[-+*]|\d+[.)])\s+\[[ xX]?\]", line):
             match = re.match(r"(?:[-+*]|\d+[.)])\s+\[([ xX])\]\s+(\S+)", line)
             if not match:
-                raise Error("Start each plan checkbox with a full task URL.")
+                raise Error("A plan checkbox is missing its leading task URL.")
             child = canonical(cfg, match[2], "issues")
             if child == source or child in children:
                 raise Error("A plan cannot list itself or repeat a task.")
@@ -294,7 +294,7 @@ def assessment(manager, run, result, original=None):
     if reason := obstacle(manager, plan, heads):
         if "lookup failed" in plan.get("external", {}).values():
             raise Unavailable("Waiting for the subtask lookup.")
-        plan.update(candidate=None, status="tracking", target_result="incomplete", target_reason=str(reason))
+        plan.update(candidate=None, status="tracking", target_result="incomplete", target_reason=reason.fact)
     return plan
 
 
@@ -422,7 +422,7 @@ def observe(manager, row, issue, heads, *, verify=False):
     except Error as exc:
         # A malformed replacement cannot silently discharge the previous list.
         plan = dict(old, candidate=None, status="tracking") if old else {}
-        reason = str(exc)
+        reason = diagnostic(exc)
     states = outcomes(manager, plan, verify=verify) if plan else {}
     if plan:
         if old.get("revision") == plan["revision"] and old.get("assessed_at"):
@@ -432,23 +432,26 @@ def observe(manager, row, issue, heads, *, verify=False):
             plan["candidate"] = None
         if old.get("candidate") and row["phase"] not in {"tracking", "blocked", "stalled", "invalid"}:
             if old["candidate"] != plan["candidate"]:
-                reason = "The objective or its evidence changed. Assess the current requirements."
+                reason = "The objective or its evidence changed."
             else:
                 if row["phase"] in {"approval", "verify"}:
                     url = row["links"].get("report")
                     report = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
                     if report:
                         observed = closure(issue, report, manager.operator)
-                reason = obstacle(
+                problem = obstacle(
                     manager,
                     plan,
                     heads,
                     completed=_completed(row, observed, manager.operator),
                     scoped_review=report is not None and _scoped_review(row, issue, manager.operator),
                 )
+                # Card observations outlive the caller's turn and have no prompt scope.
+                if problem:
+                    reason = problem.fact
     elif old and not reason:
-        reason = "The signed plan is missing. Publish a current assessment."
-    return dict(plan=plan, subtasks=states, report=report, closure=observed, reason=str(reason))
+        reason = "The signed plan is missing."
+    return dict(plan=plan, subtasks=states, report=report, closure=observed, reason=reason)
 
 
 def _sync(manager, row, issue, heads):
@@ -488,7 +491,7 @@ def _sync(manager, row, issue, heads):
             key = "review-" + row["id"]
             review = tx.option(key, {})
             if not matches_review(review, report, plan):
-                reason = "The independent review changed. Request another review."
+                reason = "The independent review changed."
             elif fresh["phase"] == "approval" and observed != review.get("closure"):
                 tx.set_option(key, {**review, "closure": observed})
         if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):
