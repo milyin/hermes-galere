@@ -1,4 +1,4 @@
-const GALERE_BUILD = "c761b44a08b5c7cf";
+const GALERE_BUILD = "e71ac45c4f0cc783";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -488,6 +488,8 @@ function revealFocus(event) {
 }
 function Sheet({ name, heading, close, children, footer, wide = false, inspecting = false, quiet = false }) {
   const ref2 = useRef();
+  const closeButton = useRef();
+  const onSheetFocus = useFocusFallback(closeButton);
   const { pending, recovery } = useApp();
   useLayoutEffect(() => {
     const previous = document.activeElement;
@@ -552,9 +554,10 @@ function Sheet({ name, heading, close, children, footer, wide = false, inspectin
         "aria-modal": "true",
         "aria-label": name,
         ref: ref2,
+        onFocus: onSheetFocus,
         tabIndex: -1
       },
-      /* @__PURE__ */ React.createElement("div", { className: "gl-sheet-top" }, /* @__PURE__ */ React.createElement("h2", null, heading || name), inspecting ? /* @__PURE__ */ React.createElement("button", { type: "button", className: "gl-btn ghost", "aria-label": "Close log", onClick: close }, /* @__PURE__ */ React.createElement(Icon, { name: "close" })) : /* @__PURE__ */ React.createElement(Button, { tone: "ghost", "aria-label": "Close", icon: "close", onClick: close })),
+      /* @__PURE__ */ React.createElement("div", { className: "gl-sheet-top" }, /* @__PURE__ */ React.createElement("h2", null, heading || name), inspecting ? /* @__PURE__ */ React.createElement("button", { ref: closeButton, type: "button", className: "gl-btn ghost", "aria-label": "Close log", onClick: close }, /* @__PURE__ */ React.createElement(Icon, { name: "close" })) : /* @__PURE__ */ React.createElement(Button, { ref: closeButton, tone: "ghost", "aria-label": "Close", icon: "close", onClick: close })),
       !inspecting && /* @__PURE__ */ React.createElement(Message, { quiet }),
       /* @__PURE__ */ React.createElement("div", { className: "gl-sheet-body", tabIndex: recovery ? 0 : void 0, onFocus: revealFocus }, children),
       footer && /* @__PURE__ */ React.createElement("footer", null, footer)
@@ -574,7 +577,7 @@ function EditSheet({ name, dirty, close, save, action, disabled, wide, children 
     children
   );
 }
-function useListFocus(fallback) {
+function useFocusFallback(fallback) {
   const focused = useRef();
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected) return;
@@ -2080,7 +2083,7 @@ function Projects() {
   const { state, go, open } = useApp();
   const [filters, change] = useState5({});
   const filterButton = useRef4();
-  const onListFocus = useListFocus(filterButton);
+  const onListFocus = useFocusFallback(filterButton);
   const rows = state.projects.filter(
     (p) => (!filters.status || filters.status === (p.paused ? "paused" : "enabled")) && matchesSearch(filters.query || "", p.name, ...state.boards[p.id].resources.flatMap((r) => [r.name, r.branch]))
   );
@@ -3727,7 +3730,7 @@ function Cards() {
     query,
     boardQuery
   });
-  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton);
+  const onListFocus = useFocusFallback(searching ? toolbarSearch : filterButton);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
   function applyToolbarSearch(value, target = toolbarSearch) {
     target.current.focus();
@@ -5365,7 +5368,7 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project, run
   const stats = { ...data, disk, runningOnly };
   const [selected, select] = useState9();
   const [group, showGroup] = useState9();
-  const onTaskFocus = useListFocus(runningFilter);
+  const onTaskFocus = useFocusFallback(runningFilter);
   return /* @__PURE__ */ React11.createElement(React11.Fragment, null, list ? /* @__PURE__ */ React11.createElement(TimelineList, { stats, projects, select }) : /* @__PURE__ */ React11.createElement(
     TimelineGraph,
     {

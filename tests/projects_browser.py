@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 from galere import runs
 from galere.cards import finish
 
+from .fake import ISSUE
 from .usability import hold_reply, run_browser_tasks
 
 
@@ -220,6 +221,91 @@ def check_project_focus(w, handbook, row):
         check_paused(True)
         if width == 1280:
             reset()
+
+
+def check_card_actions(w):
+    """Retry a blocked step without losing the keyboard inside or outside the card."""
+    home = w.home
+    project = home.create(name="Beacon", label="beacon", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    title = "Measure callback latency"
+    home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
+    keyboard = w.page.keyboard
+    row = w.root.locator(".gl-card-table .gl-name", has_text=title)
+    retry = w.button("Retry step")
+    close = w.button("Close")
+
+    def open_blocked(shortcut):
+        home.engine.dispatch()
+        home.finish("blocked", reason="Continue with the remaining 24 pairs.")
+        w.button("Refresh").press("Enter")
+        w.project_list()
+        w.button(f"{shortcut} · Beacon · 1").press("Enter")
+        row.press("Enter")
+        expect(retry).to_be_visible()
+
+    def delay_action(button):
+        tab_to(keyboard, button)
+        delayed = hold_reply(w, "detail")
+        keyboard.press("Enter")
+        w.page.wait_for_function("held => held.value", arg=delayed)
+        expect(button).to_be_focused()
+        return delayed
+
+    for width, height in ((1280, 860), (320, 610)):
+        w.page.set_viewport_size(dict(width=width, height=height))
+        for shortcut in ("Open cards", "Blocked or waiting"):
+            open_blocked(shortcut)
+            tab_to(keyboard, retry)
+            keyboard.press("Enter")
+            expect(retry).to_have_count(0)
+            if shortcut == "Blocked or waiting":
+                w.has("No cards match this view.")
+            visible_focus(close)
+            if shortcut == "Open cards":
+                w.audit("card-retry-focus" if width == 1280 else "card-retry-phone")
+            keyboard.press("Escape")
+            visible_focus(row if shortcut == "Open cards" else w.button("Filter"))
+            expect(w.field("Project")).to_have_value(project)
+
+        # A refresh removes the confirmation's opener while the card is inert.
+        open_blocked("Open cards")
+        delayed = delay_action(w.button("Take control"))
+        tab_to(keyboard, w.button("Track as umbrella"))
+        keyboard.press("Enter")
+        cancel = w.button("Cancel")
+        tab_to(keyboard, cancel)
+        delayed.evaluate("held => held.release()")
+        resume = w.button("Return to workflow")
+        expect(resume).to_be_visible()
+        visible_focus(cancel)
+        keyboard.press("Escape")
+        visible_focus(close)
+        tab_to(keyboard, resume)
+        keyboard.press("Enter")
+        expect(retry).to_be_visible()
+
+        # Respect focus moved before the retry's new details arrive.
+        delayed = delay_action(retry)
+        edit = w.button("Edit priority")
+        tab_to(keyboard, edit, "Shift+Tab")
+        delayed.evaluate("held => held.release()")
+        expect(retry).to_have_count(0)
+        visible_focus(edit)
+        keyboard.press("Enter")
+        priority = w.field("Priority")
+        priority.fill("10000")
+        w.button("Save priority").press("Enter")
+        expect(priority).to_have_attribute("aria-invalid", "true")
+        visible_focus(priority)
+        keyboard.press("Escape")
+        w.button("Discard changes").press("Enter")
+        visible_focus(edit)
+        keyboard.press("Escape")
+        visible_focus(row)
+
+    home.service.projects.pause(project, True)
 
 
 def check_running_focus(w):
@@ -892,6 +978,7 @@ def scenarios(w):
 
     w.page.keyboard.press("Escape")
 
+    check_card_actions(w)
     check_running_focus(w)
 
     # The slot is occupied before claim and released before verification retries.

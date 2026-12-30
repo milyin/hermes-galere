@@ -619,6 +619,8 @@ export function revealFocus(event) {
 
 export function Sheet({ name, heading, close, children, footer, wide = false, inspecting = false, quiet = false }) {
   const ref = useRef()
+  const closeButton = useRef()
+  const onSheetFocus = useFocusFallback(closeButton)
   const { pending, recovery } = useApp()
   useLayoutEffect(() => {
     const previous = document.activeElement
@@ -690,16 +692,17 @@ export function Sheet({ name, heading, close, children, footer, wide = false, in
         aria-modal="true"
         aria-label={name}
         ref={ref}
+        onFocus={onSheetFocus}
         tabIndex={-1}
       >
         <div className="gl-sheet-top">
           <h2>{heading || name}</h2>
           {inspecting ? (
-            <button type="button" className="gl-btn ghost" aria-label="Close log" onClick={close}>
+            <button ref={closeButton} type="button" className="gl-btn ghost" aria-label="Close log" onClick={close}>
               <Icon name="close" />
             </button>
           ) : (
-            <Button tone="ghost" aria-label="Close" icon="close" onClick={close} />
+            <Button ref={closeButton} tone="ghost" aria-label="Close" icon="close" onClick={close} />
           )}
         </div>
         {!inspecting && <Message quiet={quiet} />}
@@ -731,9 +734,9 @@ export function EditSheet({ name, dirty, close, save, action, disabled, wide, ch
   )
 }
 
-// A refresh can remove the focused row before or after its sheet closes.
-// Leave focus with the sheet or any other control the user has moved to.
-export function useListFocus(fallback) {
+// A refresh can remove a focused action or row, even while another sheet
+// covers it. Wait until this surface is active and respect any new focus.
+export function useFocusFallback(fallback) {
   const focused = useRef()
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected) return
