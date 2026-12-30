@@ -385,6 +385,9 @@ def validate_base(name, text):
     try:
         _, values = _load(name, text)
         required = set(GROUPS[name])
+        if name == "project":
+            # Saved project bases predating this opt-in still accompany format 4 workflows.
+            required.remove("mergeability_analysis")
         if name == "workflow":
             if values["version"] == 1:
                 required.remove("prompt_templates")

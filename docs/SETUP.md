@@ -130,6 +130,8 @@ Check the last task with `hermes galere-local --status` or `--status --json`. It
 
 `hermes galere-local --list --http-only` verifies that the local service answers. An [optional Linux CPU runner](../contrib/ollama-cpu/README.md) can use the installed Qwen weights directly when loopback is unavailable. It is installed separately, stays local and reports `backend: cpu`. Use `--http-only` to exclude it. A failure during generation never triggers a second backend.
 
+See [Ollama instructions](CONFIGURATION.md#ollama-instructions) to change the standalone system prompt or edit a project’s system, tool and final reply instructions.
+
 **Project Workers** use the normal GitHub App, checkouts, slots and validation rules. [Select Ollama in Team](PIPELINES.md#choose-a-model-and-instructions). Read-only Workers can analyze the supplied instructions, links and recent commit subjects. They cannot follow links or publish. Enable **Allow shell commands** only for trusted projects and tools. A shell-enabled routine can run one script and report what it observed. Card sessions can make up to 12 tool turns. Commands run under the gateway account with its file and network access and the Worker's scoped App identity. A command can incur external charges, as can other Workers and Staff. Leave shell access off for text processing.
 
 For a small machine, start with one Worker slot. Watch `ollama ps` during a run to see CPU and GPU placement. Shorten long assignments if the model reaches its context limit.

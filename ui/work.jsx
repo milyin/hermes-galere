@@ -1821,6 +1821,68 @@ function NextAction({ row, queued, terminal }) {
   )
 }
 
+export function QuietHost({ row, run }) {
+  const { act, close } = useApp()
+  const [busy, setBusy] = useState('')
+  const [pinned, setPinned] = useState(false)
+  const [cpus, setCpus] = useState('')
+  const [peak, setPeak] = useState('')
+  const ids = cpus.split(',').map((part) => part.trim())
+  const validIds = ids.length <= 64 && ids.every((id) => /^\d+$/.test(id) && Number(id) <= 65535)
+  const validBusy = busy > 0 && busy <= 65536
+  const validPeak = peak !== '' && peak >= 0 && peak < 100
+  const submit = () => {
+    const limits = { max_busy_cpus: busy }
+    if (pinned) limits.per_cpu = { ids: ids.map(Number), max_percent: peak }
+    act('card.quiet_host', { project: row.project, card: row.id, run, limits }, close)
+  }
+  return (
+    <Sheet
+      name="Wait for a quiet host"
+      close={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button tone="primary" disabled={!validBusy || (pinned && (!validIds || !validPeak))} onClick={submit}>
+            Start waiting
+          </Button>
+        </>
+      }
+    >
+      <div className="gl-stack">
+        <b>{cardLabel(row)}</b>
+        <p>{row.reason}</p>
+        <p>
+          Use this only when CPU load is the sole blocker. After a quiet two-second sample, Galère
+          resumes the same session with its saved work. The original benchmark rules still apply.
+        </p>
+        <Input
+          label="Maximum busy CPUs"
+          note="Use the total across the host. For example, 1 means 12.5% overall on eight logical CPUs."
+          type="number" step="any" min={0} max={65536} value={busy} onChange={setBusy}
+          error={busy !== '' && !validBusy && 'Enter a value above 0 and at most 65536.'}
+        />
+        <Check checked={pinned} onChange={setPinned}>Also check individual CPUs</Check>
+        {pinned && (
+          <>
+            <Input
+              label="Logical CPU IDs"
+              note="Enter up to 64 IDs separated by commas."
+              value={cpus} onChange={setCpus}
+              error={cpus && !validIds && 'Use up to 64 whole numbers from 0 to 65535.'}
+            />
+            <Input
+              label="Maximum use per selected CPU (%)"
+              type="number" step="any" min={0} max={100} value={peak} onChange={setPeak}
+              error={peak !== '' && !validPeak && 'Enter a percentage from 0 up to but excluding 100.'}
+            />
+          </>
+        )}
+      </div>
+    </Sheet>
+  )
+}
+
 export function RestartCard({ row, restart }) {
   const { act, close } = useApp()
   const [step, setStep] = useState('')
@@ -2110,6 +2172,11 @@ export function CardSheet({ card, target }) {
         )}
         {!held && !row.run && row.stop && (
           <Button onClick={() => send('retry')}>Retry step</Button>
+        )}
+        {data.quiet_host_run && (
+          <Button onClick={() => open('quietHost', { row, run: data.quiet_host_run })}>
+            Wait for a quiet host
+          </Button>
         )}
         {!held && !row.source && !row.stop && row.destination?.wait === 'delivery' && (
           <>

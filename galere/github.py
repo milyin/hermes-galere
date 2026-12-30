@@ -132,6 +132,14 @@ class GitHubResponseError(Error):
         super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
 
 
+def read_status(exc):
+    """Classify a failed GitHub observation for intake and prerequisite refresh."""
+    if isinstance(exc, GitHubResponseError):
+        retry = exc.status in {408, 429} or exc.status >= 500
+        return "retry" if retry else "unavailable"
+    return "retry" if isinstance(exc, Unavailable) else "inconsistent"
+
+
 def request(client, method, path, token, body=None, *, deadline=None):
     if not path.startswith("/") or ".." in path.split("/"):
         raise Error("Invalid GitHub endpoint")
@@ -596,6 +604,17 @@ def manager_commands(env, names):
     }
 
 
+def integrated(gh, repo, commit, heads):
+    """Keep the exact destination used to prove each merge for the final branch check."""
+    name = repo["name"]
+    if name not in heads:
+        heads[name] = gh.target(repo)
+    head = heads[name]
+    if not head:
+        raise Unavailable("Waiting for the configured delivery target.")
+    return commit == head or gh.advanced(name, commit, head, require_comparison=True)
+
+
 class GitHub:
     """Only configured repositories can receive an installation token."""
 
@@ -653,9 +672,12 @@ class GitHub:
             raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
         return comparison
 
-    def advanced(self, repo, base, head):
+    def advanced(self, repo, base, head, *, require_comparison=False):
         """Check that the reviewed commit is still integrated after the branch moved."""
-        return self.comparison(repo, base, head).get("status") == "ahead"
+        comparison = self.comparison(repo, base, head)
+        if require_comparison and not comparison:
+            raise Unavailable("GitHub could not confirm the target history.")
+        return comparison.get("status") == "ahead"
 
     def open_issues(self, repo):
         label = quote(self.cfg["label"], safe="")
@@ -671,10 +693,12 @@ class GitHub:
             raise Error("A pull request cannot be the intake source")
         return record
 
-    def issue(self, url):
+    def issue(self, url, *, verify_counts=False):
         record = self.issue_record(url)
         repo, _, number = reference(self.cfg, url, "issues")
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
+        if verify_counts and "comments" in record and len(record["comments_log"]) != record["comments"]:
+            raise Unavailable("The discussion changed while reading comments.")
         return record
 
     def pull_record(self, url):
@@ -712,19 +736,25 @@ class GitHub:
             return events[0].get("timestamp")
         return None
 
-    def close(self, url):
+    def close(self, url, *, before_write=None):
         repo, _, number = reference(self.cfg, url, "issues")
-        if self.issue(url)["state"] == "closed":
-            return
+        issue = self.issue(url, verify_counts=True)
+        if issue["state"] == "closed":
+            return issue
+        if before_write:
+            before_write(issue)
         try:
             self.api(repo["name"], f"issues/{number}", "PATCH", {"state": "closed"})
         except Error:
             # GitHub might have performed the write despite a lost response.
-            if self.issue(url)["state"] != "closed":
+            issue = self.issue(url, verify_counts=True)
+            if issue["state"] != "closed":
                 raise
-            return
-        if self.issue(url)["state"] != "closed":
-            raise Error("GitHub did not confirm closure")
+            return issue
+        issue = self.issue(url, verify_counts=True)
+        if issue["state"] != "closed":
+            raise Unavailable("GitHub did not confirm closure")
+        return issue
 
     def label(self, url, label):
         repo, _, number = reference(self.cfg, url, "issues")

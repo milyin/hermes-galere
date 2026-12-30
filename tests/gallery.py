@@ -170,11 +170,33 @@ def quiet_host(w, folder):
     title = "Measure callback latency"
     home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
     home.engine.dispatch()
-    home.finish(
-        "blocked",
-        reason="Eight pairs met the load limits. Continue with the remaining 24 pairs.",
-        quiet_host={"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}},
-    )
+    home.finish("blocked", reason="Eight pairs met the load limits. Continue with the remaining 24 pairs.")
+    w.click("Refresh")
+    w.click("Portside")
+    w.click("Blocked or waiting 1")
+    w.button("Open card " + title).press("Enter")
+    w.click("Wait for a quiet host")
+    expect(w.button("Start waiting")).to_be_disabled()
+    w.field("Maximum busy CPUs").fill("1")
+    expect(w.button("Start waiting")).to_be_enabled()
+    w.field("Also check individual CPUs").check()
+    w.field("Maximum use per selected CPU (%)").fill("10")
+    w.field("Logical CPU IDs").fill("1,")
+    expect(w.button("Start waiting")).to_be_disabled()
+    w.field("Logical CPU IDs").fill("1, 5")
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.page.set_viewport_size(dict(width=1280, height=640))
+    w.audit("blocked-quiet-host")
+    w.dialog("Wait for a quiet host").screenshot(path=folder / "blocked-quiet-host.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("blocked-quiet-host-phone")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.click("Start waiting")
+    dialog = w.dialog("Card PORT-1")
+    expect(dialog).to_contain_text("Logical CPUs 1, 5")
+    expect(w.button("Wait for a quiet host")).to_have_count(0)
+    w.close()
     home.now += 60
     with patch(
         "galere.scheduler.logical_cpu_load", return_value=dict(enumerate([50, 25, 30, 30, 50, 40, 10, 5]))
@@ -182,8 +204,6 @@ def quiet_host(w, folder):
         home.engine.dispatch()
     assert not home.pending
     w.click("Refresh")
-    w.click("Portside")
-    w.click("Blocked or waiting 1")
     w.contains("Waiting for quiet host")
     w.button("Open card " + title).press("Enter")
     dialog = w.dialog("Card PORT-1")
@@ -984,7 +1004,11 @@ def pipeline_guide(w, folder):
     w.page.mouse.move(1, 1)
     w.audit("team")
     conditional = w.root.locator(".gl-panel").filter(has_text="Conditional prompts")
-    for key, name in (("quiet_host", "conditional-prompts"), ("conflict_review", "conflict-review")):
+    for key, name in (
+        ("quiet_host", "conditional-prompts"),
+        ("conflict_review", "conflict-review"),
+        ("ollama_after_tool", "ollama-prompts"),
+    ):
         w.field("Template").select_option(key)
         w.page.evaluate("document.activeElement?.blur()")
         conditional.screenshot(path=folder / (name + ".png"))

@@ -264,7 +264,7 @@ Select **Blocked or waiting** in **Projects** or **Overview** to see [stalled an
 - At **Delivery decision**, check the latest revision and [approve or request changes](#approval-and-delivery). At **Proposal decision**, [reply to the Architect](#decide-what-to-do-with-a-report). For **Wait for subtasks** or **Whole goal decision**, open the [umbrella plan](#umbrella-issues).
 - For [**Verifying reply**](images/verifying-reply.png), open the card and check the run log. Galère saved the reply and freed the Worker slot. During each GitHub retry the card stays in **Overview → Blocked or waiting** and **Cards → Filter → Run state → Verifying reply**. The **Stats → Timeline → Tasks** row shows the same status. Once verification succeeds, the card moves on without another Worker turn.
 - For [**Waiting for quiet host**](#wait-for-a-quiet-host), check the last CPU sample. Galère resumes automatically.
-- For **Blocked**, read the reason and answer any linked question at its source before retrying. For **Stalled**, compare recent choices and replies. Resolve the cause and use **Retry step** to reset the [visit count](PIPELINES.md#stop-repeated-work). For **Invalid pipeline**, inspect the captured step and have the [Technician](TEAM.md#technician) check the configuration.
+- For **Blocked**, read the reason and answer any linked question at its source before retrying. If CPU contention is the only obstacle, you can [wait for a quiet host](#wait-for-a-quiet-host). For **Stalled**, compare recent choices and replies. Resolve the cause and use **Retry step** to reset the [visit count](PIPELINES.md#stop-repeated-work). For **Invalid pipeline**, inspect the captured step and have the [Technician](TEAM.md#technician) check the configuration.
 - Finish an operator conversation with **Return to workflow**. Choose **Unpark** to allow parked work to resume.
 
 Use **Forum → New topic** on a card to ask Staff for help. Existing conversations are listed on the card. [Reply in Forum](FORUM.md#answer-a-question) to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.
@@ -272,6 +272,12 @@ Use **Forum → New topic** on a card to ask Staff for help. Existing conversati
 ### Wait for a quiet host
 
 A benchmark can run out of quiet time partway through a comparison. For example, the Developer saves eight qualifying pairs in a draft PR and [requests a quiet host](PIPELINES.md#request-a-quiet-host). You can leave the card alone. Find it under **Overview → Blocked or waiting** or **Cards → Filter → Step interruption → Waiting for quiet host**. Open it to see the limits, the last sample and where work stopped.
+
+If the Worker returned **Blocked** without requesting a wait, read **Last result** first. When CPU contention is the only obstacle, choose **Wait for a quiet host** beside **Retry step**. Enter the benchmark’s host limit in busy CPU equivalents. For a pinned benchmark, select **Also check individual CPUs** and enter the logical CPU IDs and the maximum percentage for each. Choose **Start waiting**.
+
+![An operator sets a host limit of one busy CPU and a 10% limit on CPUs 1 and 5](images/blocked-quiet-host.png)
+
+The action is available on an idle, unheld card when the saved Worker choice allows a [quiet-host request](PIPELINES.md#request-a-quiet-host), even if the original instructions omitted that example. A linked question keeps the action unavailable. The card keeps its captured workflow, session, working files, links and continuation instructions. You can enable the wait without restarting the card or editing the workflow.
 
 ![A benchmark waiting for CPU use to fall, with eight pairs saved and no active Worker](images/quiet-host.png)
 

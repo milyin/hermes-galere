@@ -180,7 +180,7 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `4` | File format of `workflow.yaml`. [Versions 1–3 remain readable](#upgrading-an-existing-workflow). |
+| `version` | Integer `5` | File format of `workflow.yaml`. [Versions 1–4 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
@@ -239,15 +239,36 @@ A Reviewer who returns `{}` gets a correction at `/status`. In **Workflow → Te
 
 The **correction** template combines the safe field path and the selected guidance. Other entries cover missing publications, invalid JSON, workspace checks and changed approval. Edit **resend** to change how a Worker checks for earlier work after an interruption. Its `{{request}}` slot gets the current ID. Card retries get a new ID and scheduled corrections keep the reserved ID. Editing these instructions leaves the retry budget, publication checks and approval rules in force.
 
+### Ollama instructions
+
+A scheduled checklist can give the model one shell command. To ask for a summary of incomplete items after that command, open **Workflow → Team → Conditional prompts** and select **ollama after tool**. Keep `{{reply}}` for the final answer format and `{{task}}` for the original assignment. Choose **Save changes**. The next reservation in this project gets the new wording. A job already reserved finishes with its earlier instructions.
+
+[![Ollama follow-up editor showing the reply and task slots](images/ollama-prompts.png)](images/ollama-prompts.png)
+
+The same entries appear under `prompt_templates` in **workflow.yaml**. Use these names to follow a turn in order.
+
+| Part of the turn | Entries |
+| --- | --- |
+| System message | `ollama_system`, then `ollama_read_only` or `ollama_shell`, then the matching `ollama_read_only_reply` or `ollama_shell_reply`. For operator conversation `ollama_dialogue` replaces the reply instruction. |
+| User message | `ollama_history` wraps the current request when the session has earlier turns. The Worker prompt uses `git_history` for available read-only commit summaries and `dialogue` for operator conversation. |
+| Scheduled routine | `ollama_task`, then `ollama_reply` for read-only work or `ollama_plan` for one script. After the script the model sees the result and `ollama_after_tool` containing `ollama_reply`. |
+| Shell on a card, in dialogue or during project planning | `ollama_tool` describes the shell. The optional CPU runner receives the tool signature in `ollama_cpu_tools` at the end of the system message. After 12 commands Galère removes the tool and asks for the final answer with `ollama_limit`. |
+
+Editing text does not grant [shell access](SETUP.md#how-ollama-runs), change command limits or relax reply validation. Both backends run locally. Keep credentials and private histories out of templates.
+
+**Standalone tasks** use a separate [installation system prompt](../galere/prompts/ollama-v1.md). To replace it, save a private UTF-8 file named `ollama-v1.md` beside the Galère database in the default Hermes profile’s `plugin-data/galere` directory. Use 1–32,000 characters with no slots. Keep the instructions for `answer` and the `ready` and `blocked` statuses. An invalid override stops reservation. Remove the override to restore the packaged default. Each `hermes galere-local` task captures this text on reservation, even with multiple projects. It has no project or shell access.
+
 ### Upgrading an existing workflow
 
-Workflows in versions 1–3 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 4` in the same draft.
+Workflows in versions 1–4 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 5` in the same draft.
 
 Version 2 added `prompt_templates.quiet_host`. Version 3 added editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
 
 If you edited the last line of a version 2 workflow, Git may mark your quiet-host text and the incoming corrections as a conflict. Keep your `quiet_host` text and the new entries starting with `resend`. Remove the conflict markers and validate the draft before saving.
 
-Version 4 adds editable Worker instructions, including defaults for blank goals and new operations. Versions 1–3 use the [archived 0.9 wording](../galere/prompts/0.9/worker.yaml) for these entries. Saved quiet-host guidance and corrections take precedence. Existing goals, base prompts, operations and scheduled contracts keep their saved text. Local changes to the earlier Python code cannot be recovered from a project file.
+Version 4 added editable Worker instructions, including defaults for blank goals and new operations. Versions 1–3 use the [archived 0.9 wording](../galere/prompts/0.9/worker.yaml) for these entries. Saved quiet-host guidance and corrections take precedence. Existing goals, base prompts, operations and scheduled contracts keep their saved text. Local changes to the earlier Python code cannot be recovered from a project file.
+
+Version 5 adds the Ollama instructions above. Older workflows, snapshots and pending jobs use the [archived Ollama wording](../galere/prompts/0.9/ollama.yaml) until a new version applies. Standalone reservations that predate capture use the packaged version 1 system text. Galère cannot recover private edits to an older runner or plugin.
 
 Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 

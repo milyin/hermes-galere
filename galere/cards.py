@@ -909,6 +909,45 @@ def return_delivery(tx, row, conflict):
     tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
 
 
+def quiet_host_run(tx, row):
+    """Offer the operator the same choice the captured Worker result allowed."""
+    snap = row["snapshot"]
+    if (
+        row["phase"] != "blocked"
+        or row["hold"]
+        or row["links"].get("question")
+        or not snap
+        or not current(row).get("worker")
+    ):
+        return None
+    # A cycle can replace a Worker block without changing the step or phase.
+    event = tx.one(
+        """SELECT run,details FROM events WHERE card=? AND kind IN ('pipeline.transition','plan.cycle')
+           ORDER BY seq DESC LIMIT 1""",
+        row["id"],
+    )
+    if not event or not event["run"]:
+        return None
+    details = event["details"]
+    choices = protocol.contract(snap, external=bool(row["source"]))
+    if (
+        details.get("generation") == row["generation"]
+        and details.get("revision") == snap["revision"]
+        and details.get("pipeline") == snap["active"]
+        and details.get("step") == snap["state"]
+        and choices.get(details.get("result"), {}).get("quiet_host")
+    ):
+        return event["run"]
+    return None
+
+
+def _wait_for_host(tx, row, limits, run=None):
+    # Give the outgoing turn time to release the host before measuring.
+    wait = dict(limits=limits, after=tx.at + 60)
+    tx.set_option("quiet-host-" + row["id"], wait)
+    tx.event("host.wait", row["project"], card=row["id"], run=run, **wait)
+
+
 def advance(
     tx,
     row,
@@ -973,10 +1012,7 @@ def advance(
         phase = "quiet_host" if quiet_host else "blocked"
         change(tx, row, phase=phase, links=refs, reason=reason, failures=0, purpose="task", feedback=feedback)
         if quiet_host:
-            # Give the outgoing turn time to release the host before measuring.
-            wait = dict(limits=quiet_host, after=tx.at + 60)
-            tx.set_option("quiet-host-" + row["id"], wait)
-            tx.event("host.wait", row["project"], card=row["id"], run=run, **wait)
+            _wait_for_host(tx, row, quiet_host, run)
         elif refs.get("question"):
             forum.automatic(
                 tx,
@@ -1345,6 +1381,14 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         if not active:
             raise Error("This card has no active Worker")
         runs.cancel(tx, active, action)
+    elif action == "quiet_host":
+        run = quiet_host_run(tx, row)
+        if not run or run != data.get("run"):
+            raise Error("Refresh the card and choose a blocked Worker result without an operator question.")
+        limits = protocol.quiet_host_limits(data.get("limits"))
+        change(tx, row, phase="quiet_host")
+        _wait_for_host(tx, row, limits)
+        return card
     elif action == "retry":
         if row["phase"] not in STOPS:
             raise Error("This step is not waiting for a retry")

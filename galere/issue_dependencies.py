@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .github import canonical, linked, reference
+from .github import canonical, integrated, linked, read_status, reference
 from .store import Error
 
 
@@ -106,10 +106,7 @@ def observe(manager, url, merge, pulls, heads):
         commit = pull.get("merge_commit_sha")
         if not commit:
             return dict(status="Waiting for a confirmed merge commit", obstacle=link, problem="retry")
-        if name not in heads:
-            heads[name] = gh.target(repo)
-        head = heads[name]
-        if commit != head and not gh.advanced(name, commit, head):
+        if not integrated(gh, repo, commit, heads):
             return dict(
                 status=f"Merge commit missing from {name} · {branch}", obstacle=link, problem="inconsistent"
             )
@@ -118,7 +115,7 @@ def observe(manager, url, merge, pulls, heads):
     return dict(verified=True, targets=targets, commits=commits, status="Completed and merged")
 
 
-def refresh(manager, card=None):
+def refresh(manager, card=None, *, heads=None):
     """Deduplicate shared prerequisites per scan. Never hold a write lock over GitHub reads."""
     with manager.store.transaction(read=True) as tx:
         rows = tx.all(
@@ -128,7 +125,9 @@ def refresh(manager, card=None):
             card,
             card,
         )
-    heads, checks = {}, {}
+    if heads is None:
+        heads = {}
+    checks, problems = {}, {}
     for row in rows:
         previous = row["settings"]
         updated = {}
@@ -138,11 +137,14 @@ def refresh(manager, card=None):
             if request not in checks:
                 try:
                     checks[request] = observe(manager, url, merge, pulls, heads)
-                    # Retry classification belongs to the scan, not the saved dependency.
-                    checks[request].pop("problem", None)
-                except Error:
-                    checks[request] = dict(status="GitHub lookup failed · check links and access")
+                except Error as exc:
+                    checks[request] = dict(
+                        status="GitHub lookup failed · check links and access", problem=read_status(exc)
+                    )
             updated[url] = dict(merge=merge, pulls=pulls, **checks[request])
+            # Retry classification belongs to this scan, not the saved dependency.
+            if problem := updated[url].pop("problem", None):
+                problems.setdefault((row["id"], row["generation"]), {})[url] = problem
         if updated == previous:
             continue
         with manager.store.transaction("GitHubManager") as tx:
@@ -154,6 +156,7 @@ def refresh(manager, card=None):
                 and tx.card(row["id"])["generation"] == row["generation"]
             ):
                 save(tx, row["id"], updated)
+    return problems
 
 
 def evidence(cfg, raw, targets):
