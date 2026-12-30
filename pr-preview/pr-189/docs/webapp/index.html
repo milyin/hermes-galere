@@ -95,7 +95,8 @@
         <article class=""><h1 id="find-your-way-around-the-webapp">Find your way around the WebApp</h1>
 <p>Open <strong>Galère</strong> in the Hermes sidebar. On your first visit, complete <a href="/hermes-galere/pr-preview/pr-189/docs/setup/#prerequisites">Prerequisites</a>. Use <strong>Set up GitHub App</strong> in the table to give Galère a bot identity. Once the checks pass, choose <strong>Connect a project</strong> to <a href="/hermes-galere/pr-preview/pr-189/docs/connect/#enter-repository-details">add a repository</a> or <strong>Restore backup</strong> to <a href="/hermes-galere/pr-preview/pr-189/docs/backup/#7-back-up-or-restore-configuration">recover a configuration</a>. The other project pages appear after you connect.</p>
 <h2 id="what-belongs-to-a-project">What belongs to a project?<a class="permalink" href="#what-belongs-to-a-project" aria-label="Link to What belongs to a project?">#</a></h2>
-<p>The menu stays the same across the installation.</p>
+<p>Choose a project at the top of the WebApp. For example, select <strong>Portside</strong> in <strong>Cards</strong>, then open <strong>Merge Queues</strong> or <strong>Stats</strong> to follow the same project. <strong>Projects</strong> opens Portside’s <strong>Overview</strong>. Choose <strong>All projects</strong> to see the list again.</p>
+<p>The selector is dimmed in <strong>Forum</strong> and the installation’s <strong>Settings</strong>. Your choice is still there when you return. Forum has its own filters for project and installation topics.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -106,11 +107,11 @@
 <tbody>
 <tr>
 <td><strong>Projects</strong></td>
-<td>Compare repository branches, open cards, Worker slots, approvals and blocked work. Select a count to inspect it. Pause or start automation on the same row.</td>
+<td>Compare branches, open cards, active Workers, ready work, dependencies, merges and blocks. Select a count to inspect it. Pause or start automation on the same row.</td>
 </tr>
 <tr>
 <td><strong>Cards</strong></td>
-<td>Search the combined board. Use <strong>Filter → Project</strong> to narrow the list or tree.</td>
+<td>Browse the selected project’s list or tree. <strong>Search all cards</strong> looks across projects.</td>
 </tr>
 <tr>
 <td><a href="/hermes-galere/pr-preview/pr-189/docs/cards/#merge-queues"><strong>Merge Queues</strong></a></td>
@@ -130,12 +131,14 @@
 </tr>
 </tbody>
 </table></div>
-<p><a href="/hermes-galere/pr-preview/pr-189/docs/images/projects.png"><img src="/hermes-galere/pr-preview/pr-189/docs/images/projects.png" alt="Three projects with their repositories, Worker slots, decisions and automation controls" width="1280" height="750" loading="lazy"></a></p>
-<p>Select a name in <strong>Projects</strong> to open its five tabs. <strong>Overview</strong> shows decisions and progress. <strong>Cards</strong> stays within that project. <strong>Merge Queues</strong> shows its branches, including any shared work. <strong>Workflow</strong> defines the team, operations, pipelines and schedules. The project’s <strong>Settings</strong> tab contains its resources, access rules, backup and YAML. Use <strong>All projects</strong> to return to the list.</p>
-<p>Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.</p>
+<p><a href="/hermes-galere/pr-preview/pr-189/docs/images/projects.png"><img src="/hermes-galere/pr-preview/pr-189/docs/images/projects.png" alt="Three projects with their repositories, Worker slots, decisions and automation controls" width="1280" height="835" loading="lazy"></a></p>
+<p>In <strong>Projects</strong>, choose a project in the header or select its name in the list. Both open <strong>Overview</strong>, which shows decisions and progress. Its six counts match the project row. Choose a count to open <strong>Cards</strong> or <strong>Merge Queues</strong>, or <strong>Stats · Worker slots</strong> for running tasks. <strong>Workflow</strong> defines the team, operations, pipelines and schedules. The project’s <strong>Settings</strong> tab contains its resources, access rules, backup and YAML. Use <strong>All projects</strong> to return to the list.</p>
+<p>Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. If you switch projects with unsaved edits, choose <strong>Cancel</strong> to keep the draft and the original project.</p>
 <p>The top-level <strong>Settings</strong> page applies across projects. Use <strong>System</strong> to check prerequisites, start or stop Galère and change machine limits. <strong>Services</strong> manages the shared Technician and Repair Service profiles. <strong>Repairs</strong> lists proposed fixes and controls publication. Open <strong>Updates</strong> to <a href="/hermes-galere/pr-preview/pr-189/docs/maintenance/#verify-an-update">update Galère</a> and review each project’s prompts and templates. The last tab, <strong>Developer settings</strong>, controls text selection in this browser.</p>
 <h2 id="is-this-the-right-project">Is this the right project?<a class="permalink" href="#is-this-the-right-project" aria-label="Link to Is this the right project?">#</a></h2>
-<p>Use <strong>Projects → Filter</strong> to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the <a href="/hermes-galere/pr-preview/pr-189/docs/images/project-navigation.png">project name beside the tabs</a> before editing. In <a href="/hermes-galere/pr-preview/pr-189/docs/images/stats-navigation.png">Stats</a>, the project selector applies to all six tabs. Choose <strong>All projects</strong> to compare them. In narrow panes, controls wrap onto more lines.</p>
+<p>In <strong>Projects</strong>, choose <strong>All projects</strong>, then <strong>Filter</strong> to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the <a href="/hermes-galere/pr-preview/pr-189/docs/images/project-navigation.png">project name beside the tabs</a> before editing. In <a href="/hermes-galere/pr-preview/pr-189/docs/images/stats-navigation.png">Stats</a>, the project selector applies to all six tabs. Choose <strong>All projects</strong> to compare them. In narrow panes, controls wrap onto more lines.</p>
+<p>If you pause a project while <strong>Automation</strong> is set to <strong>Not paused</strong>, its row disappears and focus returns to <strong>Filter</strong>. Press Enter, change <strong>Automation</strong> to <strong>Paused</strong> and press Escape to find it again. Your search stays in place. Starting the project removes it from <strong>Paused</strong> and returns focus to <strong>Filter</strong> when you close the startup dialog.</p>
+<p><a href="/hermes-galere/pr-preview/pr-189/docs/images/project-filter-focus.png"><img src="/hermes-galere/pr-preview/pr-189/docs/images/project-filter-focus.png" alt="Filter has keyboard focus after pausing the last matching project" width="320" height="610" loading="lazy"></a></p>
 <p>Use <strong>Logs</strong> at the top for <a href="/hermes-galere/pr-preview/pr-189/docs/schedules/#diagnostic-log">recent checks and background operations</a>. In a dialog, <strong>View diagnostic log</strong> opens matching entries. Close the log to return to the same draft or progress checklist.</p>
 <p>The status beside <strong>Docs</strong> belongs to the whole installation. Select it to open <strong>Settings → System</strong>. The status beside the project name applies just to that project.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -177,11 +180,19 @@
 <li>Choose <strong>Read proposal and reply</strong> to <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#decide-what-to-do-with-a-report">discuss an investigation</a>. Reply on the issue. Approving the plan lets the team apply it and close the investigation.</li>
 <li>For a local patch proposal, open its Forum topic and choose <strong>View repair record</strong>. Review the <a href="/hermes-galere/pr-preview/pr-189/docs/maintenance/#review-a-local-repair">test results and rollback plan</a> before installing it.</li>
 </ul>
-<p><a href="/hermes-galere/pr-preview/pr-189/docs/images/overview.png"><img src="/hermes-galere/pr-preview/pr-189/docs/images/overview.png" alt="Overview of a simulated project showing pending decisions and two busy Worker slots" width="1280" height="1188" loading="lazy"></a></p>
+<p><a href="/hermes-galere/pr-preview/pr-189/docs/images/overview.png"><img src="/hermes-galere/pr-preview/pr-189/docs/images/overview.png" alt="Overview of a simulated project showing pending decisions and two busy Worker slots" width="1280" height="1208" loading="lazy"></a></p>
 <h2 id="where-is-my-task">Where is my task?<a class="permalink" href="#where-is-my-task" aria-label="Link to Where is my task?">#</a></h2>
-<p>For approved PRs, open <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#merge-queues">Merge Queues</a> to check the destination, order and current run. Use the project tab to narrow the list to its repositories.</p>
+<p>In <strong>Projects</strong> or a project’s <strong>Overview</strong>, <strong>Open cards</strong> counts all work except parked and closed cards. Every open card appears in at least one of the next five groups. The counts can overlap. For example, an approved card waiting on a prerequisite appears in both <strong>Merging</strong> and <strong>Dependencies</strong>.</p>
+<ul>
+<li><strong>Processing</strong> opens the cards with a Worker turn reserved or in progress. <strong>Stats · Worker slots</strong> opens the <a href="/hermes-galere/pr-preview/pr-189/docs/images/running-cards.png">timeline with running tasks expanded</a>. Scheduled jobs can occupy slots without a card.</li>
+<li><strong>Ready to start</strong> lists cards eligible for a Worker. A paused project, a full set of slots or a machine limit can delay dispatch.</li>
+<li><strong>Dependencies</strong> lists cards waiting on other work. Choose <strong>Tasks</strong> for ordinary prerequisites, including issues awaiting intake, or <strong>Umbrellas</strong> for <a href="/hermes-galere/pr-preview/pr-189/docs/images/planning.png">goals waiting on subtasks</a>. An umbrella waiting on five subtasks counts once.</li>
+<li><strong>Merging</strong> opens the project’s <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#merge-queues">merge queues</a> with each PR’s destination, position and current run.</li>
+<li><strong>Blocked or waiting</strong> groups cards by reason. Choose <strong>Stalled</strong> to <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#check-what-needs-attention">inspect repeated steps</a>, <strong>Awaiting approval</strong> for decisions, or another reason to see just those cards. <strong>Pending checks</strong> means a local workflow check can advance on a scheduler pass. <strong>Outside project queue</strong> means the approved targets no longer match the project’s branches.</li>
+</ul>
+<p>You can also look up a task directly.</p>
 <ol>
-<li>In <strong>Overview</strong>, select <strong>Open cards</strong> for current work, <strong>Awaiting approval</strong> for results or plans awaiting your decision, or <strong>Blocked or waiting</strong> for tasks with an obstacle. <strong>Worker slots</strong> opens <strong>Stats</strong>.</li>
+<li>Select <strong>Open cards</strong> to see <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#find-cards-by-workflow-details">the project’s current work</a>.</li>
 <li>In <strong>Cards</strong>, use <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#find-a-card-by-name-or-issue-number"><strong>Search all cards</strong></a> to find a name, issue number, title, ID or link. It ignores filters and includes closed and parked work. Clear the field to restore your view. Use <strong>Filter</strong> to search within that view.</li>
 <li>Open a card. Check its <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#understand-a-cards-status">workflow details</a>, links and prerequisites. While a card waits to start, <strong>Preview</strong> shows what it would run now. Once work begins, expand <strong>Current route</strong> to see the <a href="/hermes-galere/pr-preview/pr-189/docs/pipelines/#change-a-running-pipeline">captured pipeline</a>, the current step and each result. Expand <strong>Instructions</strong> to check the saved Worker, model and prompts. A transferred card also shows its original route. Under <strong>Sessions and runs</strong>, choose <strong>View log</strong> to read an agent’s work. <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#talk-to-a-worker">Take control</a> only if you intend to hold the card and send a message.</li>
 <li>If there is no card, check the <a href="/hermes-galere/pr-preview/pr-189/docs/cards/#intake-label">issue’s label and author</a>. Open <strong>Stats → Runs and skips → Filter</strong> and choose <code>intake</code> in <strong>Scheduled job</strong>. A new check can take several minutes.</li>
@@ -285,7 +296,7 @@
 </table></div>
 <p>The <strong>Docs</strong> link and linked terms open the public documentation separately. You can leave a setup form open while you read. Help links carry no project or form values. Remove private details from anything you share.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/e5dc1576e402cf00a69774f398baf1370e8f5435/docs/WEBAPP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/de11baf401c702154b9d9be2f1bc8b3eef3bd822/docs/WEBAPP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-189/docs/first-issue/"><span>Previous</span>Your first issue</a><a href="/hermes-galere/pr-preview/pr-189/docs/cards/"><span>Next</span>Cards and approvals</a>
         </nav>
