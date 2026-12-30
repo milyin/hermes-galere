@@ -696,9 +696,11 @@ def earlier_workflow(current, version):
     if version == 1:
         return header
     templates = templates.split("\n  # Project managers.")[0].rstrip() + "\n"
-    if version == 5:
+    if version == 6:
         return header + "\nprompt_templates:" + templates
-    start = "  # Shared Worker instructions" if version == 4 else "  # Conditional choice guidance."
+    start = {5: "  # Local Ollama instructions", 4: "  # Shared Worker instructions"}.get(
+        version, "  # Conditional choice guidance."
+    )
     templates = templates[templates.index(start) :]
     if version == 2:
         templates = templates.split("\n  # Corrections and recovery.")[0].rstrip() + "\n"
@@ -755,20 +757,30 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
         assert lab.board()[card]["snapshot"] == before
 
 
-def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path, monkeypatch):
+@pytest.mark.parametrize("version", [3, 4, 5, 6])
+def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path, monkeypatch, version):
     current = documents.installed("workflow")
-    previous = earlier_workflow(current, 5)
+    previous = earlier_workflow(current, version)
+    if version < 6:
+        previous = "".join(
+            line for line in previous.splitlines(keepends=True) if "gh pr create --draft" not in line
+        )
     with monkeypatch.context() as earlier:
         new_templates(earlier, {"workflow": previous})
-        lab = Lab(tmp_path)
+        lab, _, _ = setup(tmp_path)
+        remote = lab.service.projects.remote
 
         def customize(cfg):
             cfg["base_prompts"]["forum"] = "Our Forum policy"
+            cfg["workers"]["Reviewer"]["prompt"] = "Local review"
+            if version == 6:
+                cfg["prompt_templates"]["reply_draft_delivery"] = "Our draft correction"
             cfg["prompt_templates"]["reply_status"] = "Our choices · {{choices}}"
 
         change(lab, customize)
         history = History(lab.store, lab.project)
         old_revision = history.revision()
+        saved = history.files()
         with lab.store.transaction() as tx:
             old = lab.engine._reserve(tx, lab.project, "GitHubManager", job="intake")
             tx.execute(
@@ -778,9 +790,14 @@ def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path,
     new_templates(monkeypatch, {"workflow": current.replace("End this pass", "Finish the assignment")})
     lab.boot()
     assert history.revision() == old_revision
-    assert edit(lab, "updates")["changed"] == [
-        "prompt_templates." + k for k in sorted(prompt_templates.MANAGERS)
-    ]
+    lab.service.projects.remote = remote
+    assert history.files() == saved
+    assert prompt_templates.workflow_version(config(lab)["config"]["prompt_templates"]) == version
+    added = prompt_templates.PROJECT.keys() - prompt_templates.WORKFLOWS[version].keys()
+    changes = ["prompt_templates." + k for k in sorted(added)]
+    if version < 6:
+        changes.insert(0, "operations.develop")
+    assert edit(lab, "updates")["changed"] == changes
     draft = edit(lab, "merge", file="workflow")
     assert not draft["conflicts"] and "Finish the assignment" in draft["text"]
     assert history.revision() == old_revision
@@ -795,6 +812,16 @@ def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path,
     assert "End this pass" in before and "Finish the assignment" not in before
     assert "Finish the assignment" in after and "End this pass" not in after
     assert "Our Forum policy" in before and "Our Forum policy" in after
+    cfg = config(lab)["config"]
+    assert cfg["workers"]["Reviewer"]["prompt"] == "Local review"
+    assert prompt_templates.workflow_version(cfg["prompt_templates"]) == 7
+    if version == 6:
+        assert cfg["prompt_templates"]["reply_draft_delivery"] == "Our draft correction"
+    assert not lab.operator("sync")
+    restored = lab.service.projects.restore({"apps": cfg["apps"], "backup": {"name": "demo/config"}})
+    copy = History(lab.store, restored)
+    assert copy.files() == history.files()
+    assert copy.files(templates=True) == history.files(templates=True)
 
 
 @pytest.mark.parametrize(

@@ -8,6 +8,7 @@ from . import (
     app_settings,
     cards,
     channel,
+    ci,
     diagnostics,
     documents,
     forum,
@@ -24,7 +25,7 @@ from . import (
     workspace,
 )
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
-from .github import LINK, Apps, GitHub, access_scope, canonical, require_access
+from .github import LINK, Apps, GitHub, access_scope, canonical, deliveries, require_access
 from .manager import Manager
 from .projects import History, Projects, document_text
 from .scheduler import check_scratch, pause_invalid_scratch, set_jobs
@@ -107,6 +108,8 @@ class Service:
         return self.apps.verify(cfg)
 
     def verify_changes(self, project, old, cfg, actor):
+        if actor != "operator" and cfg.get("ignore_failed_ci", False) != old.get("ignore_failed_ci", False):
+            raise Error("Only the operator can change the project CI override.")
         if actor not in {"operator", "RepairService"}:
 
             def commands(config):
@@ -194,6 +197,22 @@ class Service:
             except InvalidFields as exc:
                 return {"error": str(exc)}
             return {"ok": True}
+        if action == "delivery_ci":
+            with self.store.transaction(read=True) as tx:
+                row = tx.card(data["card"])
+                cfg = tx.project(row["project"])["config"]
+            try:
+                urls = deliveries(cfg, row["links"])
+                gh = self.github or GitHub(cfg, self.apps.grants(cfg, "GitHubManager"), self.apps.client)
+            except Error:
+                return {"unavailable": True}
+            pulls = {}
+            for url in urls:
+                try:
+                    pulls[url] = gh.pull_record(url)
+                except Error:
+                    pulls[url] = None
+            return ci.inspect(gh, cfg, pulls)
         if action == "workspace_usage":
             return workspace.usage(self.store, data.get("project", ""), data.get("card", ""))
         if action == "documents":
@@ -507,6 +526,33 @@ class Service:
                 )
                 tx.event("session.input", p, card=row["id"], session=session["id"])
             return row["id"]
+        if action in {"card.read", "card.ci"}:
+            with self.store.transaction("operator") as tx:
+                row = tx.card(data["card"], p)
+                card = row["id"]
+                if row["generation"] != data.get("generation"):
+                    raise Error("This card restarted. Refresh it before changing the decision.")
+                revision = data.get("decision_revision")
+                if type(revision) is not int or revision != tx.option("decision-revision-" + card, 0):
+                    raise Error("This decision changed. Refresh the card before trying again.")
+                if action == "card.read":
+                    if not cards.attention(row) or type(data.get("read")) is not bool:
+                        raise Error("Only cards waiting for your decision can be marked read or unread.")
+                    tx.set_option("read-" + card, data["read"])
+                else:
+                    value = data.get("ignore_failed_ci", ...)
+                    if value is not None and type(value) is not bool:
+                        raise Error("Choose whether to ignore failed CI or use the project default.")
+                    if not cards.ci_choice(row):
+                        raise Error("Choose a GitHub delivery awaiting approval or queued to merge.")
+                    if tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0 AND kind='merge'", card):
+                        raise Error("Wait for the current merge attempt to finish.")
+                    if value is None:
+                        tx.execute("DELETE FROM options WHERE name=?", "ignore-ci-" + card)
+                    else:
+                        tx.set_option("ignore-ci-" + card, value)
+                    tx.event("card.ci", p, card=card, ignore_failed_ci=value)
+                return card
         if action == "card.track":
             with self.store.transaction(read=True) as tx:
                 cfg = tx.project(p)["config"]

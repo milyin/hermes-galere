@@ -31,7 +31,13 @@ def gateway(tmp_path, monkeypatch):
         calls=[],
         secret="",
         installs={},
-        permissions={"contents": "write", "issues": "write", "pull_requests": "write"},
+        permissions={
+            "contents": "write",
+            "issues": "write",
+            "pull_requests": "write",
+            "checks": "read",
+            "statuses": "read",
+        },
         label_status=200,
         umbrella_status=200,
     )
@@ -97,7 +103,9 @@ def install(app=1, **fields):
         "id": 1,
         "app_id": app,
         "suspended_at": None,
-        "permissions": dict(contents="write", issues="write", pull_requests="write"),
+        "permissions": dict(
+            contents="write", issues="write", pull_requests="write", checks="read", statuses="read"
+        ),
         "account": {"login": "private-customer"},
         **fields,
     }

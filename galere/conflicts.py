@@ -38,7 +38,7 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
     branch = repo["branch"]
     parent = pull["base"]
     head = pull["head"]["sha"]
-    if pull["state"] != "open" or pull.get("merged") or pull.get("draft"):
+    if pull["state"] != "open" or pull.get("merged"):
         return
     stacked = parent["ref"] != branch
     if not stacked and pull.get("mergeable") is True and pull.get("mergeable_state") != "dirty":
@@ -68,7 +68,7 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
     if (
         current["state"] != "open"
         or current.get("merged")
-        or current.get("draft")
+        or current.get("draft") != pull.get("draft")
         or current.get("body") != pull.get("body")
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]
@@ -103,49 +103,24 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
 def revise(manager, row, conflict):
     """Commit a verified conflict only if the same decision is still pending."""
     with manager.store.transaction("GitHubManager") as tx:
-        project = tx.project(manager.project)
-        current = tx.card(row["id"], manager.project)
-        manager.check_settings(tx, current)
-        if (
-            project["paused"]
-            or current["hold"]
-            or current["phase"] != "approval"
-            or cards.current(current).get("wait") != "delivery"
-            or any(current[k] != row[k] for k in ("generation", "snapshot", "selection", "links", "source"))
-            or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"])
-        ):
-            raise Error("Delivery decision changed during verification.")
+        current = manager.pending_decision(tx, row)
         cards.return_delivery(tx, current, conflict)
 
 
 def find(manager, card, source, links):
     """Check all current deliveries, independently of the step that led to the decision."""
+    pulls = {}
     for url in deliveries(manager.cfg, links):
+        pulls[url] = None
         try:
             pull = manager.gh.pull_record(url)
             if not linked(pull.get("body"), source):
                 continue
+            pulls[url] = pull
             if conflict := check(manager, card, url, pull):
-                return conflict
+                return conflict, pulls
         except Error:
             # One inaccessible PR must not hide a conflict on another delivery.
             # Confirmation still verifies the complete set.
             continue
-
-
-def reconcile(manager, table):
-    for row in table.values():
-        if (
-            row["phase"] != "approval"
-            or not row["source"]
-            or row["hold"]
-            or row["run"]
-            or cards.current(row).get("wait") != "delivery"
-        ):
-            continue
-        try:
-            if conflict := find(manager, row["id"], row["source"], row["links"]):
-                revise(manager, row, conflict)
-        except Error:
-            # An incomplete scan cannot invalidate the decision. Retry next time.
-            continue
+    return None, pulls

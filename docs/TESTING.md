@@ -116,7 +116,7 @@ The [browser scenario](../tests/planning_browser.py) starts with an existing bre
 
 ### Merge queues
 
-Run `python -m pytest -q tests/test_dispatch.py tests/test_delivery.py tests/test_manager.py`. The queue tests use temporary Git origins and a simulated forge. They cover destination reservations, generated outputs, stale approvals, competing pushes, protected branches, interrupted acknowledgements and recovery across repositories. Delivery tests run real coding CLIs against loopback fixtures, then check the queue’s merge commit without a third model session.
+Run `python -m pytest -q tests/test_dispatch.py tests/test_delivery.py tests/test_manager.py tests/test_ci.py tests/test_conflict_approval.py`. The queue tests use temporary Git origins and a simulated forge. They cover destination reservations, generated outputs, stale approvals, competing pushes, protected branches, interrupted acknowledgements and recovery across repositories. Delivery tests run real coding CLIs against loopback fixtures, then check the queue’s merge commit without a third model session.
 
 Run `python -m tests.queues_browser --chrome /path/to/chrome` and `python -m tests.queues_browser --firefox` to check dispatch, queue order, project filtering and shared pause and resume. At desktop and phone widths the walk follows **Merging** from Projects and Overview. It checks that four PRs on three cards count as three for the owner and zero for a project sharing the branch. It checks the filtered repositories, focus after dismissal, an edit through the log and navigation to the owner’s pipeline. It changes a branch and removes one of two repositories while cards wait on prerequisites, then checks the counts and visible PRs from both entry points. The gallery captures the resulting project rows in `merge-destinations.png`.
 
@@ -196,7 +196,8 @@ python -m tests.layout --firefox
   Use `--screenshots test-results/walk` to capture `card-filter-focus.png` for the [Cards guide](CARDS.md#card-names).
 - At 320 and 1280 pixels the Projects walk retries a blocked step from **Open cards** and **Blocked or waiting**.
   It checks visible focus on **Close** when **Retry step** disappears, then on the original row or **Filter** after one Escape.
-  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**. The walk checks cancellation, validation and return to the surviving opener.
+  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**.
+  The walk checks cancellation, validation and return to the surviving opener.
   Use `--screenshots test-results/walk` to capture `card-retry-focus.png` for the [Cards guide](CARDS.md#retry-park-restart-or-delete).
 - The [Waiting for walk](../tests/waiting_browser.py) follows issue 13 through intake in two repositories at 1280 and 320 pixels.
   It checks keyboard selection, Escape, temporary toolbar search, the Filter query and exact rows after reopening List and Tree, the dependent’s permanent ID and the empty result when the wait ends.

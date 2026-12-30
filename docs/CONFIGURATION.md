@@ -92,6 +92,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `github_card_name` | `issue` or `repository-issue` | Use the issue number by default, or include the repository name before it. See [Card names](CARDS.md#card-names). |
 | `project_scratch_directory` | Absolute folder path, empty | Optional [project scratch directory](#project-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
+| `ignore_failed_ci` | Boolean, `false` | Operator setting for [failed checks at merge](CARDS.md#approval-and-delivery). A card can override either default. Pending or unavailable CI still prevents publication. |
 | `mergeability_analysis` | Boolean, `false` | Let the GitHub Manager [report recurring source conflicts](#recurring-merge-conflicts). |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
@@ -148,7 +149,7 @@ Review the suggestion and add the [intake label](CARDS.md#intake-label) to selec
 
 ## Merge checks and generated files
 
-The [merge queue](CARDS.md#merge-queues) uses the repository App unless you set `identities.MergeQueue` to another App alias. Grant it access to read the issue and write contents and pull requests. The default queue prepares a Git merge locally and asks GitHub to merge the approved head. It leaves the PR branch untouched. A separate local test suite is optional.
+The [merge queue](CARDS.md#merge-queues) uses the repository App unless you set `identities.MergeQueue` to another App alias. Grant it read access to Issues, Checks and Commit statuses and write access to Contents and Pull requests. The default queue prepares a Git merge locally and asks GitHub to merge the approved head. It leaves the PR branch untouched. A separate local test suite is optional.
 
 To rebuild generated files on conflict, first commit the declarations on the destination branch. For example, Galère’s `.gitattributes` groups both UI outputs together.
 
@@ -316,7 +317,9 @@ If you edited the last line of a version 2 workflow, Git may mark your quiet-hos
 
 Version 4 added editable Worker instructions, including defaults for blank goals and new operations. Versions 1–3 use the [archived 0.9 wording](../galere/prompts/0.9/worker.yaml) for these entries. Saved quiet-host guidance and corrections take precedence. Existing goals, base prompts, operations and scheduled contracts keep their saved text. Local changes to the earlier Python code cannot be recovered from a project file.
 
-Version 5 adds the Ollama instructions above. Older workflows, snapshots and pending jobs use the [archived Ollama wording](../galere/prompts/0.9/ollama.yaml) until a new version applies. Standalone reservations that predate capture use the packaged version 1 system text. Galère cannot recover private edits to an older runner or plugin.
+Version 5 added the Ollama instructions above. Older workflows, snapshots and pending jobs use the [archived Ollama wording](../galere/prompts/0.9/ollama.yaml) until a new version applies. Standalone reservations that predate capture use the packaged version 1 system text. Galère cannot recover private edits to an older runner or plugin.
+
+Version 6 added `reply_draft_delivery` under **Workflow → Team → Conditional prompts**. It tells the Developer how to return a PR to draft if it became ready before independent review. Keep the draft instructions in the delivery operation as well. If a bot-owned PR is ready too early on an older workflow, the card [pauses for draft conversion](CARDS.md#approval-and-delivery) without spending automatic retries. Saving the new workflow applies the correction to future cards. Started cards keep their captured instructions.
 
 Version 7 adds the manager entries. Workflows using versions 1 to 6 keep the [archived manager wording](../galere/prompts/0.9/managers.yaml) alongside their own base prompts until you save the update.
 
@@ -415,9 +418,9 @@ These settings apply across projects and stay on this installation. Edit them in
 | `global_slots` | 0 | Maximum simultaneous [Workers on this installation](SCHEDULES.md#worker-slots), including one-off Ollama tasks. Zero disables the shared limit. |
 | `memory_mib` | 1024 | Minimum available memory in MiB, 0 or greater. |
 | `disk_mib` | 2048 | Minimum free disk space in MiB. Below this limit Galère can [park old cards and remove their checkouts](CARDS.md#automatic-parking-when-disk-space-is-low). Zero disables both the disk check and automatic parking. |
-| `codex_allowance_percent` | 0 | Pace Codex starts by the elapsed fraction of each quota window. Zero disables pacing. |
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |
 | `cpu_temperature_c` | 0 | Wait when any available CPU sensor reaches or exceeds this temperature in °C. Zero disables the check. [Stats](SCHEDULES.md#activity-and-stats) still shows readings. |
+| `codex_allowance_percent` | 0 | [Pace Codex starts](SCHEDULES.md#machine-limits) against elapsed quota windows. Use a positive integer, including values above 100. Zero disables pacing. |
 | `retries` | 2 | Resends for a missing or invalid reply, 0–10. |
 | `run_minutes` | 50 | Turn timeout, 1–1440 minutes. |
 | `miss_limit` | 6 | Misses that trigger repair, at least 2. |

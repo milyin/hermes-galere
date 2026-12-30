@@ -506,48 +506,54 @@ def require_access(cfg, report, *, staff=False):
         for app, roles in assignments(cfg, repo)
     ]
     incomplete = FollowUp("github_check_missing", "Some repository checks are missing.")
-    if not report or len(report) != len(expected):
+    if (
+        not report
+        or len(report) != len(expected)
+        or any(
+            item.get("repository") != repo or item.get("identity") != identity
+            for (_, repo, identity, _), item in zip(expected, report)
+        )
+    ):
         if staff:
             raise incomplete
         raise InvalidFields({"prerequisites": str(incomplete)})
     for (index, repo, identity, manager), item in zip(expected, report):
         required = ["app", "permissions", "branch", "operator"] + (["label", "umbrella"] if manager else [])
-        if item.get("repository") != repo or item.get("identity") != identity:
-            if staff:
-                raise incomplete
-            raise InvalidFields({"prerequisites": str(incomplete)})
         for key in required:
             row = item.get("checks", {}).get(key, {})
-            if row.get("status") != "ready":
-                field = {
-                    "operator": "operator",
-                    "branch": f"resources.{index}.branch",
-                    "label": "label",
-                    "umbrella": "umbrella",
-                }.get(key, "prerequisites")
-                if staff:
-                    if "follow_up" in row:
-                        raise FollowUp(row["follow_up"], f"{repo} · {row['fact']}")
-                    if row.get("status") == "missing":
-                        if key == "permissions":
-                            missing = ", ".join(row.get("missing", []))
-                            raise FollowUp("github_permission_gap", f"{identity} on {repo} lacks {missing}.")
-                        guidance = {
-                            "branch": "github_branch",
-                            "operator": "github_login",
-                            "label": "github_label",
-                            "umbrella": "github_umbrella_label",
-                        }
-                        if key in guidance:
-                            value = {
-                                "branch": cfg["resources"][index]["branch"],
-                                "operator": cfg["operator"],
-                                "label": cfg["label"],
-                                "umbrella": UMBRELLA,
-                            }[key]
-                            raise FollowUp(guidance[key], f"{repo} · {key} {value} missing.")
-                    raise FollowUp("github_check_missing", f"{repo} · {key} unverified.")
-                raise InvalidFields({field: row.get("message", str(incomplete))}, checks=report)
+            if row.get("status") == "ready":
+                continue
+            if staff:
+                raise _access_refusal(cfg, index, identity, key, row)
+            field = {
+                "operator": "operator",
+                "branch": f"resources.{index}.branch",
+                "label": "label",
+                "umbrella": "umbrella",
+            }.get(key, "prerequisites")
+            raise InvalidFields({field: row.get("message") or str(incomplete)}, checks=report)
+
+
+def _access_refusal(cfg, index, identity, key, row):
+    """Use evidence from Verify access, never its instructions for the settings form."""
+    resource = cfg["resources"][index]
+    repo = resource["name"]
+    if "follow_up" in row:
+        return FollowUp(row["follow_up"], f"{repo} · {row['fact']}".rstrip(" ·"))
+    if row.get("status") == "missing":
+        if key == "permissions" and row.get("missing"):
+            missing = ", ".join(row["missing"])
+            return FollowUp("github_permission_gap", f"{identity} on {repo} lacks {missing}.")
+        fields = {
+            "branch": ("github_branch", resource["branch"]),
+            "operator": ("github_login", cfg["operator"]),
+            "label": ("github_label", cfg["label"]),
+            "umbrella": ("github_umbrella_label", UMBRELLA),
+        }
+        if key in fields:
+            guidance, value = fields[key]
+            return FollowUp(guidance, f"{repo} · {key} {value} missing.")
+    return FollowUp("github_check_missing", f"{repo} · {key} unverified.")
 
 
 def permission_gaps(roles, grants):
@@ -562,9 +568,13 @@ def permission_gaps(roles, grants):
     elif roles & {"Architect", "Reviewer", "GitHubManager"}:
         expected["contents"] = "read"
     if roles & {"GitHubManager", "Developer", "Reviewer", "Architect", "MergeQueue"}:
-        expected["pull_requests"] = "write" if roles & {"Developer", "MergeQueue"} else "read"
+        expected["pull_requests"] = (
+            "write" if roles & {"Developer", "MergeQueue", "GitHubManager"} else "read"
+        )
+    if roles & {"GitHubManager", "MergeQueue"}:
+        expected.update(checks="read", statuses="read")
     return [
-        f"{key.replace('_', ' ')} ({level})"
+        f"{'commit statuses' if key == 'statuses' else key.replace('_', ' ')} ({level})"
         for key, level in expected.items()
         if grants.get(key) not in {level, "write", "admin"}
     ]
@@ -679,15 +689,22 @@ class GitHub:
             raise MissingGrant(repo)
         return request(self.client, method, f"/repos/{repo}/{path}", token, body)
 
-    def pages(self, repo, path):
+    def pages(self, repo, path, *, key=None):
         sep = "&" if "?" in path else "?"
         result = []
         for n in range(1, 101):
             page = self.api(repo, f"{path}{sep}per_page=100&page={n}")
+            if key:
+                if not isinstance(page, dict) or type(page.get("total_count")) is not int:
+                    raise Unavailable("GitHub did not report the result count.")
+                count = page["total_count"]
+                page = page.get(key)
             if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
                 raise RetryLater("github_lookup", "GitHub returned an incomplete page.")
             result.extend(page)
-            if len(page) < 100:
+            if len(page) < 100 or (key and len(result) == count):
+                if key and len(result) != count:
+                    raise Unavailable("GitHub returned an incomplete result.")
                 return result
         raise FollowUp("github_page_limit", "GitHub result exceeds 10,000 entries.")
 
@@ -743,6 +760,27 @@ class GitHub:
         if verify_counts and "comments" in record and len(record["comments_log"]) != record["comments"]:
             raise Unavailable("The discussion changed while reading comments.")
         return record
+
+    def set_draft(self, url, pull, *, draft):
+        repo, _, _ = reference(self.cfg, url, "pull")
+        token = self.grants.get(repo["name"])
+        if not token or not pull.get("node_id"):
+            raise Error("Missing GitHub access or PR identity.")
+        mutation = "convertPullRequestToDraft" if draft else "markPullRequestReadyForReview"
+        query = (
+            """mutation($id: ID!) {
+            %s(input: {pullRequestId: $id}) {
+                pullRequest { id isDraft }
+            }
+        }"""
+            % mutation
+        )
+        request(self.client, "POST", "/graphql", token, dict(query=query, variables={"id": pull["node_id"]}))
+        # Read back the live PR even if GitHub returned a GraphQL error.
+        current = self.pull_record(url)
+        if current.get("draft") is not draft or current["head"]["sha"] != pull["head"]["sha"]:
+            raise Unavailable("Could not confirm PR readiness at the expected revision.")
+        return current
 
     def pull_record(self, url):
         repo, _, number = reference(self.cfg, url, "pull")

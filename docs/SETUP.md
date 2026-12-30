@@ -160,7 +160,7 @@ You choose which repositories the App can access and what it can do there. Galè
 | Description and homepage URL | Keep the suggested description and public owner URL, e.g. `https://github.com/acme`. | Identifies the App without publishing private details. |
 | Callback URL, setup URL, user authorization, device flow | Leave optional URLs empty and options off. | The bot uses an installation token. |
 | Webhook | Clear **Active**. Leave URL, secret and subscriptions empty. | GitHub Manager checks periodically. No public webhook endpoint is required. |
-| Repository permissions | **Contents**, **Issues**, **Pull requests** set to **Read and write** for the standard team. Keep other optional permissions off. | See the permission breakdown below. |
+| Repository permissions | **Contents**, **Issues**, **Pull requests** set to **Read and write** for the standard team. Set **Checks** and **Commit statuses** to **Read-only**. | See the permission breakdown below. |
 | Where can this GitHub App be installed? | **Only on this account** | Restricts the App to this owner. |
 
 If the form fails to open, go to [personal GitHub Apps](https://github.com/settings/apps) or the organization’s **Settings → Developer settings → GitHub Apps**. Choose **New GitHub App** and use the same table. See the [registration screenshot](images/setup.png) and [GitHub’s registration guide](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
@@ -177,8 +177,8 @@ In [Prerequisites](#prerequisites), choose **Set up GitHub App** or **Add or che
 | Metadata | Read | Repository metadata |
 | Contents | Read and write | Clone, fetch, publish branches, merge approved work, optional configuration backup |
 | Issues | Read and write | Read tasks and comments, apply labels, create issues and confirm closure |
-| Pull requests | Read and write | Open and update PRs, publish reviews and integrate changes |
-| Checks and Actions | Read if your project needs it | Inspect CI status and logs |
+| Pull requests | Read and write | Open and update PRs, publish reviews and integrate changes. The GitHub Manager needs write access to mark reviewed drafts ready. |
+| Checks and Commit statuses | Read | Show [CI results on cards](CARDS.md#approval-and-delivery) and verify them before merging. Grant both to the GitHub Manager and merge queue Apps. |
 | Discussions | As required by your project | Read or publish in project discussion boards |
 | Workflows | Write only if required | Changes to workflow files |
 
@@ -554,7 +554,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Finish updating Galère | Copy any unsaved edits. Follow the message to reload the tab or restart the gateway when safe. After the gateway is available, choose **Check again**. |
 | Can’t select interface text to copy | Turn on **Allow text selection** in **Galère → Settings → Developer settings** or **Hermes Settings → Plugins → Galère**. With a form open, press **Ctrl+K** or **⌘K** and choose **Toggle Galère text selection** to keep your draft. Drag across the text, then press **Ctrl+C** or **⌘C**. Hermes remembers the choice for all Galère projects in this browser. |
 | Reloading the Galère page shows a chat | Hermes 1.0.5 can restore the page before it has loaded plugin routes. In the Hermes sidebar, open **Settings**, then **Galère**. |
-| Connect a project is disabled | Open [Prerequisites](#prerequisites). Check every required row and the App’s installation permissions. A backup-only App needs Issues and Pull requests read and write access for a project. Choose **Check again** after a change. |
+| Connect a project is disabled | Open [Prerequisites](#prerequisites). Check every required row and the App’s installation permissions. For a project, add Issues and Pull requests read and write access and Checks and Commit statuses read access to a backup-only App. Choose **Check again** after a change. |
 | Missing key | Switch to the default Hermes profile. Check the numeric App ID and choose **Import .pem**. If the running gateway still uses a previous setting after a CLI import, restart it. |
 | Cannot read the file in the terminal | Check that the gateway user can read the download. If the file is on the browser device, use **Import .pem** there. |
 | Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |
