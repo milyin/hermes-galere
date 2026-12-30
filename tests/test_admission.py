@@ -596,7 +596,8 @@ def test_existing_cycle_never_dispatches_the_rejected_endpoint(tmp_path):
 
 
 @pytest.mark.parametrize("manual", [True, False])
-def test_changed_operator_list_survives_manager_refresh(tmp_path, manual):
+@pytest.mark.parametrize("style", ["list", "bullets", "instruction"])
+def test_changed_operator_list_survives_manager_refresh(tmp_path, manual, style):
     lab = Lab(tmp_path, resources=RESOURCES)
     external(lab)
     lab.forge.open()
@@ -613,8 +614,15 @@ def test_changed_operator_list_survives_manager_refresh(tmp_path, manual):
         )
     apply(lab)
     assert sources(lab)[ISSUE]["eligible"]
-    lab.forge.issues[PAST]["body"] = f"Deliveries: {DELIVERY}, {OTHER}"
+    issue = lab.forge.issues[PAST]
+    if style == "bullets":
+        issue["body"] = f"Deliveries:\n- {DELIVERY}\n- {OTHER}"
+    elif style == "instruction":
+        issue["body"] = f"Wait for {OTHER} to land too."
+    else:
+        issue["body"] = f"Deliveries: {DELIVERY}, {OTHER}"
     assert apply(lab)[ISSUE] == "inconsistent"
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
     lab.boot()
     lab.reconcile_sources()
     lab.engine.tick()
@@ -944,3 +952,137 @@ def test_preview_retry_after_tracked_parent_closes(tmp_path):
     assert actual[CHILD] == preview[CHILD] == dict(action="retry_worker")
     lab.engine.tick()
     assert lab.active("Developer")["card"] == child
+
+
+def reviewed_stack(lab):
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    apply(lab)
+    row = sources(lab)[CHILD]
+    assert row["eligible"] and row["dependencies"] == [parent]
+    return parent, row["id"]
+
+
+@pytest.mark.parametrize("edit", ["head", "merge", "lookup"])
+def test_parked_child_needs_current_evidence_before_first_dispatch(tmp_path, edit):
+    lab = Lab(tmp_path)
+    parent, child = reviewed_stack(lab)
+    lab.operator("card.park", card=child)
+    workspace.clean(lab.store)
+    before = lab.board()[child]
+    if edit == "head":
+        lab.forge.pulls[PR]["head"]["sha"] = "b" * 40
+    elif edit == "merge":
+        lab.forge.issues[CHILD]["body"] += ". Wait for merge."
+    replay = Replay(lab)
+    if edit == "lookup":
+        replay.fail["demo/project/issues/12/comments", 1] = 503
+    assert apply(lab, replay)[CHILD] == ("retry" if edit == "lookup" else "wait")
+    assert lab.board()[child] == before
+    lab.boot()
+    lab.operator("card.unpark", card=child)
+    lab.reconcile_sources()
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[child]["waiting"] == [parent]
+    if edit == "head":
+        assert apply(lab)[CHILD] == "inconsistent"
+        lab.forge.pulls[PR]["head"]["sha"] = HEAD
+    elif edit == "merge":
+        assert apply(lab)[CHILD] == "dependencies"
+        assert lab.board()[child]["require_closed"] == [parent]
+        land(lab, parent)
+        lab.tool("close", card=parent)
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == child
+
+
+def test_manual_conversion_does_not_bypass_new_merge_wait(tmp_path):
+    lab = Lab(tmp_path)
+    parent, child = reviewed_stack(lab)
+    lab.forge.label(CHILD, "umbrella")
+    lab.forge.issues[CHILD]["body"] += ". Wait for merge."
+    assert apply(lab)[CHILD] == "manual_conversion"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[child]["phase"] == "work"
+    lab.forge.issues[CHILD]["labels"] = [{"name": "build"}]
+    assert apply(lab)[CHILD] == "dependencies"
+    assert lab.board()[child]["require_closed"] == lab.board()[child]["waiting"] == [parent]
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == child
+
+
+@pytest.mark.parametrize("unrelated", [False, True])
+def test_declaration_history_survives_reopen_without_old_approval(tmp_path, unrelated):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    run = lab.active("Developer")
+    issue = lab.forge.issues[ISSUE]
+    note = item(
+        BOT, ISSUE + "#issuecomment-1", f"## Prerequisites update\n- None\n\n{prompts.signature(run)}"
+    )
+    issue["comments_log"].append(note)
+    lab.forge.publish(run)
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept")
+    land(lab, card)
+    lab.tool("close", card=card)
+    if unrelated:
+        lab.forge.open(CLIENT)
+        lab.tool("intake", issue=CLIENT)
+        lab.engine.tick()
+        lab.act("Developer", "blocked", reason="No disk space")
+    issue.update(state="open", state_reason="reopened")
+    assert apply(lab)[ISSUE] == "reopen"
+    workspace.clean(lab.store)
+    lab.boot()
+    assert apply(lab)[ISSUE] == "unchanged"
+    row = lab.board()[card]
+    assert row["generation"] == 2 and row["eligible"] and not row["acceptance"]
+    for changed in (
+        dict(user={"login": "someone"}),
+        dict(body="Edited\n\n" + note["body"]),
+        dict(html_url=ISSUE + "#issuecomment-2"),
+    ):
+        issue["comments_log"][:] = [{**note, **changed}]
+        assert apply(lab)[ISSUE] == "inconsistent"
+        lab.engine.tick()
+        assert not lab.pending
+    issue["comments_log"][:] = [note]
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == card
+
+
+def test_preview_reopening_wait_matches_apply_before_and_after_readmission(tmp_path):
+    lab = Lab(tmp_path)
+    parent, child, _, _ = blocked_child(lab)
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    lab.forge.issues[ISSUE].update(state="open", state_reason="reopened", labels=[])
+    for eligible in (False, False, True):
+        if eligible:
+            lab.forge.label(ISSUE, "build")
+        replay = Replay(lab)
+        scan = replay.scan()
+        before = lab.board()
+        preview = admission.reconcile(replay.manager, scan, preview=True)
+        assert before == lab.board()
+        actual = admission.reconcile(replay.manager, scan)
+        assert preview == actual
+        assert actual[CHILD]["action"] == ("refresh" if eligible else "retry")
+        assert lab.board()[child]["waiting"] == [parent]
+        assert lab.board()[child]["phase"] == "blocked"
+        lab.boot()
+    assert lab.board()[parent]["generation"] == 2
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == parent

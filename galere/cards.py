@@ -452,7 +452,8 @@ def board(tx, project):
         """SELECT c.id, json_extract(o.settings, '$.pending_check.targets') AS payload
            FROM cards c JOIN options o ON o.name='intake-requirements-' || c.id
            WHERE c.project=? AND c.deleted IS NULL AND c.phase!='closed'
-             AND json_extract(o.settings,'$.pending_check.generation')=c.generation""",
+             AND json_extract(o.settings,'$.pending_check.generation')=c.generation
+             AND (c.hold='' OR json_extract(o.settings,'$.pending_check.on_resume') IS NULL)""",
         project,
     ):
         row = rows[check["id"]]

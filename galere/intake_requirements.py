@@ -24,7 +24,8 @@ _UNCLEAR = re.compile(
 def authors(tx, project):
     """Use actual Worker identities, including planning jobs and workers creating sibling tasks."""
     rows = tx.all(
-        """SELECT DISTINCT json_extract(r.config,'$.identity') AS settings,
+        """SELECT DISTINCT CASE WHEN r.job IS NULL THEN r.card END AS card,
+                  json_extract(r.config,'$.identity') AS settings,
                   json_extract(r.config,'$.signature') AS signature
            FROM runs r LEFT JOIN cards c ON c.id=r.card
            WHERE r.project=? AND r.kind='worker' AND r.state='finished' AND r.purpose!='dialogue'
@@ -33,7 +34,7 @@ def authors(tx, project):
         project,
     )
 
-    return [dict(identity=row["settings"], signature=row["signature"]) for row in rows]
+    return [dict(card=row["card"], identity=row["settings"], signature=row["signature"]) for row in rows]
 
 
 def _target(cfg, link, owners):
@@ -79,14 +80,17 @@ def _legacy(manager, item, authorized, owners, requirements):
         requirements[url] = merge
 
 
-def read(manager, case, authors, owners):
+def read(manager, case, authors, owners, receipt):
     issue = case["issue"]
     for note in issue["comments_log"]:
         if note["html_url"].partition("#")[0].casefold() != case["source"].casefold() or not comment_id(
             note["html_url"]
         ):
             raise Unavailable("Check the issue comment permalinks")
-    facts = publications.prerequisites(manager.cfg, issue, authors)
+    # A sibling Worker may have created the issue. Updates to a tracked
+    # issue need its own Worker or a project planning job.
+    updates = (a for a in authors if not case["card"] or a["card"] in (None, case["card"]))
+    facts = publications.prerequisites(manager.cfg, issue, authors, updates=updates, verified=receipt)
     if facts["status"] == "conflict":
         raise Error("Check the prerequisite declaration at " + facts["source"])
     requirements = {url: edge["merge"] for url, edge in facts.get("requirements", {}).items()}
@@ -107,7 +111,7 @@ def read(manager, case, authors, owners):
         if url in requirements and requirements[url] != merge:
             raise Error("Conflicting operator and agent release conditions for " + url)
         requirements[url] = merge
-    return requirements, publication, operator
+    return requirements, facts.get("receipt"), operator
 
 
 def comment_id(url):
@@ -174,6 +178,10 @@ def deliveries(manager, url, pulls, *, automatic):
                     raise Error("Check conflicting delivery lists for " + url)
                 links = [publications._url(manager.cfg, link, "pull") for link in match[1].split(", ")]
     if not links and pulls and not automatic:
+        # Free-form lists and instructions cannot prove completeness, but
+        # an additional PR makes a previously selected subset uncertain.
+        if mentions.difference(pulls):
+            raise Error("Check the changed delivery set for " + url)
         return None
     if not links or set(links) != mentions:
         raise Error("Identify every delivery for " + url)

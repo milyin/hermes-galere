@@ -209,8 +209,13 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         desired, state = current, prior.copy()
         state.pop("pending_check", None)
     else:
-        declared, publication, operator = intake_requirements.read(reader, case, authors, owners)
+        declared, receipt, operator = intake_requirements.read(
+            reader, case, authors, owners, prior.get("receipt")
+        )
+        publication = receipt and receipt["source"]
         desired, state = _combine(current, prior, declared, publication, operator)
+        if receipt:
+            state["receipt"] = receipt
     if source in desired:
         raise Error("A dependency would create a cycle")
     external = row["issue_dependencies"] if row else {}
@@ -380,17 +385,24 @@ def _commit(tx, manager, case, plan):
 
 def _defer(tx, row, plan):
     """Keep a failed check across reboot and Manager refresh without changing the graph."""
-    if not row or row["closed"] or row["hold"] or row["run"]:
+    if not row or row["closed"] or (row["run"] and not row["hold"]):
         return
     card = row["id"]
     key = intake_requirements.key(card)
     state = tx.option(key, {})
     targets = plan.get("pending", plan.get("fields", {}).get("dependencies", row["dependencies"]))
     pending = dict(generation=row["generation"], targets=targets)
+    if row["hold"]:
+        # Leave the held board and installed evidence alone. Expose the
+        # outstanding check on resume, before the next scheduler tick.
+        if state.get("pending_check", {}).get("generation") == row["generation"]:
+            return
+        pending["on_resume"] = True
     if state.get("pending_check") != pending:
         tx.set_option(key, {**state, "pending_check": pending})
     # Never leave positive proof behind when the rest of the discussion failed.
-    issue_dependencies.invalidate(tx, card, targets)
+    if not row["hold"]:
+        issue_dependencies.invalidate(tx, card, targets)
 
 
 def reconcile(manager, scan, *, preview=False):
@@ -403,9 +415,13 @@ def reconcile(manager, scan, *, preview=False):
         url: plan.get("problem") or {k: plan[k] for k in ("action", "reason") if k in plan}
         for url, plan in plans.items()
     }
+    unresolved = dict(action="retry", reason="Resolve the reopened prerequisite")
     if preview:
+        reopening = {scan["cases"][url]["card"] for url, plan in plans.items() if plan["action"] == "reopen"}
         for url, plan in plans.items():
-            if plan.get("retry"):
+            if any(ref not in reopening for ref in plan.get("reopening", [])):
+                results[url] = unresolved
+            elif plan.get("retry"):
                 results[url] = dict(action="retry_worker")
         return results
     with manager.store.transaction("GitHubManager") as tx:
@@ -415,8 +431,14 @@ def reconcile(manager, scan, *, preview=False):
         retries, reopening = {}, {}
         for url, plan in plans.items():
             if "fields" not in plan:
-                if plan["action"] in {"retry", "unavailable", "inconsistent"}:
-                    _defer(tx, tracked.get(url.casefold()), plan)
+                row = tracked.get(url.casefold())
+                if (row and row["hold"]) or plan["action"] in {
+                    "retry",
+                    "unavailable",
+                    "inconsistent",
+                    "manual_conversion",
+                }:
+                    _defer(tx, row, plan)
                 continue
             tx.execute("SAVEPOINT admission")
             try:
@@ -438,7 +460,7 @@ def reconcile(manager, scan, *, preview=False):
                 pending = [ref for ref in plans[url]["reopening"] if board[ref]["closed"]]
                 if pending:
                     _defer(tx, board[card], dict(pending=pending))
-                    results[url] = dict(action="retry", reason="Resolve the reopened prerequisite")
+                    results[url] = unresolved
                     retries.pop(card, None)
             for card, url in retries.items():
                 if not board[card]["waiting"]:

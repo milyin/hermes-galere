@@ -9,7 +9,7 @@ import re
 from markdown_it import MarkdownIt
 
 from . import steps
-from .github import canonical, digest, reference, signed_by
+from .github import actor, canonical, digest, reference, signed_by
 from .store import Error
 
 INITIAL = "## Prerequisites"
@@ -129,7 +129,7 @@ def _requirements(cfg, source, rows):
     return requirements
 
 
-def prerequisites(cfg, issue, authors):
+def prerequisites(cfg, issue, authors, *, updates=None, verified=None):
     """Read the newest full declaration on this issue, independent of page order.
 
     Only a new comment replaces earlier declarations. Editing an older comment
@@ -166,18 +166,28 @@ def prerequisites(cfg, issue, authors):
         if ambiguous:
             return dict(status="conflict", source=ambiguous)
         expected = INITIAL if item is issue else UPDATE
+        eligible = authors if item is issue or updates is None else updates
+        # A new generation can reuse proof of this exact declaration, never
+        # the previous run's authority to sign edits or later comments.
+        receipt = dict(source=url, author=actor(item), digest=digest(item))
         if (
             len(headings) != 1
             or lines[headings[0]] != expected
             or any(MARKER.search(line) for line in lines[: headings[0]])
-            or not _signed(item, lines, repo, authors)
+            or (receipt != verified and not _signed(item, lines, repo, eligible))
         ):
             return dict(status="conflict", source=url)
         try:
             requirements = _requirements(cfg, source, lines[headings[0] + 1 : -1])
         except Error as exc:
             return dict(status="conflict", source=url, reason=str(exc))
-        return dict(status="explicit", source=url, digest=digest(item), requirements=requirements)
+        return dict(
+            status="explicit",
+            source=url,
+            digest=receipt["digest"],
+            receipt=receipt,
+            requirements=requirements,
+        )
     return dict(status="legacy", source=source)
 
 

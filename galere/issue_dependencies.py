@@ -62,6 +62,14 @@ def select(tx, row, targets, required, evidence):
             issues[url] = _pending(merge, pulls)
     if previous != issues:
         save(tx, row["id"], issues)
+    if evidence:
+        # An explicit Manager selection supersedes our inferred delivery list.
+        name = intake_requirements.key(row["id"])
+        state = tx.option(name, {})
+        automatic = state.get("automatic", [])
+        if set(automatic).intersection(evidence):
+            state["automatic"] = [url for url in automatic if url not in evidence]
+            tx.set_option(name, state)
 
 
 def apply(row, cfg):

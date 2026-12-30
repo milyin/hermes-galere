@@ -108,6 +108,10 @@ The operator’s merge wait survives a later signed empty list. A contradictory 
 
 A delivery can cite the issue directly or use a Markdown link to it. A search URL containing the issue URL and a link that merely displays it both fail the check. A separate visible task reference still counts after a template comment or code example.
 
+Park the child instead of the parent and change the reviewed head, add a merge wait or interrupt the comments lookup. A scan leaves the parked card unchanged. After unpark, the scheduler waits for a complete check before dispatch. A manual umbrella conversion also defers dispatch until the operator resolves it. For an external issue, replace a single delivery with a list of two PRs on separate lines. The previous selection stays unresolved through a Manager refresh. Select both PRs and verify that the child starts only after the second lands.
+
+On reopening, compare preview and application twice without the parent’s intake label, then once with the label restored. Both return `retry` for the child until the parent can reenter the project. The new generation keeps evidence of an unchanged signed declaration. Changing the author, body or permalink invalidates that evidence. Approval always starts fresh.
+
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.
@@ -228,7 +232,8 @@ python -m tests.layout --firefox
   Use `--screenshots test-results/walk` to capture `card-filter-focus.png` for the [Cards guide](CARDS.md#card-names).
 - At 320 and 1280 pixels the Projects walk retries a blocked step from **Open cards** and **Blocked or waiting**.
   It checks visible focus on **Close** when **Retry step** disappears, then on the original row or **Filter** after one Escape.
-  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**. The walk checks cancellation, validation and return to the surviving opener.
+  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**.
+  The walk checks cancellation, validation and return to the surviving opener.
   Use `--screenshots test-results/walk` to capture `card-retry-focus.png` for the [Cards guide](CARDS.md#retry-park-restart-or-delete).
 - The [Waiting for walk](../tests/waiting_browser.py) follows issue 13 through intake in two repositories at 1280 and 320 pixels.
   It checks keyboard selection, Escape, temporary toolbar search, the Filter query and exact rows after reopening List and Tree, the dependent’s permanent ID and the empty result when the wait ends.
