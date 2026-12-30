@@ -1160,6 +1160,9 @@ def test_closed_parent_target_change_holds_merge_wait(tmp_path, monkeypatch, mod
     assert actual[CHILD]["action"] == "inconsistent"
     monkeypatch.setattr(lab.service.projects, "verify", None)
     change(lab, lambda cfg: cfg["resources"][0].update(branch="main"))
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending and sources(lab)[CHILD]["waiting"] == [parent]
     assert apply(lab, preview=True)[CHILD] == apply(lab)[CHILD]
     lab.engine.tick()
     assert lab.active("Developer")["card"] == row["id"]
@@ -1268,3 +1271,136 @@ def test_closed_child_defers_dispatch_until_open_and_rechecked(tmp_path, reason)
     apply(lab)
     lab.engine.tick()
     assert lab.active("Developer")["card"] == child
+
+
+def checked_action(lab, replay=None):
+    replay = replay or Replay(lab)
+    scan = replay.scan()
+    before = lab.board()
+    trace = list(lab.trace)
+    preview = admission.reconcile(replay.manager, scan, preview=True)
+    assert lab.board() == before
+    actual = admission.reconcile(replay.manager, scan)
+    assert preview == actual and trace == lab.trace
+    return actual[CHILD]["action"]
+
+
+@pytest.mark.parametrize("mode", ["new", "reopened", "blocked", "stack"])
+@pytest.mark.parametrize("reason", ["not_planned", None, "completed"])
+def test_tracked_completion_before_release(tmp_path, mode, reason):
+    lab = Lab(tmp_path)
+    if mode == "blocked":
+        parent, _, _, _ = blocked_child(lab)
+    else:
+        parent = deliver(lab)
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    issue = lab.forge.issues[ISSUE]
+    if mode != "blocked":
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}" + (
+            "" if mode == "stack" else ". Wait for merge."
+        )
+    if mode in {"reopened", "blocked"}:
+        issue.update(state="open", state_reason="reopened", labels=[])
+        assert checked_action(lab) == "retry"
+        lab.engine.tick()
+        assert not lab.pending
+    issue["state"] = "closed"
+    if reason:
+        issue["state_reason"] = reason
+    else:
+        issue.pop("state_reason", None)
+    if reason != "completed":
+        decision = checked_action(lab)
+        lab.boot()
+        lab.engine.tick()
+        assert not lab.pending
+        assert decision == ("inconsistent" if reason else "retry")
+        if mode in {"reopened", "blocked"}:
+            row = sources(lab)[CHILD]
+            assert row["waiting"] == row["dependencies"] == row["require_closed"] == [parent]
+        issue["state_reason"] = "completed"
+    if mode != "stack":
+        replay = Replay(lab)
+        replay.fail["demo/project/pulls/2", 1] = 503
+        assert checked_action(lab, replay) == "retry"
+        lab.engine.tick()
+        assert not lab.pending
+    decision = checked_action(lab)
+    assert decision == {"blocked": "retry_worker", "reopened": "refresh"}.get(mode, "intake")
+    lab.boot()
+    assert checked_action(lab) == "unchanged"
+    row = sources(lab)[CHILD]
+    assert row["dependencies"] == [parent] and not row["waiting"]
+    assert row["require_closed"] == ([] if mode == "stack" else [parent])
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == row["id"]
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == int(mode == "blocked")
+
+
+@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.parametrize("reason", ["not_planned", None, "completed"])
+def test_stack_waits_for_open_source_at_approval(tmp_path, existing, reason):
+    lab = Lab(tmp_path)
+    if existing:
+        parent, child = reviewed_stack(lab)
+    else:
+        parent = deliver(lab)
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    issue = lab.forge.issues[ISSUE]
+    issue.update(state="closed", state_reason=reason)
+    decision = checked_action(lab)
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending and decision == "inconsistent"
+    if existing:
+        assert lab.board()[child]["waiting"] == [parent]
+    else:
+        assert CHILD not in sources(lab)
+    issue.update(state="open", state_reason="reopened")
+    assert checked_action(lab) == ("refresh" if existing else "intake")
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize("failure", ["lookup", "diverged"])
+def test_failed_landing_survives_target_restoration(tmp_path, monkeypatch, failure):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    assert checked_action(lab) == "intake"
+    row = sources(lab)[CHILD]
+    assert row["eligible"]
+
+    def fail_landing():
+        replay = Replay(lab)
+        if failure == "lookup":
+            replay.fail["demo/project/pulls/2", 1] = 503
+        else:
+            tip = "b" * 40
+            replay.routes["demo/project/branches/main"]["commit"]["sha"] = tip
+            replay.routes[f"demo/project/compare/{HEAD}...{tip}"] = dict(status="diverged")
+        assert checked_action(lab, replay) == ("retry" if failure == "lookup" else "inconsistent")
+        assert lab.board()[row["id"]]["waiting"] == [parent]
+
+    fail_landing()
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    change(lab, lambda cfg: cfg["resources"][0].update(branch="release"))
+    assert checked_action(lab) == "inconsistent"
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    change(lab, lambda cfg: cfg["resources"][0].update(branch="main"))
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[row["id"]]["waiting"] == [parent]
+    fail_landing()
+    lab.engine.tick()
+    assert not lab.pending
+    assert checked_action(lab) == "refresh"
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == row["id"]

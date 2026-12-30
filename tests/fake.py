@@ -207,7 +207,7 @@ class Forge:
             if before_write:
                 before_write(self.issue(url))
             self.write("close", "example[bot]", url=url)
-            self.issues[url]["state"] = "closed"
+            self.issues[url].update(state="closed", state_reason="completed")
             if self.lose_close:
                 self.lose_close = False
                 raise Error("lost acknowledgement")

@@ -102,6 +102,16 @@ def current_targets(cfg, parent):
         return False  # A delivery repository is no longer configured.
 
 
+def closure_problem(issue):
+    """A closed issue can represent abandonment as well as completion."""
+    if issue.get("state_reason") != "completed":
+        return dict(
+            status="Issue closed without confirmed completion",
+            problem="inconsistent" if issue.get("state_reason") else "retry",
+        )
+    return None
+
+
 def observe(manager, url, merge, pulls, heads):
     """Distinguish a known wait from missing proof or a conflicting publication."""
     cfg, gh = manager.cfg, manager.gh
@@ -109,11 +119,8 @@ def observe(manager, url, merge, pulls, heads):
     issue = gh.issue_record(url)
     if issue.get("state") != "closed":
         return dict(status="Issue open · waiting for completion or intake")
-    if issue.get("state_reason") != "completed":
-        return dict(
-            status="Issue closed without confirmed completion",
-            problem="inconsistent" if issue.get("state_reason") else "retry",
-        )
+    if problem := closure_problem(issue):
+        return problem
     targets = {repo["name"]: repo["branch"]}
     if not merge:
         return dict(verified=True, targets=targets, status="Completed on GitHub")

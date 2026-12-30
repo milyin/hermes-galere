@@ -114,7 +114,9 @@ On reopening, compare preview and application twice without the parent’s intak
 
 Start a child Developer on a reviewed parent. Add a merge wait during development, change the parent head or interrupt the child’s discussion lookup. The Developer can finish the same turn. The Reviewer waits for a successful recheck. With unchanged evidence the handoff is immediate. A closed source outside verification or contradictory release conditions on one line also prevent the next start.
 
-For a tracked merge wait, switch a closed parent’s destination from `main` to `release`. A new child waits and a blocked Worker gets no retry. Restore `main` and check both paths again. The two-repository replay also changes the second delivery’s head, base and target history. Both children wait on a failed lookup or a divergent target. The successful replay shares a single ancestry check between the children.
+For a tracked merge wait, switch a closed parent’s destination from `main` to `release`. A new child waits and a blocked Worker gets no retry. Restore `main`, reboot and tick the scheduler before the next scan. Both children still wait. A fresh scan must confirm the landing, including after a failed PR lookup or a divergent comparison. The two-repository replay also changes the second delivery’s head, base and target history. Both children wait on a failed lookup or a divergent target. The successful replay shares a single ancestry check between the children.
+
+Close the reopened prerequisite again without restoring its label. A missing closure reason yields `retry` and a closure as `not_planned` yields `inconsistent`. Neither releases the child. After confirmed completion and verification of the required deliveries, the matching Worker block gets one retry. If the parent is still awaiting approval, closing its issue also prevents new and existing children from stacking on its review.
 
 ### Replay completion after queue success
 

@@ -94,6 +94,8 @@ def _reviewed_parent(reader, scan, parent):
         raise Error("Check the prerequisite before stacking on it")
     if not case or case["problems"]:
         raise Unavailable("Refresh the prerequisite and all current deliveries")
+    if case["issue"]["state"] != "open":
+        raise Error("Resolve the closed prerequisite issue before stacking on its delivery")
     pulls = case["pulls"]
     with reader.store.transaction(read=True) as tx:
         receipt = cards.latest_publication(tx, parent["id"], parent["generation"])
@@ -134,7 +136,7 @@ def _reviewed_parent(reader, scan, parent):
 
 def _checks(reader, scan, case, desired, external, tracked, prior):
     checks, automatic = {}, []
-    unresolved, reopening = [], []
+    unresolved, reopening, changed_targets = [], [], []
     problem = None
     for url, merge in desired.items():
         if not url.startswith("https://"):
@@ -144,11 +146,16 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                 # An absent listing cannot prove closure after a label change or
                 # interrupted discovery. Share a single direct read per parent.
                 source = parent["source"]
-                if source in scan["cases"] or reader.gh.issue_record(source)["state"] == "open":
+                issue = None if source in scan["cases"] else reader.gh.issue_record(source)
+                if issue is None or issue["state"] == "open":
                     reopening.append(parent["id"])
+                elif check := issue_dependencies.closure_problem(issue):
+                    unresolved.append(parent["id"])
+                    problem = dict(action=check["problem"], reason=check["status"])
                 elif merge and not issue_dependencies.current_targets(reader.cfg, parent):
-                    # Install the edge. The board also enforces this check
-                    # immediately when project settings change.
+                    # Install the edge, but restoring a branch name cannot
+                    # substitute for a fresh check of the actual landing.
+                    changed_targets.append(parent["id"])
                     problem = dict(
                         action="inconsistent", reason="Check the closed prerequisite's delivery targets"
                     )
@@ -178,7 +185,7 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
         checks[url] = check
     if unresolved:
         problem["pending"] = unresolved + [url for url, edge in checks.items() if not edge.get("verified")]
-    return checks, automatic, problem, reopening
+    return checks, automatic, problem, reopening, changed_targets
 
 
 def _ready(cfg, row, desired, tracked, checks):
@@ -235,7 +242,9 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     if source in desired:
         raise Error("A dependency would create a cycle")
     external = row["issue_dependencies"] if row else {}
-    checks, automatic, problem, reopening = _checks(reader, scan, case, desired, external, tracked, prior)
+    checks, automatic, problem, reopening, changed_targets = _checks(
+        reader, scan, case, desired, external, tracked, prior
+    )
     if problem and "pending" in problem:
         return problem
     if row and row["run"]:
@@ -318,6 +327,7 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         retry=retry,
         problem=problem,
         reopening=reopening,
+        changed_targets=changed_targets,
     )
 
 
@@ -400,8 +410,12 @@ def _commit(tx, manager, case, plan):
     checks = {url: plan["checks"][url] for url in saved}
     if saved != checks:
         issue_dependencies.save(tx, card, checks)
-    if tx.option(intake_requirements.key(card), {}) != plan["state"]:
-        tx.set_option(intake_requirements.key(card), plan["state"])
+    state = plan["state"]
+    if targets := plan.get("changed_targets"):
+        pending = dict(generation=tx.card(card, project)["generation"], targets=targets)
+        state = {**state, "pending_check": pending}
+    if tx.option(intake_requirements.key(card), {}) != state:
+        tx.set_option(intake_requirements.key(card), state)
     return card
 
 
