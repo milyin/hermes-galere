@@ -375,6 +375,23 @@ def _fields(title, priority):
         raise Error("Choose an integer priority from -9999 to 9999")
 
 
+def waits_for(child, parent, cfg, require_closed):
+    """Apply the same release rule to proposed and installed card dependencies."""
+    if parent["hold"]:
+        return True
+    if parent["closed"]:
+        return False
+    if require_closed or parent["phase"] in STOPS or not current(parent).get("stackable"):
+        return True
+    view = live_position(child, cfg)
+    state = flow.step(view) if view else {}
+    return bool(
+        state.get("requires_closed")
+        or (not child["snapshot"] and (child["selection"] or {}).get("passed_prerequisites"))
+        or state.get("operation") in {"prerequisites", "close"}
+    )
+
+
 def board(tx, project):
     """Compute effective priority from dependents to prerequisites in one DAG walk."""
     rows = {
@@ -405,18 +422,7 @@ def board(tx, project):
         child, parent = rows[edge["card"]], rows[edge["prerequisite"]]
         child["dependencies"].append(parent["id"])
         children[child["id"]].add(parent["id"])
-        view = live_position(child, cfg)
-        state = flow.step(view) if view else {}
-        can_stack = (
-            not state.get("requires_closed")
-            and (child["snapshot"] or not (child["selection"] or {}).get("passed_prerequisites"))
-            and state.get("operation") not in {"prerequisites", "close"}
-            and parent["id"] not in child["require_closed"]
-        )
-        if parent["hold"] or (
-            parent["phase"] != "closed"
-            and not (can_stack and current(parent).get("stackable") and parent["phase"] not in STOPS)
-        ):
+        if waits_for(child, parent, cfg, parent["id"] in child["require_closed"]):
             child["waiting"].append(parent["id"])
     for edges in children.values():
         for target in edges:

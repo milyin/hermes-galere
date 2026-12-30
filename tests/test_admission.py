@@ -1,5 +1,7 @@
 """From simulated GitHub reads through the real card transactions, restarts and scheduler."""
 
+from unittest.mock import patch
+
 import pytest
 
 from galere import admission, cards, prompts, workspace
@@ -634,7 +636,19 @@ def test_changed_operator_list_survives_manager_refresh(tmp_path, manual):
 
 
 @pytest.mark.parametrize(
-    "example", ["> Refs {}", "~~~\nRefs {}\n~~~", "    Refs {}", "`Refs {}`", "<code>Refs {}</code>"]
+    "example",
+    [
+        "<!-- Refs {} -->",
+        "<code>\n\nRefs {}\n\n</code>",
+        "[Search](https://example.org/search?q={})",
+        "[{}](https://example.org)",
+        "https://example.org/search?q={}",
+        "> Refs {}",
+        "~~~\nRefs {}\n~~~",
+        "    Refs {}",
+        "`Refs {}`",
+        "<code>Refs {}</code>",
+    ],
 )
 def test_external_merge_requires_visible_reference(tmp_path, example):
     lab = Lab(tmp_path, resources=RESOURCES)
@@ -815,3 +829,118 @@ def test_stack_keeps_published_parent_base_and_accepts_retarget_to_main(tmp_path
     apply(lab)
     lab.engine.tick()
     assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+def blocked_child(lab):
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    child = lab.tool("intake", issue=CHILD)
+    lab.engine.tick()
+    signature = prompts.signature(lab.active("Developer"))
+    reason = f"Blocked by {ISSUE}. Wait for merge so the benchmark measures the integrated build."
+    notes = lab.forge.issues[CHILD]["comments_log"]
+    notes.append(item("operator", CHILD + "#issuecomment-1", reason))
+    lab.act("Developer", "blocked", reason=reason)
+    assert apply(lab)[CHILD] == "dependencies"
+    assert lab.board()[child]["require_closed"] == [parent]
+    return parent, child, notes, signature
+
+
+@pytest.mark.parametrize("replacement", ["None", f"Blocked by {ISSUE} — After review — Need the API."])
+def test_operator_wait_survives_signed_replacement(tmp_path, replacement):
+    lab = Lab(tmp_path)
+    parent, child, notes, signature = blocked_child(lab)
+    notes.append(
+        item(BOT, CHILD + "#issuecomment-2", f"## Prerequisites update\n- {replacement}\n\n{signature}")
+    )
+    lab.boot()
+    result = apply(lab)
+    lab.engine.tick()
+    assert not lab.pending
+    assert result[CHILD] == ("wait" if replacement == "None" else "inconsistent")
+    row = lab.board()[child]
+    assert row["phase"] == "blocked" and row["waiting"] == row["require_closed"] == [parent]
+    assert lab.board()[parent]["phase"] == "approval"
+    if replacement == "None":
+        land(lab, parent)
+        lab.tool("close", card=parent)
+        assert apply(lab)[CHILD] == "retry_worker"
+        lab.engine.tick()
+        assert lab.active("Developer")["card"] == child
+
+
+def test_removing_operator_comment_during_agent_update_needs_judgment(tmp_path):
+    lab = Lab(tmp_path)
+    parent, child, notes, signature = blocked_child(lab)
+    notes[:] = [item(BOT, CHILD + "#issuecomment-2", f"## Prerequisites update\n- None\n\n{signature}")]
+    lab.boot()
+    assert apply(lab)[CHILD] == "inconsistent"
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[child]["waiting"] == [parent]
+
+
+@pytest.mark.parametrize("edit", ["head", "review"])
+def test_parked_parent_does_not_clear_failed_review(tmp_path, edit):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    apply(lab)
+    child = sources(lab)[CHILD]["id"]
+    assert lab.board()[child]["eligible"]
+    pull = lab.forge.pulls[PR]
+    target, key = (pull["head"], "sha") if edit == "head" else (pull["comments_log"][0], "body")
+    original = target[key]
+    target[key] = "b" * 40 if edit == "head" else "Withdrawn"
+    assert apply(lab)[CHILD] == "inconsistent"
+    lab.operator("card.park", card=parent)
+    apply(lab)
+    lab.boot()
+    lab.operator("card.unpark", card=parent)
+    lab.engine.tick()
+    assert not lab.pending
+    assert lab.board()[child]["waiting"] == [parent]
+    target[key] = original
+    apply(lab)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == child
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        "<!-- Template -->\n\nRefs {}",
+        "Use <code>sign</code> here.\n\nRefs {}",
+        "<pre>example</pre>\n\nRefs {}",
+        "[Task]({})",
+    ],
+)
+def test_external_merge_accepts_separate_visible_reference(tmp_path, example):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.open()
+    lab.forge.issues[ISSUE]["body"] = f"Blocked by {PAST}. Wait for merge."
+    lab.forge.issues[PAST]["body"] = "Delivery: " + DELIVERY
+    lab.forge.pulls[DELIVERY].update(merged=True, body=example.format(PAST))
+    assert apply(lab)[ISSUE] == "intake"
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[ISSUE]["id"]
+
+
+def test_preview_retry_after_tracked_parent_closes(tmp_path):
+    lab = Lab(tmp_path)
+    parent, child, _, _ = blocked_child(lab)
+    assert apply(lab, preview=True)[CHILD] == "wait"
+    land(lab, parent)
+    lab.tool("close", card=parent)
+    replay = Replay(lab)
+    scan = replay.scan()
+    before = lab.board()
+    with patch.object(lab.store, "transaction", wraps=lab.store.transaction) as tx:
+        preview = admission.reconcile(replay.manager, scan, preview=True)
+        assert all(call.kwargs.get("read") for call in tx.call_args_list)
+    assert lab.board() == before and not lab.pending
+    actual = admission.reconcile(replay.manager, scan)
+    assert actual[CHILD] == preview[CHILD] == dict(action="retry_worker")
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == child

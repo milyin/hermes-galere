@@ -104,6 +104,10 @@ The lost acknowledgement replay interrupts the scan after GitHub has closed the 
 
 The tests also change an operator’s delivery list after verification and run a Manager refresh. Neither an old automatic selection nor an old Manager selection can release work against a conflicting list. Plain task references remain valid. Quoted and code-only references provide no proof. A mixed Worker reply stays blocked when the delivery lands and another need remains.
 
+The operator’s merge wait survives a later signed empty list. A contradictory review condition needs judgment. Park the reviewed parent after a changed head or a withdrawn review, then restart and unpark it. The first scheduler tick must leave the child waiting. Restoring the evidence releases the child. After closure, preview and application on the same scan both predict `retry_worker` for the matching block. Preview opens only read transactions.
+
+A delivery can cite the issue directly or use a Markdown link to it. A search URL containing the issue URL and a link that merely displays it both fail the check. A separate visible task reference still counts after a template comment or code example.
+
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.

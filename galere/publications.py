@@ -9,7 +9,7 @@ import re
 from markdown_it import MarkdownIt
 
 from . import steps
-from .github import canonical, digest, linked, reference, signed_by
+from .github import canonical, digest, reference, signed_by
 from .store import Error
 
 INITIAL = "## Prerequisites"
@@ -53,8 +53,9 @@ def _lines(item):
 def visible_reference(item, url):
     """Accept legacy plain and Markdown task links outside quotations and code examples."""
     body = item.get("body") or ""
-    if not isinstance(body, str) or HTML.search(body):
+    if not isinstance(body, str):
         return False
+    plain = re.compile(r"(?:^|[\s(\[])" + re.escape(url) + r"/?(?=$|\s|[.,:;!?)\]]+(?:\s|$))", re.I)
     quoted = 0
     for token in MARKDOWN.parse(body):
         if token.level >= MARKDOWN.options["maxNesting"] - 1:
@@ -63,12 +64,32 @@ def visible_reference(item, url):
             quoted += 1
         elif token.type == "blockquote_close":
             quoted -= 1
-        if quoted or not token.children or any(t.type == "html_inline" for t in token.children):
+        if quoted:
             continue
+        if token.type == "html_block":
+            # A raw container left open could hide later paragraphs.
+            raw = token.content.lstrip()
+            if raw.startswith("<!--") or not HTML.search(raw):
+                continue
+            if re.fullmatch(r"<(pre|code)\b[^>]*>.*</\1>\s*", raw, re.I | re.S):
+                continue
+            return False
+        if not token.children:
+            continue
+        if any(t.type == "html_inline" for t in token.children):
+            visible = re.sub(r"<!--.*?-->", "", token.content, flags=re.S)
+            if HTML.search(INLINE_CODE.sub("", visible)):
+                return False
+            continue
+        in_link = False
         for child in token.children:
-            if child.type == "text" and linked(child.content, url):
-                return True
-            if child.type == "link_open" and linked(child.attrGet("href"), url):
+            if child.type == "link_open":
+                if child.attrGet("href").removesuffix("/").casefold() == url.casefold():
+                    return True
+                in_link = True
+            elif child.type == "link_close":
+                in_link = False
+            elif child.type == "text" and not in_link and plain.search(child.content):
                 return True
     return False
 

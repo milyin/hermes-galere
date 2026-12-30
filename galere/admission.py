@@ -23,9 +23,12 @@ def _current(tx, manager, scan):
     return tracked if intake.checkpoint(tracked) == scan["checkpoint"] else None
 
 
-def _combine(current, prior, declared, publication):
+def _combine(current, prior, declared, publication, operator):
     """Subtract only our previous contribution. A stronger local requirement stays local."""
     previous = prior.get("declared", {})
+    for url, merge in prior.get("operator", {}).items():
+        if url not in operator or (merge and not operator[url]):
+            raise Error("Check the change to the operator prerequisite for " + url)
     old = prior.get("publication")
     if old and (
         not publication or intake_requirements.comment_id(publication) < intake_requirements.comment_id(old)
@@ -48,6 +51,8 @@ def _combine(current, prior, declared, publication):
     for url, merge in declared.items():
         desired[url] = base.get(url, False) or merge
     state = dict(publication=publication, declared=declared, base={k: base[k] for k in declared if k in base})
+    if operator:
+        state["operator"] = operator
     return desired, state
 
 
@@ -139,13 +144,10 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                 source = parent["source"]
                 if source in scan["cases"] or reader.gh.issue_record(source)["state"] == "open":
                     reopening.append(parent["id"])
-            elif (
-                not merge
-                and not parent["hold"]
-                and cards.current(parent).get("stackable")
-                and parent["phase"] not in cards.STOPS
-            ):
+            elif not merge and cards.current(parent).get("stackable") and parent["phase"] not in cards.STOPS:
                 try:
+                    # A hold can end before the next scan. Keep checking the
+                    # review so unpark cannot release a stale delivery.
                     _reviewed_parent(reader, scan, parent)
                 except Error as exc:
                     detail = intake._problem(exc)
@@ -163,6 +165,20 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
     if unresolved:
         problem["pending"] = unresolved + [url for url, edge in checks.items() if not edge.get("verified")]
     return checks, automatic, problem, reopening
+
+
+def _ready(cfg, row, desired, tracked, checks):
+    """Evaluate the proposed edges before the board reflects this scan."""
+    for url, merge in desired.items():
+        if parent := tracked.get(url.casefold()):
+            if cards.waits_for(row, parent, cfg, merge):
+                return False
+        elif url in checks:
+            if not checks[url].get("verified"):
+                return False
+        elif url in row["waiting"]:  # A manual card without a GitHub source.
+            return False
+    return True
 
 
 def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
@@ -193,8 +209,8 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         desired, state = current, prior.copy()
         state.pop("pending_check", None)
     else:
-        declared, publication = intake_requirements.read(reader, case, authors, owners)
-        desired, state = _combine(current, prior, declared, publication)
+        declared, publication, operator = intake_requirements.read(reader, case, authors, owners)
+        desired, state = _combine(current, prior, declared, publication, operator)
     if source in desired:
         raise Error("A dependency would create a cycle")
     external = row["issue_dependencies"] if row else {}
@@ -263,8 +279,7 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
             reader.cfg, row["reason"], declared, issue
         ):
             state["pending"] = marker
-            if not problem:
-                retry = True
+            retry = not problem and not reopening and _ready(reader.cfg, row, desired, tracked, checks)
         elif any(url in row["reason"] for url in declared):
             problem = problem or dict(action="inconsistent", reason="Check the complete Worker block")
     return dict(
@@ -390,13 +405,7 @@ def reconcile(manager, scan, *, preview=False):
     }
     if preview:
         for url, plan in plans.items():
-            case = scan["cases"][url]
-            if (
-                plan.get("retry")
-                and not set(case["board_waiting"]).difference(case["prerequisites"])
-                and all(edge.get("verified") for edge in plan["checks"].values())
-                and set(plan["fields"]["dependencies"]) == plan["checks"].keys()
-            ):
+            if plan.get("retry"):
                 results[url] = dict(action="retry_worker")
         return results
     with manager.store.transaction("GitHubManager") as tx:

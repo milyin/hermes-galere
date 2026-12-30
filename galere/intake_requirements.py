@@ -90,19 +90,24 @@ def read(manager, case, authors, owners):
     if facts["status"] == "conflict":
         raise Error("Check the prerequisite declaration at " + facts["source"])
     requirements = {url: edge["merge"] for url, edge in facts.get("requirements", {}).items()}
-    if facts["status"] == "legacy":
-        for item in [issue, *issue["comments_log"]]:
+    publication = facts["source"] if facts["status"] == "explicit" else None
+    operator = {}
+    for item in [issue, *issue["comments_log"]]:
+        # Only agent instructions can be superseded by a signed list.
+        if actor(item) == manager.operator:
+            _legacy(manager, item, authors, owners, operator)
+        elif not publication or comment_id(item["html_url"]) > comment_id(publication):
             _legacy(manager, item, authors, owners, requirements)
-    else:
-        # A newer free-form instruction cannot silently disappear behind a signed list.
-        for note in issue["comments_log"]:
-            if comment_id(note["html_url"]) > comment_id(facts["source"]):
-                _legacy(manager, note, authors, owners, requirements)
     for pull in case.get("pulls", {}).values():
         for item in [pull, *pull["comments_log"], *pull["reviews"]]:
             if item.get("state") not in {"DISMISSED", "PENDING"}:
-                _legacy(manager, item, authors, owners, requirements)
-    return requirements, facts["source"] if facts["status"] == "explicit" else None
+                target = operator if actor(item) == manager.operator else requirements
+                _legacy(manager, item, authors, owners, target)
+    for url, merge in operator.items():
+        if url in requirements and requirements[url] != merge:
+            raise Error("Conflicting operator and agent release conditions for " + url)
+        requirements[url] = merge
+    return requirements, publication, operator
 
 
 def comment_id(url):
