@@ -21,6 +21,7 @@ from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
     Apps,
+    GitHubResponseError,
     InvalidAgreement,
     Unavailable,
     actor,
@@ -253,7 +254,14 @@ class Manager:
             owner = prior["config"]["identity"][repo].casefold()
             if gh is None:
                 gh = writer() if writer else self.gh
-            pull = gh.pull_record(url)
+            try:
+                pull = gh.pull_record(url)
+            except GitHubResponseError as exc:
+                if exc.status != 404:
+                    raise
+                # A missing PR cannot be redrafted. Let the Worker correct the
+                # delivery. Publication and approval still require a live PR.
+                continue
             if (
                 pull.get("draft") is False
                 and pull["state"] == "open"
