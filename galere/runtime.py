@@ -421,7 +421,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
         protocol.check_report_source(output, run["context"].get("source"))
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
-        except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess):
+        except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess, protocol.InvalidReply):
             raise
         except Error as exc:
             if isinstance(exc, GitHubResponseError) and exc.status != 404:

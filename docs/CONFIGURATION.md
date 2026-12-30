@@ -261,7 +261,7 @@ Editing text does not grant [shell access](SETUP.md#how-ollama-runs), change com
 
 ### Upgrading an existing workflow
 
-Workflows in versions 1–4 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 5` in the same draft.
+Workflows in versions 1–5 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 6` in the same draft.
 
 Version 2 added `prompt_templates.quiet_host`. Version 3 added editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
 
@@ -269,7 +269,9 @@ If you edited the last line of a version 2 workflow, Git may mark your quiet-hos
 
 Version 4 added editable Worker instructions, including defaults for blank goals and new operations. Versions 1–3 use the [archived 0.9 wording](../galere/prompts/0.9/worker.yaml) for these entries. Saved quiet-host guidance and corrections take precedence. Existing goals, base prompts, operations and scheduled contracts keep their saved text. Local changes to the earlier Python code cannot be recovered from a project file.
 
-Version 5 adds the Ollama instructions above. Older workflows, snapshots and pending jobs use the [archived Ollama wording](../galere/prompts/0.9/ollama.yaml) until a new version applies. Standalone reservations that predate capture use the packaged version 1 system text. Galère cannot recover private edits to an older runner or plugin.
+Version 5 added the Ollama instructions above. Older workflows, snapshots and pending jobs use the [archived Ollama wording](../galere/prompts/0.9/ollama.yaml) until a new version applies. Standalone reservations that predate capture use the packaged version 1 system text. Galère cannot recover private edits to an older runner or plugin.
+
+Version 6 adds `reply_draft_delivery` under **Workflow → Team → Conditional prompts**. It tells the Developer how to return a PR to draft if it became ready before independent review. Keep the draft instructions in the delivery operation as well. If a bot-owned PR is ready too early on an older workflow, the card [pauses for draft conversion](CARDS.md#approval-and-delivery) without spending automatic retries. Saving the new workflow applies the correction to future cards. Started cards keep their captured instructions.
 
 Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 

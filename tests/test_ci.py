@@ -25,10 +25,22 @@ def action(job=100, name="Build on macOS", conclusion="success", repo=REPO, head
     )
 
 
+def suite(head=HEAD, status="pending", jobs=0):
+    return dict(
+        id=42,
+        head_sha=head,
+        status=status,
+        latest_check_runs_count=jobs,
+        conclusion="success" if status == "completed" else None,
+        app={"name": "GitHub Actions"},
+    )
+
+
 class Actions:
     def __init__(self, forge):
         forge.pages = GitHub.pages.__get__(self)
         self.checks = {REPO: [action()], SECOND: []}
+        self.suites = {REPO: [], SECOND: []}
         self.statuses = {REPO: [], SECOND: []}
 
     def api(self, repo, path):
@@ -39,12 +51,17 @@ class Actions:
         if endpoint.path.endswith("/check-runs"):
             assert query["filter"] == ["latest"]
             rows, key = self.checks[repo], "check_runs"
+        elif endpoint.path.endswith("/check-suites"):
+            rows, key = self.suites[repo], "check_suites"
         else:
             assert endpoint.path.endswith("/status")
             rows, key = self.statuses[repo], "statuses"
         if isinstance(rows, Exception):
             raise rows
-        return {"total_count": len(rows), key: rows[(page - 1) * 100 : page * 100]}
+        response = {"total_count": len(rows), key: rows[(page - 1) * 100 : page * 100]}
+        if key == "statuses" and not rows:
+            response["state"] = "pending"
+        return response
 
 
 def decision(lab, card):
@@ -147,11 +164,68 @@ def test_failed_promotion_survives_restart_without_conveying_approval(tmp_path, 
 def test_premature_ready_returns_to_developer(tmp_path):
     lab = Lab(tmp_path)
     card = intake(lab)
-    lab.forge.publish(lab.active("Developer"))
+    dev = lab.active("Developer")
+    saved = dev["context"]["prompt_templates"]
+    change(lab, lambda cfg: cfg["prompt_templates"].update(reply_draft_delivery="Later guidance"))
+    lab.forge.publish(dev)
     lab.forge.pulls[PR]["draft"] = False
     lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
     assert lab.board()[card]["node"] == "develop"
     assert "draft" in lab.board()[card]["reason"]
+    assert lab.active("Developer")["purpose"] == "resend"
+    prompt = lab.trace[-1]["prompt"]
+    assert (
+        saved["reply_draft_delivery"] in prompt and "gh pr ready URL --undo" in saved["reply_draft_delivery"]
+    )
+    assert "Later guidance" not in prompt and saved["reply_signed_delivery"] not in prompt
+    lab.forge.pulls[PR]["draft"] = True
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    assert lab.active("Reviewer")["card"] == card and not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("version", [1, 5])
+def test_saved_workflow_pauses_once_for_operator_to_restore_draft(tmp_path, monkeypatch, version):
+    from .test_documents import earlier_workflow, new_templates
+    from .test_manager import operator_comment
+
+    previous = earlier_workflow(documents.installed("workflow"), version)
+    previous = "".join(
+        line for line in previous.splitlines(keepends=True) if "gh pr create --draft" not in line
+    )
+    with monkeypatch.context() as old:
+        new_templates(old, {"workflow": previous})
+        lab = Lab(tmp_path, resources=[resource(), resource(SECOND)])
+        card = intake(lab)
+    lab.boot()
+    dev = lab.active("Developer")
+    snapshot = lab.board()[card]["snapshot"]
+    refs = {"task": ISSUE, "delivery": PR, "delivery-2": OTHER}
+    for url in (PR, OTHER):
+        lab.forge.publish(dev, url)
+        lab.forge.pulls[url]["draft"] = False
+    operator_comment(lab.forge.pulls[PR], PR)
+    signed = lab.forge.pulls[OTHER]["body"]
+    lab.act("Developer", links=refs)
+    lab.boot()
+    lab.engine.tick()
+    row = lab.board()[card]
+    assert row["phase"] == "stalled" and not row["failures"] and not lab.pending
+    assert OTHER in row["reason"] and PR not in row["reason"] and "Retry step" in row["reason"]
+    assert not row["acceptance"] and not lab.forge.pulls[OTHER]["draft"]
+
+    lab.forge.pulls[OTHER]["draft"] = True
+    lab.operator("card.retry", card=card)
+    lab.engine.tick()
+    assert lab.active("Developer")["context"]["prompt_templates"] == dev["context"]["prompt_templates"]
+    assert "gh pr ready" not in lab.trace[-1]["prompt"]
+    lab.act("Developer", links=refs)
+    lab.engine.tick()
+    assert lab.active("Reviewer")["context"]["links"] == refs
+    assert sum(entry.get("worker") == "Reviewer" for entry in lab.trace) == 1
+    assert lab.board()[card]["snapshot"]["revision"] == snapshot["revision"]
+    assert not lab.board()[card]["acceptance"] and not lab.forge.pulls[PR]["draft"]
+    assert lab.forge.pulls[OTHER]["body"] == signed and lab.forge.pulls[OTHER]["head"]["sha"] == HEAD
+    assert lab.forge.pulls[OTHER]["draft"]
 
 
 def test_read_only_during_decision_and_reset_on_restart(tmp_path):
@@ -199,6 +273,72 @@ def test_queue_rejects_entire_set_unless_failure_ignored(tmp_path, monkeypatch, 
         assert lab.board()[card]["node"] == "develop"
 
 
+@pytest.mark.parametrize("ignore", [False, True])
+def test_suite_before_first_job_defers_without_charging_retry(tmp_path, monkeypatch, ignore):
+    repo = Repo(tmp_path / "repo")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    api = Actions(lab.forge)
+    api.checks[REPO] = []
+    api.suites[REPO] = [suite(repo.head)]
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=ignore)
+    [result] = lab.service.read("delivery_ci", dict(card=card))
+    assert result["state"] == "Pending"
+    assert result["problems"] == [dict(name="GitHub Actions suite #42", state="pending", url=PR + "/checks")]
+    attempt, detail = run()
+    assert attempt["result"] == "ci_pending" and not lab.forge.writes, detail
+    assert not lab.board()[card]["failures"] and not lab.engine.reserve_next(lab.project)
+    lab.t += 31
+    api.suites[REPO] = [suite(repo.head, "completed", jobs=1)]
+    api.checks[REPO] = [action(head=repo.head)]
+    assert lab.service.read("delivery_ci", dict(card=card))[0]["state"] == "Passed"
+    attempt, detail = run()
+    assert attempt["result"] == "ready" and lab.forge.writes == [REPO], detail
+
+
+@pytest.mark.parametrize("lint", ["success", "failure"])
+def test_pending_peer_suite_still_blocks_with_other_statuses(tmp_path, monkeypatch, lint):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    api = Actions(lab.forge)
+    api.checks[REPO] = []
+    api.statuses[REPO] = [dict(context="Lint", state="success")]
+    api.statuses[SECOND] = [dict(context="Lint", state=lint)]
+    api.suites[SECOND] = [suite(second.head)]
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=True)
+    library, consumer = lab.service.read("delivery_ci", dict(card=card))
+    assert library["state"] == "Passed"
+    assert consumer["state"] == ("Failed" if lint == "failure" else "Pending")
+    problems = {p["state"]: p for p in consumer["problems"]}
+    assert problems["pending"]["url"] == OTHER + "/checks"
+    if lint == "failure":
+        assert problems["failure"] == dict(name="Lint", state="failure", url=OTHER + "/checks")
+    result, detail = run()
+    assert result["result"] == "ci_pending" and not lab.forge.writes, detail
+    assert not lab.board()[card]["failures"]
+    assert first.tip() == first.base and second.tip() == second.base
+
+
+def test_empty_ci_requires_successful_suite_read_for_current_head(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=True)
+    api = Actions(lab.forge)
+    api.checks[REPO] = []
+    api.suites[REPO] = [dict(suite(repo.head, "completed"), conclusion="failure")]
+    assert lab.service.read("delivery_ci", dict(card=card))[0]["state"] == "Failed"
+    for response in ([suite(HEAD)], [suite(repo.head, "completed", jobs=1)], Unavailable("private error")):
+        api.suites[REPO] = response
+        [ci] = lab.service.read("delivery_ci", dict(card=card))
+        assert ci["state"] == "Unknown" and "private error" not in str(ci)
+    result, detail = run()
+    assert result["result"] == "retry" and not lab.forge.writes, detail
+    lab.t += 31
+    api.suites[REPO] = []
+    assert lab.service.read("delivery_ci", dict(card=card))[0]["state"] == "No checks"
+    result, detail = run()
+    assert result["result"] == "ready" and lab.forge.writes == [REPO], detail
+
+
 def test_pending_and_unavailable_are_not_failures(tmp_path, monkeypatch):
     repo = Repo(tmp_path / "repo")
     lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
@@ -219,20 +359,24 @@ def test_pending_and_unavailable_are_not_failures(tmp_path, monkeypatch):
     assert result["result"] == "ready", detail
 
 
-def test_queue_rechecks_ci_after_preparation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("target,expected", [("statuses", "decline"), ("check_suites", "ci_pending")])
+def test_queue_rechecks_ci_after_preparation(tmp_path, monkeypatch, target, expected):
     repo = Repo(tmp_path / "repo")
     lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
     calls = []
 
     def pages(name, path, *, key):
-        if key == "statuses":
+        if key == target:
             calls.append(name)
-            return [] if len(calls) == 1 else [dict(context="Build", state="failure")]
+            if len(calls) > 1:
+                return (
+                    [suite(repo.head)] if key == "check_suites" else [dict(context="Build", state="failure")]
+                )
         return []
 
     lab.forge.pages = pages
     result, detail = run()
-    assert result["result"] == "decline" and not lab.forge.writes, detail
+    assert result["result"] == expected and not lab.forge.writes, detail
 
 
 @pytest.mark.parametrize("change", ["draft", "withdrawn", "peer"])

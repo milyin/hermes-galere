@@ -176,6 +176,8 @@ class API:
                     if pr
                     else []
                 )
+            if route == f"commits/{self.head}/check-suites":
+                return dict(total_count=0, check_suites=[])
             if route == f"commits/{self.head}/check-runs":
                 return dict(total_count=0, check_runs=[])
             if route == f"commits/{self.head}/status":

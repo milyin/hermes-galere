@@ -12,6 +12,7 @@ from . import (
     harness,
     issue_dependencies,
     mergeability,
+    protocol,
     reports,
     roadmap,
     scheduler,
@@ -489,6 +490,7 @@ class Manager:
         """Record the signed heads and any consent that predates an unreviewed correction."""
         heads = {}
         drafts = []
+        ready = []
         notes = []
         for url in deliveries(self.cfg, links):
             pull = self.gh.pull(url)
@@ -499,15 +501,22 @@ class Manager:
                 raise Error("Link the original task from each pull request.")
             try:
                 self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
-                if actor(pull) == run["config"]["identity"][repo].casefold():
-                    if pull.get("draft") is False:
-                        raise Error(
-                            f"Keep {url} in draft through independent review. Use gh pr ready {url} --undo."
-                        )
-                    if pull.get("draft"):
-                        drafts.append(url)
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
+            if self.published_by_bot(run, url, pull):
+                if pull.get("draft") is False:
+                    ready.append(url)
+                elif pull.get("draft"):
+                    drafts.append(url)
+
+        if ready:
+            raise protocol.InvalidReply(
+                steps.field_path("delivery"),
+                "These bot-owned PRs must stay in draft through independent review. "
+                "Use Convert to draft on GitHub for " + ", ".join(ready) + ".",
+                "evidence",
+                code="draft_delivery",
+            )
 
         # A delivery without a review step has no before_review hook. Pin
         # the republished set and exclude consent already present at publication.

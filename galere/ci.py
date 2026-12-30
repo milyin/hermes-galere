@@ -21,6 +21,37 @@ def _problem(name, state, link):
     return dict(name=name[:160], state=state, url=link)
 
 
+def _check_problem(item, key, repo, head, link):
+    if key == "statuses":
+        return _problem(item.get("context"), item.get("state"), link)
+    if item.get("head_sha") != head:
+        raise Unavailable("Check revision changed.")
+    state = item.get("status")
+    if state == "completed":
+        # The latest runs supply individual conclusions and job links. A suite
+        # can also finish before creating its first job.
+        if key == "check_suites" and item.get("latest_check_runs_count"):
+            return
+        state = item.get("conclusion")
+    elif not isinstance(state, str) or state not in PENDING:
+        raise Unavailable("Unrecognized check status.")
+    if key == "check_suites":
+        app = item.get("app")
+        name = app.get("name") if isinstance(app, dict) else None
+        name = f"{name} suite" if name else "Check suite"
+        if isinstance(item.get("id"), int):
+            name += f" #{item['id']}"
+        return _problem(name, state, link)
+
+    # Do not open arbitrary URLs supplied by a check provider.
+    details = item.get("details_url")
+    if isinstance(details, str) and re.fullmatch(
+        rf"https://github\.com/{re.escape(repo)}/actions/runs/[0-9]+/job/[0-9]+", details, re.I
+    ):
+        link = details
+    return _problem(item.get("name"), state, link)
+
+
 def inspect(gh, cfg, pulls):
     """Report each PR independently. Never accept a missing read as a passing check."""
     results = []
@@ -41,36 +72,29 @@ def inspect(gh, cfg, pulls):
         if not pull or not re.fullmatch("[a-f0-9]{40}", head or ""):
             continue
         count = 0
-        for key, path in (("check_runs", "check-runs?filter=latest"), ("statuses", "status")):
+        # If a pending suite finishes between reads, wait for the next scan.
+        # Reading jobs first could miss all its results during that transition.
+        expect_jobs = False
+        for key, path, label in (
+            ("check_suites", "check-suites", "Check suites"),
+            ("check_runs", "check-runs?filter=latest", "Checks"),
+            ("statuses", "status", "Commit statuses"),
+        ):
             try:
                 items = gh.pages(repo, f"commits/{head}/{path}", key=key)
+                if key == "check_suites":
+                    expect_jobs = any(
+                        s.get("status") == "completed" and s.get("latest_check_runs_count") for s in items
+                    )
+                elif key == "check_runs" and expect_jobs and not items:
+                    raise Unavailable("Missing check runs for a completed suite.")
                 count += len(items)
                 for item in items:
-                    link = url + "/checks"
-                    if key == "check_runs":
-                        if item.get("head_sha") != head:
-                            raise Unavailable("Check revision changed.")
-                        state = item.get("status")
-                        if state == "completed":
-                            state = item.get("conclusion")
-                        elif not isinstance(state, str) or state not in PENDING:
-                            raise Unavailable("Unrecognized check status.")
-                        # Do not open arbitrary URLs supplied by a check provider.
-                        details = item.get("details_url") or ""
-                        if isinstance(details, str) and re.fullmatch(
-                            rf"https://github\.com/{re.escape(repo)}/actions/runs/[0-9]+/job/[0-9]+",
-                            details,
-                            re.I,
-                        ):
-                            link = details
-                        problem = _problem(item.get("name"), state, link)
-                    else:
-                        problem = _problem(item.get("context"), item.get("state"), link)
+                    problem = _check_problem(item, key, repo, head, url + "/checks")
                     if problem:
                         problems.append(problem)
             except Error:
-                name = "Checks" if key == "check_runs" else "Commit statuses"
-                problems.append(dict(name=name, state="unavailable", url=url + "/checks"))
+                problems.append(dict(name=label, state="unavailable", url=url + "/checks"))
         states = {p["state"] for p in problems}
         if states & FAILURES:
             result["state"] = "Failed"

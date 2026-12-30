@@ -32,7 +32,7 @@ from galere.store import Error, encode
 from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
-from .test_ci import OTHER, SECOND, Actions, action, resource
+from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
 from .token_stats_browser import forum_turns, standalone
 from .usability import browser
 
@@ -380,11 +380,22 @@ def delivery_ci(w, folder):
     evidence = ISSUE + "#issuecomment-42"
     forge.issues[ISSUE]["comments_log"].append(item(manager.operator, evidence, "Please review again."))
     manager.feedback(dict(card=card, evidence=evidence, worker="Reviewer"))
+    api.suites[REPO] = [suite()]
+    api.suites[SECOND] = [dict(suite(), id=43)]
     home.engine.dispatch()
     w.click("Refresh")
     w.nav("Cards")
     w.click("Open card " + forge.issues[ISSUE]["title"])
     expect(dialog.get_by_text("Draft", exact=True)).to_have_count(2)
+    expect(dialog).to_contain_text("CI · Pending")
+    expect(dialog).to_contain_text("CI · Failed")
+    for number, url in ((42, PR), (43, OTHER)):
+        expect(dialog.get_by_role("link", name=f"GitHub Actions suite #{number}")).to_have_attribute(
+            "href", url + "/checks"
+        )
+    expect(dialog.get_by_role("link", name="Integration tests")).to_have_attribute(
+        "href", api.checks[SECOND][0]["details_url"]
+    )
     expect(w.field("Failed CI at merge")).to_have_count(0)
     expect(w.button("Mark read")).to_have_count(0)
     w.page.evaluate("document.activeElement?.blur()")

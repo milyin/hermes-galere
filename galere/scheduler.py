@@ -562,6 +562,22 @@ def _retry(tx, row, run, reason, fault, *, approval_changed=False):
     feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
     if approval_changed:
         feedback["approval_changed"] = True
+    if fault.get("code") == "draft_delivery" and "reply_draft_delivery" not in run["context"].get(
+        "prompt_templates", {}
+    ):
+        # The saved workflow cannot explain the draft requirement. Resume only
+        # on explicit retry, retaining findings but no unsupported correction.
+        feedback.pop("fault")
+        return _stall(
+            tx,
+            row,
+            run,
+            cause="Delivery needs draft PRs",
+            initiator=tx.actor,
+            purpose="resend",
+            reason=reason + " This saved workflow lacks draft guidance. After conversion, choose Retry step.",
+            feedback=feedback,
+        )
     failures = row["failures"] + 1
     if failures > settings(tx)["retries"]:
         _stall(
