@@ -326,9 +326,13 @@ For a GitHub card, follow the links in **Pull requests** and **Task and results*
 
 **What if CI fails?** By default the merge queue returns the delivery for rework if any outstanding approved PR has a failed check or commit status. For example, to accept a known flaky test, choose **Failed CI at merge → Ignore failures** on that card before approving. To restore the project setting, select **Project default**. You can change this choice while awaiting approval or while queued between merge attempts. Returning to development or review clears the override. If the decision changed while the card was open, refresh it and check the new revision before choosing again.
 
+If the queue returns work for failed CI, the Developer receives the failing PR, revision, destination and check link. If one PR has already merged, the handoff identifies it. Only outstanding PRs come back for fresh review and approval.
+
 In project settings the operator can enable **Ignore failed CI by default when merging**. Use **Require passing CI** on a card to enforce checks even in that project. The queue checks all outstanding revisions before preparation and again before each publication. Neither override bypasses approvals, branch protection or the queue’s own tests. Galère does not diagnose or rerun failed jobs.
 
 **What if CI hasn’t started?** A pending check defers the attempt for 30 seconds without consuming a retry. This includes a GitHub check suite waiting to start its first job. Follow the suite link to the PR’s checks page. If Lint fails while another suite is pending, the card shows **Failed** and links to both results. **Ignore failures** waives the Lint failure. The queue still waits for the suite. **Unknown** blocks publication until GitHub returns complete results. **No checks** means GitHub returned no suites, check runs or commit statuses for this revision.
+
+**What if GitHub reports a failed suite but only shows passing jobs?** The card links to the failed suite on the PR checks page and flags the incomplete results. The queue checks each completed suite against its own latest jobs. It retries an incomplete lookup under either policy. Once the results agree, the current CI policy applies.
 
 ![Project setting for ignoring failed CI by default](images/delivery-default.png)
 

@@ -394,8 +394,9 @@ def delivery_ci(w, folder):
     evidence = ISSUE + "#issuecomment-42"
     forge.issues[ISSUE]["comments_log"].append(item(manager.operator, evidence, "Please review again."))
     manager.feedback(dict(card=card, evidence=evidence, worker="Reviewer"))
-    api.suites[REPO] = [suite()]
-    api.suites[SECOND] = [dict(suite(), id=43)]
+    for repo, number in ((REPO, 42), (SECOND, 43)):
+        api.suites[repo] = [dict(suite(jobs=1), id=number)]
+        api.checks[repo][0]["check_suite"] = {"id": number}
     home.engine.dispatch()
     w.click("Refresh")
     w.nav("Cards")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 
 from .github import Unavailable, reference
 from .store import Error
@@ -22,16 +23,10 @@ def _problem(name, state, link):
 
 
 def _check_problem(item, key, repo, head, link):
-    if key == "statuses":
-        return _problem(item.get("context"), item.get("state"), link)
     if item.get("head_sha") != head:
         raise Unavailable("Check revision changed.")
     state = item.get("status")
     if state == "completed":
-        # The latest runs supply individual conclusions and job links. A suite
-        # can also finish before creating its first job.
-        if key == "check_suites" and item.get("latest_check_runs_count"):
-            return
         state = item.get("conclusion")
     elif not isinstance(state, str) or state not in PENDING:
         raise Unavailable("Unrecognized check status.")
@@ -50,6 +45,61 @@ def _check_problem(item, key, repo, head, link):
     ):
         link = details
     return _problem(item.get("name"), state, link)
+
+
+def _checks(suites, runs, repo, head, link):
+    """Match each suite to its own distinct latest runs, preserving direct job links."""
+    by_suite = defaultdict(list)
+    seen = set()
+    jobs = []
+    for run in runs:
+        try:
+            problem = _check_problem(run, "check_runs", repo, head, link)
+        except Error:
+            yield dict(name="Checks", state="unavailable", url=link)
+            continue
+        if problem:
+            jobs.append(problem)
+        parent = run.get("check_suite")
+        if parent is None and not suites:
+            continue
+        if not isinstance(parent, dict) or type(parent.get("id")) is not int:
+            yield dict(name="Missing check suite identity", state="unavailable", url=link)
+            continue
+        job = run.get("id")
+        if type(job) is not int or job in seen:
+            yield dict(name="Invalid or duplicate check run", state="unavailable", url=link)
+            continue
+        seen.add(job)
+        by_suite[parent["id"]].append(problem["state"] if problem else "success")
+
+    for suite in suites:
+        try:
+            problem = _check_problem(suite, "check_suites", repo, head, link)
+        except Error:
+            yield dict(name="Check suites", state="unavailable", url=link)
+            continue
+        number = suite.get("id")
+        if type(number) is not int:
+            if problem:
+                yield problem
+            yield dict(name="Missing check suite identity", state="unavailable", url=link)
+            continue
+        states = by_suite.pop(number, [])
+        if suite["status"] != "completed":
+            # A pending suite may still be adding jobs between the two reads.
+            yield problem
+            continue
+        failed = any(state in FAILURES for state in states)
+        if problem and not failed:
+            # Even without a matching failed job, the suite is evidence of failure.
+            yield problem
+        expected = suite.get("latest_check_runs_count")
+        if type(expected) is not int or expected != len(states) or (states and failed != bool(problem)):
+            yield dict(name=f"Check suite #{number} results incomplete", state="unavailable", url=link)
+    if by_suite:
+        yield dict(name="Missing check suites", state="unavailable", url=link)
+    yield from jobs
 
 
 def inspect(gh, cfg, pulls):
@@ -71,30 +121,28 @@ def inspect(gh, cfg, pulls):
         results.append(result)
         if not pull or not re.fullmatch("[a-f0-9]{40}", head or ""):
             continue
-        count = 0
+        link = url + "/checks"
         # If a pending suite finishes between reads, wait for the next scan.
         # Reading jobs first could miss all its results during that transition.
-        expect_jobs = False
+        pages = {}
         for key, path, label in (
             ("check_suites", "check-suites", "Check suites"),
             ("check_runs", "check-runs?filter=latest", "Checks"),
             ("statuses", "status", "Commit statuses"),
         ):
             try:
-                items = gh.pages(repo, f"commits/{head}/{path}", key=key)
-                if key == "check_suites":
-                    expect_jobs = any(
-                        s.get("status") == "completed" and s.get("latest_check_runs_count") for s in items
-                    )
-                elif key == "check_runs" and expect_jobs and not items:
-                    raise Unavailable("Missing check runs for a completed suite.")
-                count += len(items)
-                for item in items:
-                    problem = _check_problem(item, key, repo, head, url + "/checks")
-                    if problem:
-                        problems.append(problem)
+                pages[key] = gh.pages(repo, f"commits/{head}/{path}", key=key)
             except Error:
-                problems.append(dict(name=label, state="unavailable", url=url + "/checks"))
+                pages[key] = []
+                problems.append(dict(name=label, state="unavailable", url=link))
+        problems.extend(_checks(pages["check_suites"], pages["check_runs"], repo, head, link))
+        for status in pages["statuses"]:
+            try:
+                problem = _problem(status.get("context"), status.get("state"), link)
+                if problem:
+                    problems.append(problem)
+            except Error:
+                problems.append(dict(name="Commit statuses", state="unavailable", url=link))
         states = {p["state"] for p in problems}
         if states & FAILURES:
             result["state"] = "Failed"
@@ -103,5 +151,5 @@ def inspect(gh, cfg, pulls):
         elif states & PENDING:
             result["state"] = "Pending"
         else:
-            result["state"] = "Passed" if count else "No checks"
+            result["state"] = "Passed" if any(pages.values()) else "No checks"
     return results

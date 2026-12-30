@@ -109,9 +109,29 @@ class Integration:
         self.metrics["ci"] = results
         ignore = self.run["context"].get("ignore_failed_ci") is True
         for result in results:
+            if result["state"] == "Unknown" or any(p["state"] == "unavailable" for p in result["problems"]):
+                raise Unavailable(
+                    f"Cannot verify CI for {result['url']}. Check for incomplete results "
+                    "or missing Checks and Commit statuses read access."
+                )
+        for result in results:
             if result["state"] == "Failed" and not ignore:
                 failed = next(p for p in result["problems"] if p["state"] in ci.FAILURES)
-                landed = [url for url, p in pulls.items() if p["merged"]]
+                url = result["url"]
+                fresh = self.live()
+                if fresh[url]["merged"]:
+                    raise Unavailable("The PR landed during CI verification.")
+                landed = [link for link, pull in fresh.items() if pull["merged"]]
+                resource = reference(self.manager.cfg, url, "pull")[0]
+                self.metrics["rework"] = dict(
+                    url=url,
+                    head=result["head"],
+                    repository=resource["name"],
+                    branch=resource["branch"],
+                    base=self.gh.target(resource),
+                    landed=landed,
+                    ci=dict(failed, name=logs.redact(failed["name"], self.gh.grants.values())),
+                )
                 guidance = (
                     " Resubmit only outstanding PRs. Already merged " + ", ".join(landed) if landed else ""
                 )
@@ -120,12 +140,7 @@ class Integration:
                     f"{failed['name']} · {failed['state']} · {failed['url']}.{guidance}"
                 )
         for result in results:
-            states = {p["state"] for p in result["problems"]}
-            if result["state"] == "Unknown" or "unavailable" in states:
-                raise Unavailable(
-                    f"Cannot verify CI for {result['url']}. Check Checks and Commit statuses read access."
-                )
-            if states & ci.PENDING:
+            if any(p["state"] in ci.PENDING for p in result["problems"]):
                 raise PendingCI(f"Waiting for CI on {result['url']}. Recheck in 30 seconds.")
 
     def plan(self, pulls, prepare, access):

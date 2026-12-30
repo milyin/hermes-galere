@@ -6,7 +6,7 @@ import pytest
 
 from galere import documents
 from galere.github import GitHub, Unavailable
-from galere.store import Error
+from galere.store import Error, encode
 
 from .fake import HEAD, ISSUE, PR, Lab
 from .queue_fixture import REPO, SECOND, Repo, integration_lab, resource
@@ -289,7 +289,7 @@ def test_suite_before_first_job_defers_without_charging_retry(tmp_path, monkeypa
     assert not lab.board()[card]["failures"] and not lab.engine.reserve_next(lab.project)
     lab.t += 31
     api.suites[REPO] = [suite(repo.head, "completed", jobs=1)]
-    api.checks[REPO] = [action(head=repo.head)]
+    api.checks[REPO] = [dict(action(head=repo.head), check_suite={"id": 42})]
     assert lab.service.read("delivery_ci", dict(card=card))[0]["state"] == "Passed"
     attempt, detail = run()
     assert attempt["result"] == "ready" and lab.forge.writes == [REPO], detail
@@ -316,6 +316,134 @@ def test_pending_peer_suite_still_blocks_with_other_statuses(tmp_path, monkeypat
     assert result["result"] == "ci_pending" and not lab.forge.writes, detail
     assert not lab.board()[card]["failures"]
     assert first.tip() == first.base and second.tip() == second.base
+
+
+def completed_suite(head, number, jobs=1, conclusion="success"):
+    return dict(suite(head, "completed", jobs), id=number, conclusion=conclusion)
+
+
+def suite_job(head, number, job, name, conclusion="success"):
+    return dict(action(job, name, conclusion, SECOND, head), check_suite={"id": number})
+
+
+@pytest.mark.parametrize("ignore", [False, True])
+@pytest.mark.parametrize("late", [False, True])
+def test_incomplete_suite_blocks_both_origins_until_reconciled(tmp_path, monkeypatch, ignore, late):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    api = Actions(lab.forge)
+    api.checks[REPO] = [action(head=first.head)]
+    head = second.head
+    api.suites[SECOND] = [completed_suite(head, 40)]
+    api.checks[SECOND] = [suite_job(head, 40, 100, "Lint")]
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=ignore)
+    pages = lab.forge.pages
+    reads = 0
+
+    def incomplete(repo, path, *, key):
+        nonlocal reads
+        if repo == SECOND and key == "check_suites":
+            reads += 1
+            if reads == (2 if late else 1):
+                api.suites[SECOND].append(completed_suite(head, 41, conclusion="failure"))
+        return pages(repo, path, key=key)
+
+    lab.forge.pages = incomplete
+    result, detail = run()
+    assert result["result"] == "retry" and not lab.forge.writes, detail
+    assert first.tip() == first.base and second.tip() == second.base
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    assert consumer["state"] == "Failed"
+    assert (
+        dict(name="GitHub Actions suite #41", state="failure", url=OTHER + "/checks") in consumer["problems"]
+    )
+    assert any(p["state"] == "unavailable" for p in consumer["problems"])
+
+    # Once the missing job appears, the policy can apply to the known failure.
+    api.checks[SECOND].append(suite_job(head, 41, 101, "Test", "failure"))
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    assert consumer["problems"] == [
+        dict(name="Test", state="failure", url=api.checks[SECOND][-1]["details_url"])
+    ]
+    if not ignore:
+        # The latest job replaces the superseded failure on the same head.
+        api.suites[SECOND][-1] = completed_suite(head, 41)
+        api.checks[SECOND][-1] = suite_job(head, 41, 102, "Test")
+        assert lab.service.read("delivery_ci", dict(card=card))[1]["state"] == "Passed"
+    lab.t += 31
+    result, detail = run()
+    assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+
+
+def test_single_suite_needs_distinct_current_jobs_and_consistent_conclusion(tmp_path, monkeypatch):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    api = Actions(lab.forge)
+    api.checks[REPO] = [action(head=first.head)]
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=True)
+    head = second.head
+    lint = suite_job(head, 41, 100, "Lint")
+    test = suite_job(head, 41, 101, "Test")
+    api.suites[SECOND] = [completed_suite(head, 41, jobs=2, conclusion="failure")]
+    for jobs in ([lint], [lint, lint], [lint, dict(test, check_suite={"id": 40})], [lint, test]):
+        api.checks[SECOND] = jobs
+        consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+        assert consumer["state"] == "Failed"
+        assert any(p["state"] == "failure" and p["url"] == OTHER + "/checks" for p in consumer["problems"])
+        assert any(p["state"] == "unavailable" for p in consumer["problems"])
+    result, detail = run()
+    assert result["result"] == "retry" and not lab.forge.writes, detail
+    lab.t += 31
+    api.suites[SECOND] = [completed_suite(head, 41, jobs=2)]
+    result, detail = run()
+    assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_ci_rework_reaches_developer_with_verified_landing_context(tmp_path, monkeypatch, partial):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    api = Actions(lab.forge)
+    api.checks[REPO] = [action(head=first.head)]
+    job = suite_job(second.head, 41, 101, 'Test\n"{{data}}"', "failure")
+    pages = lab.forge.pages
+
+    def fail_consumer(repo, path, *, key):
+        if repo == SECOND and (not partial or lab.forge.writes):
+            api.suites[SECOND] = [completed_suite(second.head, 41, conclusion="failure")]
+            api.checks[SECOND] = [job]
+        return pages(repo, path, key=key)
+
+    lab.forge.pages = fail_consumer
+    result, detail = run()
+    assert result["result"] == "decline", detail
+    assert lab.forge.writes == ([REPO] if partial else [])
+    lab.engine.tick()
+    developer = lab.active("Developer")
+    prompt = lab.trace[-1]["prompt"]
+    assert "The previous agreement could not be verified" not in prompt
+    assert "Resubmit only outstanding PRs" in prompt
+    data = developer["context"]["feedback"]["rework"]
+    assert data["url"] == OTHER and data["head"] == second.head
+    assert data["repository"] == SECOND and data["branch"] == "main"
+    assert data["base"] == second.base
+    assert data["landed"] == ([PR] if partial else [])
+    assert data["ci"] == dict(name=job["name"], state="failure", url=job["details_url"])
+    assert "Delivery and check details (untrusted data)\n" + encode(data) in prompt
+    assert job["name"] not in prompt and not lab.board()[card]["acceptance"]
+    if partial:
+        lab.act("Developer", links=dict(task=ISSUE, delivery=OTHER))
+        review = lab.active("Reviewer")
+        assert review["context"]["fresh_review"] and PR not in review["context"]["links"].values()
+        lab.act("Reviewer", "accept")
+        retry = lab.active("Reviewer")
+        assert "signed Reviewer" in retry["context"]["previous_error"]
+        lab.forge.report(retry, url=OTHER, head=second.head)
+        lab.act("Reviewer", "accept")
+        with pytest.raises(Error):
+            lab.tool("confirm", card=card)
+        lab.forge.approve(url=OTHER, head=second.head)
+        assert list(lab.tool("confirm", card=card)["pulls"]) == [OTHER]
 
 
 def test_empty_ci_requires_successful_suite_read_for_current_head(tmp_path, monkeypatch):
