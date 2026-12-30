@@ -158,6 +158,7 @@ The [usability plan](USABILITY.md) records the first-run problems, review criter
 
 ```sh
 python -m tests.usability --chrome /absolute/path/to/chrome
+python -m tests.update_browser --chrome /absolute/path/to/chrome
 python -m tests.projects_browser --chrome /absolute/path/to/chrome
 python -m tests.waiting_browser --chrome /absolute/path/to/chrome
 python -m tests.stats_browser --chrome /absolute/path/to/chrome
@@ -178,6 +179,7 @@ Run the same tasks in Firefox to catch differences in font metrics, form control
 ```sh
 python -m playwright install firefox
 python -m tests.usability --firefox
+python -m tests.update_browser --firefox
 python -m tests.projects_browser --firefox
 python -m tests.waiting_browser --firefox
 python -m tests.stats_browser --firefox
@@ -372,6 +374,8 @@ The optional `--screenshots` directory contains only Galère's Prerequisites pan
 Use `--base COMMIT` to choose a different build with the same database format. The two patched cases instead create a second release locally from the committed candidate. The cases that open the earlier release expect its empty project screen and GitHub App status. The default origin is a private local Git repository. The test allows only file transport for Git. A managed Hermes launcher can download its own runtime dependencies into the disposable home using `hermes pm repair`. It runs only there. No operator credentials, saved projects or running services are used.
 
 The runner reloads the tab and opens a new browser profile. It waits for the automatic check and the result of **Check again**, verifies `ok`, matches the build to disk and checks the rows for Git, GitHub CLI, Codex CLI, GitHub Copilot CLI, Ollama and GitHub App. Ollama must appear in both the response and the table even when the host only has Codex configured. The disposable Codex account has no personal permission overrides. The table must show full access, with no separate approval setting. It rejects missing rows, placeholder dashes, duplicate requests, an unexpected error, premature project creation or a missing key setup action. If Hermes still serves the old HTTP API, the test verifies that the two checks used the updated gateway RPC. The CLI must detect the stale handler and refresh the HTTP API only on explicit request. The [activation tests](../tests/test_activation.py) verify that a failed status request prevents a refresh. The upgrade runner uses `hermes galere-check --expect` with the target SHA and checks that its report agrees with the browser. Only after these pass does it restart the test gateway, repeat the WebApp checks and require `hermes galere-check --require-http` to pass.
+
+Use `--case repair --base 4994d65c` to test an HTTP API that predates the Codex allowance. Before the new browser opens, the fixture saves a 75 percent allowance in the disposable installation. If the mounted API rejects the overview, the test requires a status read confirming the mismatch and verifies setup through the gateway. The [browser walk](../tests/update_browser.py) checks keyboard recovery in a fresh tab and with two projects already visible. When HTTP catches up but the overview still fails, it checks for one current error and a focused retry while changes remain paused. It also delays the gateway reply by 400 ms and waits for Handbook’s automation control to change before opening the project. Only one gateway overview should follow, scoped to Handbook. The refused Pause must be sent once.
 
 In `repair` on Hermes 1.0.7, a stale API must fail the strict check. Before restarting the test gateway, the runner requests `--refresh-http` and checks the process identity, the strict result and a fresh browser using HTTP. It rejects a reload that reports success while still serving the old API.
 

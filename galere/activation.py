@@ -317,11 +317,16 @@ def check_command(args):
     if not all(http.get(key) for key in ("version", "build", "installed_build")):
         raise SystemExit("Open Galère in hermes webapp and run this check again.")
     if not matches(http, disk):
-        notice = "The standalone HTTP API is older. For direct HTTP access, run hermes galere-check --refresh-http."
+        notice = (
+            "The standalone HTTP API is older. "
+            "If Galère won't open or you need direct HTTP access, run "
+            "hermes galere-check --refresh-http --require-http."
+        )
         if args.require_http:
             raise SystemExit(notice)
-        print("The gateway and WebApp match the installed build. The WebApp uses the gateway directly.")
+        print("The gateway and WebApp files match the installed build.")
         print(notice)
+        print("The WebApp can try the gateway directly. This check cannot see which connection a tab uses.")
     else:
         print("The gateway, WebApp and HTTP API match the installed build.")
     from . import profiles

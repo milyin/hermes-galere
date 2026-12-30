@@ -471,7 +471,7 @@ If work was running during the update, check **Overview → In progress** and **
 |---|---|
 | Everything matches | Continue in Galère. |
 | Could not confirm the installed build in a named profile | Let the current turn finish. Check **View profile reloads** and run `hermes galere-check --refresh-staff`. If the check still fails, verify that Hermes serves the named profile and that it has Galère enabled. |
-| The WebApp uses the gateway directly | Continue in Galère. If you also use scripts that call Galère over HTTP, [refresh the API](#refresh-the-http-api). |
+| The gateway matches but the HTTP API is older | Reopen Galère. If Projects stays unavailable or a script needs HTTP, [refresh the API](#refresh-the-http-api). |
 | Different gateway build or no Galère check on the gateway | Check that Galère is enabled. If the warning persists, restart the gateway when safe and check again. |
 | Incomplete or inconsistent files | Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, use `hermes plugins install milyin/hermes-galere --enable --force` and reload the tab. |
 
@@ -493,7 +493,17 @@ Open a card and look for **Waiting to start** or **Captured pipeline**. Each wai
 
 ### Refresh the HTTP API
 
-The WebApp can continue through the gateway while the HTTP API catches up. For a script that calls the [HTTP API](API.md#installation-checks) directly, run `hermes galere-check --require-http` before sending commands. If it reports an older API, run this in the default profile.
+After an update, the older HTTP API can reject a newly saved setting and suggest removing an unrecognized project field. Leave your projects unchanged. A fresh Galère tab checks the HTTP build and tries the same read through the gateway if the API is behind. The terminal check can verify the available builds but cannot tell which connection your tab uses.
+
+If **Finish updating Galère** shows different HTTP and installed builds, run `hermes galere-check --refresh-http --require-http` in the default Hermes profile and press **Check again**. If the check reports an outdated gateway too, restart it when safe and reload the tab. Check the current state before repeating any interrupted change.
+
+[![HTTP and installed builds, recovery commands and keyboard focus on Check again](images/stale-http.png)](images/stale-http.png)
+
+If the builds match but the overview still fails, Galère shows the current error. For example, if you see **Access denied**, check your profile and permissions. Focus stays on **Try again** so you can press Enter after correcting the problem. Changes stay paused until the overview loads successfully.
+
+[![Access denied with keyboard focus on Try again after the HTTP API catches up](images/overview-retry.png)](images/overview-retry.png)
+
+For a script that calls the [HTTP API](API.md#installation-checks) directly, run `hermes galere-check --require-http` before sending commands. If it reports an older API, run this in the default profile.
 
 ```sh
 hermes galere-check --refresh-http
