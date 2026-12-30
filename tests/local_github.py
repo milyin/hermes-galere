@@ -167,6 +167,8 @@ class API:
                     if pr
                     else []
                 )
+            if route == "activity":
+                return [dict(ref="refs/heads/feature", after=self.head, timestamp="2026-03-01T09:00:00Z")]
             if route == "pulls/2":
                 return pr
             if route == "pulls/2/reviews":
@@ -193,7 +195,7 @@ class API:
                 title=body["title"],
                 merged=False,
                 mergeable=True,
-                head=dict(sha=self.head, ref=body["head"]),
+                head=dict(sha=self.head, ref=body["head"], repo=dict(full_name="demo/project")),
                 base=dict(ref="main"),
                 reviews=[],
                 comments_log=[],

@@ -377,40 +377,25 @@ def _review_receipt(run, result, reviews):
     for url, old in previous["pulls"].items():
         fresh = reviews[url]
         resolution = {key: fresh[key] for key in ("head", "review", "review_digest")}
-        if "task_revision" in previous and (
-            not fresh["published"] or fresh["task_revision"] != previous["task_revision"]
+        if (
+            not fresh["published"]
+            or not fresh["task_revision"]
+            or fresh["task_revision"] != previous.get("task_revision")
+            or old.get("author") != fresh["author"]
+            or old.get("description") != fresh["description"]
+            or not fresh["pushed_at"]
         ):
             return receipt
-        if "author" in old and fresh["author"] != old["author"]:
-            return receipt
         if url != conflict["url"]:
-            # An unaffected branch must still match its original approval, even
-            # when another push left its SHA unchanged. Keep that evidence intact.
-            if (
-                not old.get("pushed_at")
-                or old["pushed_at"] != fresh["pushed_at"]
-                or old.get("description") != fresh["description"]
-                or old["head"] != fresh["head"]
-            ):
+            if old.get("pushed_at") != fresh["pushed_at"] or old["head"] != fresh["head"]:
                 return receipt
-            resolution["author"] = fresh["author"]
-        elif "pushed_at" in old or "comment_digest" in old:
+        else:
             # Keep consent tied to the original push. Bind queue checks to the correction.
-            if not fresh["pushed_at"]:
-                return receipt
-            if (
-                "comment_digest" in old
-                and "description" in old
-                and old["description"] != fresh["description"]
-            ):
-                return receipt
             if "approved_head" not in old and "pushed_at" in old:
                 resolution["approved_pushed_at"] = old["pushed_at"]
-            resolution.update(
-                author=fresh["author"], description=fresh["description"], pushed_at=fresh["pushed_at"]
-            )
+            resolution["pushed_at"] = fresh["pushed_at"]
         record = dict(old, approved_head=old.get("approved_head", old["head"]), **resolution)
-        if "approved_head" in old:
+        if "review" in old:
             prior = {key: old[key] for key in ("head", "review", "review_digest")}
             record["prior_reviews"] = [*old.get("prior_reviews", []), prior]
         pulls[url] = record

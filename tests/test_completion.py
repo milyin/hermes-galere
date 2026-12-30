@@ -22,6 +22,15 @@ class Landing(Replay):
         self.after_write = None
         self.lose_response = True
         super().__init__(lab)
+        for url, pull in lab.forge.pulls.items():
+            head = pull.get("head", {})
+            if head.get("pushed_at") and (not pull["merged"] or head.get("repo")):
+                repo = url.removeprefix("https://github.com/").split("/pull/")[0]
+                head.setdefault("repo", dict(full_name=repo))
+                head.setdefault("ref", "topic")
+                self.routes[repo + "/activity"] = [
+                    dict(ref="refs/heads/" + head["ref"], after=head["sha"], timestamp=head["pushed_at"])
+                ]
 
     def request(self, req):
         if req.method == "PATCH":
@@ -60,7 +69,7 @@ def test_partial_then_advanced_release_once_after_restart(tmp_path):
     lab.engine.github = replay.manager.gh
     lab.act("Merge queue")
     assert lab.board()[card]["phase"] == "verify" and lab.board()[child]["waiting"] == [card]
-    assert replay.reads.total() == 12 and not replay.writes
+    assert replay.reads.total() == 13 and not replay.writes
     before = events(lab, card, "pipeline.transition")
     requests = [r for r in lab.trace if r["operation"] in {"worker.request", "staff.request"}]
     assert replay.check() == replay.check() == {ISSUE: "wait"}

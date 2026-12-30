@@ -769,7 +769,5 @@ def test_manager_pins_the_signed_review_and_keeps_legacy_queue_checks(tmp_path):
     del row["acceptance"]["task_revision"]
     for key in ("description", "author", "pushed_at", "review", "review_digest"):
         del record[key]
-    replay.manager.preflight(row)
-    lab.forge.pulls[PR]["reviews"][0]["state"] = "DISMISSED"
-    with pytest.raises(InvalidAgreement):
+    with pytest.raises(Error, match="scope"):
         replay.manager.preflight(row)

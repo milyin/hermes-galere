@@ -78,7 +78,7 @@ The two-repository discovery fixture makes 11 GETs including a second page of re
 
 ### Replay review decisions
 
-Run `python -m pytest -q tests/test_decisions.py tests/test_approval_conflicts.py tests/test_conflict_approval.py`. The [decision tests](../tests/test_decisions.py) exercise the real card transitions with simulated GitHub reads and disposable Git repositories. The handler is separate from scheduled intake. For a reviewed fixture with one unconditional operator approval, compare the proposed action before applying it.
+Run `python -m pytest -q tests/test_decisions.py tests/test_approval_evidence.py tests/test_approval_conflicts.py tests/test_conflict_approval.py`. The [decision tests](../tests/test_decisions.py) exercise the real card transitions with simulated GitHub reads and disposable Git repositories. The handler is separate from scheduled intake. For a reviewed fixture with one unconditional operator approval, compare the proposed action before applying it.
 
 ```python
 from galere import decisions, intake
@@ -91,6 +91,8 @@ assert decisions.apply(manager, scan, source) == "confirm"
 Only pending decisions appear in the preview. Apply one source at a time. The handler rechecks the affected evidence before a transition. A later read can change the outcome. A known wait stays quiet. Retry an incomplete read with a fresh scan. Refer ambiguous text, changed publications and older cards missing exact review receipts for judgment. The handler never calls a model, posts on GitHub or integrates a PR.
 
 In the withdrawal replay, an operator adds an inline hold after the initial scan and the card stays at the decision. Repeat the hold after confirmation and the queue supervisor stops before checkout. Edit the task between the signed review and collection, omit the branch or review time, or include “Hold until tomorrow” in a change request. Each case must return `judgment`. After a reviewed conflict correction, edit the PR description or push the same head again. Both changes must stop queue preflight.
+
+The [approval evidence tests](../tests/test_approval_evidence.py) also change the push between signature and collection, edit or move the accepted review, and present signed examples. The upgrade cases remove the fields absent on older approvals, then restart with two PRs before checkout, after landing and after losing the close response. Even unchanged text needs a fresh, exact operator scope reply. Check that the old approval still has to be valid. A successful recovery records one scope event, closes at most once and releases the child once.
 
 An early approval after the Developer’s publication can pass if the task stays unchanged. Edit the task before Reviewer dispatch or put a hold in the operator’s PR title and the card must stay out of the queue. Try that title change again after confirmation and check that checkout never starts. In a two-repository conflict, push the unaffected head again before or after review collection. Both automatic and Manager-confirmed approvals must stop. The control changes only the conflicted branch.
 

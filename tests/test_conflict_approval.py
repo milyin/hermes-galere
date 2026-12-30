@@ -80,6 +80,7 @@ def returned(lab, approval="review"):
     lab.tool("confirm", card=card, comment=comment)
     lab.engine.tick()
     return_conflict(lab)
+    pull["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
     republish(lab, FIX)
     lab.forge.report(lab.active("Reviewer"), head=FIX)
     return card, pull
@@ -101,7 +102,6 @@ def test_ordinary_acceptance_still_requires_fresh_consent(tmp_path, choice):
 def test_operator_consent_and_correction_are_independently_rechecked(tmp_path, approval):
     lab = Lab(tmp_path)
     card, pull = returned(lab, approval)
-    pull["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
     lab.act("Reviewer", "accept", keep_approval=True)
     merge = lab.active("Merge queue")
     manager = Manager(lab.store, lab.project, lab.forge)
