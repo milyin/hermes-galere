@@ -11,7 +11,7 @@ from galere.store import Error
 from .fake import HEAD, ISSUE, PR, Lab
 from .queue_fixture import REPO, SECOND, Repo, integration_lab, resource
 from .test_cards import change
-from .test_manager import OTHER, deliver, intake
+from .test_manager import OTHER, deliver, intake, review_again
 
 
 def action(job=100, name="Build on macOS", conclusion="success", repo=REPO, head=HEAD):
@@ -105,6 +105,35 @@ def test_draft_promotion_requires_current_reviewed_set(tmp_path):
     assert not any(p["draft"] for p in lab.forge.pulls.values())
 
 
+def test_failed_promotion_survives_restart_without_conveying_approval(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = intake(lab)
+    lab.forge.publish(lab.active("Developer"))
+    lab.forge.pulls[PR]["draft"] = True
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    lab.forge.report(lab.active("Reviewer"))
+
+    def fail(*args, **kwargs):
+        raise Unavailable("Readiness update unavailable")
+
+    with monkeypatch.context() as context:
+        context.setattr(lab.forge, "set_draft", fail)
+        lab.act("Reviewer", "accept")
+        assert notice(lab)["ci"][0]["draft"]
+        lab.operator("card.ci", card=card, generation=1, ignore_failed_ci=True)
+        lab.operator("card.read", card=card, generation=1, read=True)
+        with pytest.raises(Error, match="ready PR"):
+            lab.tool("confirm", card=card)
+        assert not lab.board()[card]["acceptance"]
+    lab.boot()
+    review_again(lab, card)
+    assert not notice(lab)["ci"][0]["draft"]
+    assert not notice(lab)["decision_read"]
+    assert lab.service.read("detail", dict(card=card))["ignore_failed_ci"] is None
+    with pytest.raises(Error, match="operator"):
+        lab.tool("confirm", card=card)
+
+
 def test_premature_ready_returns_to_developer(tmp_path):
     lab = Lab(tmp_path)
     card = intake(lab)
@@ -141,11 +170,16 @@ def test_queue_rejects_entire_set_unless_failure_ignored(tmp_path, monkeypatch, 
     lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
     api = Actions(lab.forge)
     api.checks[REPO] = [action(head=first.head)]
+    lab.forge.pulls[OTHER]["mergeable_state"] = "unstable"
     api.checks[SECOND] = [action(112, "Unit tests", "failure", SECOND, second.head)]
+    api.statuses[SECOND] = [dict(context="Coverage", state="failure")]
     change(lab, lambda cfg: cfg.update(ignore_failed_ci=project))
     with pytest.raises(Error):
         lab.operator("card.ci", card=card, generation=1, ignore_failed_ci="false")
+    lab.operator("card.ci", card=card, generation=1, ignore_failed_ci=not allow)
     lab.operator("card.ci", card=card, generation=1, ignore_failed_ci=override)
+    detail = lab.service.read("detail", dict(card=card))
+    assert detail["ignore_failed_ci"] is override and detail["project_ignore_failed_ci"] is project
     result, detail = run()
     if allow:
         assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
@@ -189,6 +223,31 @@ def test_queue_rechecks_ci_after_preparation(tmp_path, monkeypatch):
     lab.forge.pages = pages
     result, detail = run()
     assert result["result"] == "decline" and not lab.forge.writes, detail
+
+
+@pytest.mark.parametrize("change", ["draft", "withdrawn", "peer"])
+def test_ignore_ci_still_requires_current_approval_before_every_write(tmp_path, monkeypatch, change):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    lab.operator("card.ci", card=card, generation=1, ignore_failed_ci=True)
+    calls = []
+
+    def pages(name, path, *, key):
+        if name == SECOND and key == "statuses":
+            calls.append(name)
+            if len(calls) == 2:
+                if change == "draft":
+                    lab.forge.pulls[OTHER]["draft"] = True
+                elif change == "withdrawn":
+                    lab.forge.pulls[OTHER]["reviews"][0]["state"] = "DISMISSED"
+                else:
+                    lab.forge.pulls[OTHER]["head"]["sha"] = "2" * 40
+            return [dict(context="Build", state="failure")]
+        return []
+
+    lab.forge.pages = pages
+    result, detail = run()
+    assert result["result"] == "stale" and not lab.forge.writes, detail
 
 
 def test_old_project_defaults_to_enforcing_ci():

@@ -119,6 +119,14 @@ class API:
         self.requests.append((method, path, actor))
         issue = self.forge.issues[ISSUE]
         pr = self.forge.pulls.get(PR, {})
+        if path == "/api/v3/graphql" and method == "POST":
+            assert actor == "manager[bot]" and pr["draft"]
+            assert "markPullRequestReadyForReview" in body["query"]
+            assert body["variables"] == {"id": pr["node_id"]}
+            pr["draft"] = False
+            return {
+                "data": {"markPullRequestReadyForReview": {"pullRequest": {"id": "P_2", "isDraft": False}}}
+            }
         if path == "/api/graphql" and method == "POST":
             issue_info = dict(id="I_1", number=1, title=issue["title"], state=issue["state"].upper())
             pr_info = dict(
@@ -195,6 +203,8 @@ class API:
                 body["body"],
                 state="open",
                 title=body["title"],
+                node_id="P_2",
+                draft=body["draft"],
                 merged=False,
                 mergeable=True,
                 head=dict(sha=self.head, ref=body["head"]),

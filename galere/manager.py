@@ -219,7 +219,12 @@ class Manager:
             card,
             generation,
         )
-        return delivery["metrics"] if delivery else {}
+        if delivery:
+            return delivery["metrics"]
+        prior = tx.option("restart-review-" + card, {})
+        if prior.get("generation") == generation and prior.get("run"):
+            return tx.run(prior["run"])["metrics"]
+        return {}
 
     def before_delivery(self, run, check):
         """Return the Developer's own unchanged PRs to draft before rework begins."""

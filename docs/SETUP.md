@@ -177,7 +177,7 @@ In [Prerequisites](#prerequisites), choose **Set up GitHub App** or **Add or che
 | Metadata | Read | Repository metadata |
 | Contents | Read and write | Clone, fetch, publish branches, merge approved work, optional configuration backup |
 | Issues | Read and write | Read tasks and comments, apply labels, create issues and confirm closure |
-| Pull requests | Read and write | Open and update PRs, publish reviews and integrate changes |
+| Pull requests | Read and write | Open and update PRs, publish reviews and integrate changes. The GitHub Manager needs write access to mark reviewed drafts ready. |
 | Checks and Commit statuses | Read | Show [CI results on cards](CARDS.md#approval-and-delivery) and verify them before merging. Grant both to the GitHub Manager and merge queue Apps. |
 | Discussions | As required by your project | Read or publish in project discussion boards |
 | Workflows | Write only if required | Changes to workflow files |

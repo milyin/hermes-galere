@@ -54,6 +54,8 @@ def gh_command(role, signature, head, *, objective=False):
                 "base=main",
                 "-f",
                 "head=feature",
+                "-F",
+                "draft=true",
                 "-f",
                 "body=Refs " + ISSUE + "\n" + signature,
             )
@@ -292,6 +294,7 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
                 assert "fixture-grant" not in str(logs.transcript(lab.store, run))
                 # The tool call and its follow-up each used two synthetic tokens.
                 assert run["metrics"]["tokens"] == 4
+            assert api.forge.pulls[PR]["draft"] == (role == "Developer")
             if role == "Reviewer":
                 assert not lab.engine.reserve_next(lab.project)
                 api.forge.approve(head=api.head)
@@ -308,7 +311,7 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
             assert ("Review archive for accept" in sent) == (role == "Reviewer")
             assert "keep_approval" not in sent
         assert "fixture-grant" not in str(calls) and "fixture-manager" not in str(calls)
-        assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PUT", "PATCH"]
+        assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "POST", "PUT", "PATCH"]
 
         # Run the Manager's native gh commands against the same delivery.
         repo = "demo/project"
@@ -969,6 +972,7 @@ def test_validate_protection_on_all_destinations_before_first_remote_write(tmp_p
         tmp_path, monkeypatch, first, second=second, policy={"generators": {"build": GENERATOR}}
     )
     lab.forge.protected = True
+    lab.operator("card.ci", card=card, generation=1, ignore_failed_ci=True)
     result, detail = run()
     assert result["result"] == "blocked" and lab.board()[card]["acceptance"], detail
     assert first.tip() == first.base and second.tip() == second.base

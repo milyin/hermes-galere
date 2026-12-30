@@ -340,6 +340,18 @@ def delivery_ci(w, folder):
     w.page.evaluate("document.activeElement?.blur()")
     w.audit("delivery-card")
     dialog.screenshot(path=folder / "delivery-card.png")
+
+    def keyboard():
+        dialog.get_by_role("link", name="demo/project#2").focus()
+        for control in (
+            dialog.get_by_role("link", name="demo/consumer#42"),
+            dialog.get_by_role("link", name="Integration tests"),
+            w.field("Failed CI at merge"),
+        ):
+            w.page.keyboard.press("Tab")
+            expect(control).to_be_focused()
+
+    keyboard()
     w.field("Failed CI at merge").select_option("true")
     expect(w.field("Failed CI at merge")).to_have_value("true")
     w.click("Mark read")
@@ -352,6 +364,7 @@ def delivery_ci(w, folder):
     w.button("Mark read").wait_for()
     expect(w.field("Failed CI at merge")).to_have_value("true")
     w.page.set_viewport_size(dict(width=390, height=844))
+    keyboard()
     w.audit("delivery-ci-phone")
     w.close()
     w.page.set_viewport_size(dict(width=1280, height=1000))

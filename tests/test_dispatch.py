@@ -667,6 +667,7 @@ def test_no_stale_decision_or_missing_prerequisite_can_enter_queue(tmp_path):
     with lab.store.transaction() as tx:
         queued = queued_delivery(tx, lab.project, 2, {PR: "main"}, dependencies=[a])
         ready = queued_delivery(tx, lab.project, 3, {PR + "1": "main"})
+    lab.operator("card.ci", card=queued, generation=1, ignore_failed_ci=True)
     lab.engine.dispatch()
     assert lab.active(queues.NAME)["card"] == ready
     q = lab.service.read("merge.queues", {})["queues"][0]

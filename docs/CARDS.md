@@ -330,7 +330,7 @@ In project settings the operator can enable **Ignore failed CI by default when m
 
 ![Project setting for ignoring failed CI by default](images/delivery-default.png)
 
-**When does a PR become ready?** The Developer opens bot-owned PRs with `gh pr create --draft` and returns them to draft with `gh pr ready URL --undo` for rework. Keep these instructions in customized workflows. After independent review the Manager checks the delivery heads and marks the drafts ready when the card reaches your decision. If a draft persists, check [App permissions](SETUP.md#use-an-existing-app) and the reviewed revisions. A later Manager scan can retry. A draft cannot receive final confirmation.
+**When does a PR become ready?** The Developer opens bot-owned PRs with `gh pr create --draft` and returns them to draft with `gh pr ready URL --undo` for rework. Keep these instructions in customized workflows. After independent review the Manager checks the delivery heads and marks the drafts ready when the card reaches your decision. If a draft persists, check [App permissions](SETUP.md#use-an-existing-app) and the reviewed revisions. A later Manager scan can retry. A draft cannot receive final confirmation. If the Reviewer preserves an existing approval for a trivial conflict resolution, the queue verifies that approval and the fresh review before marking the corrected draft ready.
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 
