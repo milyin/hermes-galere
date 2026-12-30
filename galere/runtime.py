@@ -577,11 +577,17 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             if (
                 run["context"].get("source")
                 and run["purpose"] != "dialogue"
-                and steps.has(run["config"], "delivery")
+                and steps.has(run["config"], "delivery", "review")
             ):
                 cfg = run["context"]["project"]
+
+                # A dedicated Reviewer only needs read access to pull requests.
+                # Keep the Manager's write grant inside the supervisor.
+                def draft_writer():
+                    return GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
+
                 Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_delivery(
-                    run, check
+                    run, check, writer=draft_writer
                 )
                 check()
             if run["context"].get("fresh_review"):

@@ -58,6 +58,12 @@ def item(user, url, body="", **attrs):
 
 def begin_turn(store, run, gh):
     """Run supervisor preflight before opening a simulated Architect session."""
+    if (
+        run["context"].get("source")
+        and run["purpose"] != "dialogue"
+        and steps.has(run["config"], "delivery", "review")
+    ):
+        Manager(store, run["project"], gh, run["context"]["project"]).before_delivery(run, lambda: None)
     if run["context"].get("fresh_review"):
         Manager(store, run["project"], gh, run["context"]["project"]).before_review(run)
     report = run["config"].get("report_stage")

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "db03174011730291";
+const GALERE_BUILD = "594339b81ebff8d9";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4315,22 +4315,25 @@ function RestartCard({ row, restart }) {
     ) : /* @__PURE__ */ React9.createElement("p", null, "Edit the card to select an existing pipeline before restarting."), /* @__PURE__ */ React9.createElement("p", null, "Restart clears approval, queued messages, operator control and sessions.", " ", row.source ? "Only the task link stays on the card. GitHub history is preserved." : "The card keeps its links."), /* @__PURE__ */ React9.createElement("p", null, "Gal\xE8re saves the entire card scratch directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe."))
   );
 }
+function decisionFields(data) {
+  return { generation: data.card.generation, decision_revision: data.decision_revision };
+}
 function CardLinks({ data, send }) {
   const row = data.card;
   const entries2 = Object.entries(row.links);
   const isPull = ([name, url]) => !["feedback", "question"].includes(name) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?(?:#.*)?$/.test(url);
   const pulls = entries2.filter(isPull);
   const others = entries2.filter((entry) => !isPull(entry));
-  const results = useQuery(pulls.length ? "delivery_ci" : null, { card: row.id, generation: row.generation, pulls }, 6e4);
+  const results = useQuery(pulls.length ? "delivery_ci" : null, { card: row.id, ...decisionFields(data), pulls }, 6e4);
   const policy = data.project_ignore_failed_ci ? "Ignore failures" : "Require passing CI";
-  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React9.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React9.createElement(Link, { key, url })), /* @__PURE__ */ React9.createElement(DeliveryChecks, { results }), !row.closed && row.source && /* @__PURE__ */ React9.createElement(
+  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React9.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React9.createElement(Link, { key, url })), /* @__PURE__ */ React9.createElement(DeliveryChecks, { results }), data.ci_choice && /* @__PURE__ */ React9.createElement(
     Input,
     {
       label: "Failed CI at merge",
       value: data.ignore_failed_ci == null ? "default" : String(data.ignore_failed_ci),
       options: [["default", "Project default \xB7 " + policy], ["false", "Require passing CI"], ["true", "Ignore failures"]],
       disabled: !!row.run && row.destination?.operation === "merge",
-      onChange: (v) => send("ci", { generation: row.generation, ignore_failed_ci: v === "default" ? null : v === "true" }),
+      onChange: (v) => send("ci", { ...decisionFields(data), ignore_failed_ci: v === "default" ? null : v === "true" }),
       note: "Applies to this delivery. Pending checks, required approvals and branch protection still apply."
     }
   )), !!others.length && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("h3", null, "Task and results"), /* @__PURE__ */ React9.createElement(Pairs, { items: others.map(([k, url]) => [k, /* @__PURE__ */ React9.createElement(Link, { url })]) })));
@@ -4346,7 +4349,7 @@ function CardSheet({ card, target }) {
     if (!data || opened.current === card) return;
     opened.current = card;
     if (data.card.decision_read) {
-      act("card.read", { project: data.card.project, card, generation: data.card.generation, read: false });
+      act("card.read", { project: data.card.project, card, ...decisionFields(data), read: false });
     }
   }, [card, data]);
   if (!data) return /* @__PURE__ */ React9.createElement(Sheet, { name: "Loading card", close });
@@ -4408,7 +4411,7 @@ function CardSheet({ card, target }) {
       },
       "Sessions and runs \u2193"
     )),
-    /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("h2", { className: "gl-grow" }, row.title), row.decision_read != null && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Tag, null, row.decision_read ? "Read" : "Unread"), /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => send("read", { generation: row.generation, read: !row.decision_read }) }, row.decision_read ? "Mark unread" : "Mark read"))),
+    /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("h2", { className: "gl-grow" }, row.title), row.decision_read != null && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Tag, null, row.decision_read ? "Read" : "Unread"), /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => send("read", { ...decisionFields(data), read: !row.decision_read }) }, row.decision_read ? "Mark unread" : "Mark read"))),
     /* @__PURE__ */ React9.createElement(CardLinks, { data, send }),
     /* @__PURE__ */ React9.createElement("p", null, "Card ID \xB7 ", /* @__PURE__ */ React9.createElement(CardRef, { id: row.id })),
     /* @__PURE__ */ React9.createElement("p", null, projectName(state, row.project), " \xB7 Card disk now \xB7 ", cardDisk(disk, card), data.cleanup_pending && " \xB7 Cleanup pending. Gal\xE8re retries after work stops on the next scheduler check."),

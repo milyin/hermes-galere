@@ -68,7 +68,9 @@ class API:
             "fixture-architect": "architect[bot]",
         }
         self.rotate_key()
-        self.permissions = dict(issues="write", contents="write", pull_requests="write")
+        self.permissions = dict(
+            issues="write", contents="write", pull_requests="write", checks="read", statuses="read"
+        )
         self.issued = 0
         self.labels = {"build", "galere", "umbrella"}
 
@@ -120,13 +122,12 @@ class API:
         issue = self.forge.issues[ISSUE]
         pr = self.forge.pulls.get(PR, {})
         if path == "/api/v3/graphql" and method == "POST":
-            assert actor == "manager[bot]" and pr["draft"]
-            assert "markPullRequestReadyForReview" in body["query"]
+            assert actor == "manager[bot]"
+            mutation = "markPullRequestReadyForReview" if pr["draft"] else "convertPullRequestToDraft"
+            assert mutation in body["query"]
             assert body["variables"] == {"id": pr["node_id"]}
-            pr["draft"] = False
-            return {
-                "data": {"markPullRequestReadyForReview": {"pullRequest": {"id": "P_2", "isDraft": False}}}
-            }
+            pr["draft"] = not pr["draft"]
+            return {"data": {mutation: {"pullRequest": {"id": "P_2", "isDraft": pr["draft"]}}}}
         if path == "/api/graphql" and method == "POST":
             issue_info = dict(id="I_1", number=1, title=issue["title"], state=issue["state"].upper())
             pr_info = dict(

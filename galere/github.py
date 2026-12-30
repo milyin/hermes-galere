@@ -528,9 +528,13 @@ def permission_gaps(roles, grants):
     elif roles & {"Architect", "Reviewer", "GitHubManager"}:
         expected["contents"] = "read"
     if roles & {"GitHubManager", "Developer", "Reviewer", "Architect", "MergeQueue"}:
-        expected["pull_requests"] = "write" if roles & {"Developer", "MergeQueue"} else "read"
+        expected["pull_requests"] = (
+            "write" if roles & {"Developer", "MergeQueue", "GitHubManager"} else "read"
+        )
+    if roles & {"GitHubManager", "MergeQueue"}:
+        expected.update(checks="read", statuses="read")
     return [
-        f"{key.replace('_', ' ')} ({level})"
+        f"{'commit statuses' if key == 'statuses' else key.replace('_', ' ')} ({level})"
         for key, level in expected.items()
         if grants.get(key) not in {level, "write", "admin"}
     ]

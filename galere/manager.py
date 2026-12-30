@@ -226,28 +226,43 @@ class Manager:
             return tx.run(prior["run"])["metrics"]
         return {}
 
-    def before_delivery(self, run, check):
-        """Return the Developer's own unchanged PRs to draft before rework begins."""
-        context = run["context"]
+    def before_delivery(self, run, check, *, writer=None):
+        """Restore the verified Developer's PRs to draft before development or review."""
+        ctx = run["context"]
         with self.store.transaction(read=True) as tx:
-            receipt = self.delivery_receipt(tx, run["card"], run["generation"])
-        heads = receipt.get("delivery_heads", {})
-        if not heads:
+            # Restart removes the public links. Only the last signed Developer
+            # publication can identify earlier PRs, and a report supersedes it.
+            prior = tx.one(
+                """SELECT generation,config,metrics FROM runs
+                WHERE card=? AND generation<=? AND state='finished' AND purpose!='dialogue'
+                AND json_extract(metrics,'$.published') IN ('delivery','report')
+                ORDER BY rowid DESC LIMIT 1""",
+                run["card"],
+                run["generation"],
+            )
+        if not prior or not (heads := prior["metrics"].get("delivery_heads")):
             return
-        for url in deliveries(self.cfg, context["links"]):
+        urls = deliveries(self.cfg, ctx.get("restart_review", ctx["links"]))
+        if not urls and prior["generation"] < run["generation"]:
+            urls = list(heads)
+        gh = None
+        for url in urls:
             if url not in heads:
                 continue
             repo = reference(self.cfg, url, "pull")[0]["name"]
-            pull = self.gh.pull_record(url)
+            owner = prior["config"]["identity"][repo].casefold()
+            if gh is None:
+                gh = writer() if writer else self.gh
+            pull = gh.pull_record(url)
             if (
                 pull.get("draft") is False
                 and pull["state"] == "open"
-                and actor(pull) == run["config"]["identity"][repo].casefold()
-                and linked(pull.get("body"), context["source"])
+                and actor(pull) == owner
+                and linked(pull.get("body"), ctx["source"])
                 and pull["head"]["sha"] == heads[url]
             ):
                 check()
-                self.gh.set_draft(url, pull, draft=True)
+                gh.set_draft(url, pull, draft=True)
 
     def refresh_pulls(self, row, pulls, check=lambda: None):
         """Only promote drafts the Developer published, after committing the decision."""

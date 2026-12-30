@@ -635,6 +635,10 @@ def attention(row):
     )
 
 
+def ci_choice(row):
+    return row["phase"] in {"approval", "delivery"} and bool(row["source"]) and any(pull_links(row["links"]))
+
+
 def change(tx, row, *, feedback=None, **fields):
     for key in fields:
         if key not in {
@@ -682,11 +686,16 @@ def change(tx, row, *, feedback=None, **fields):
         tx.execute("DELETE FROM options WHERE name=?", "ci-" + row["id"])
     if "phase" in fields or "generation" in fields or ("links" in fields and fields["links"] != row["links"]):
         tx.execute("DELETE FROM options WHERE name=?", "read-" + row["id"])
+        # A rework round can reuse both the generation and every delivery URL.
+        updated = row | fields
+        if attention(row) or ci_choice(row) or attention(updated) or ci_choice(updated):
+            key = "decision-revision-" + row["id"]
+            tx.set_option(key, tx.option(key, 0) + 1)
     if (
         "generation" in fields
         or fields.get("phase") == "closed"
         or ("links" in fields and set(pull_links(fields["links"])) != set(pull_links(row["links"])))
-        or ("phase" in fields and steps.has(current(row | fields), "delivery"))
+        or ("phase" in fields and steps.has(current(row | fields), "delivery", "review"))
     ):
         tx.execute("DELETE FROM options WHERE name=?", "ignore-ci-" + row["id"])
     if row["phase"] == "delivery" and "phase" in fields:

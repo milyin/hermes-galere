@@ -312,7 +312,7 @@ def delivery_ci(w, folder):
     manager = Manager(home.store, project, forge)
     forge.open()
     forge.issues[ISSUE]["title"] = "Build the command line client for macOS"
-    manager.intake(dict(issue=ISSUE))
+    card = manager.intake(dict(issue=ISSUE))
     home.engine.dispatch()
     for url in (PR, OTHER):
         forge.publish(home.pending[0], url)
@@ -376,6 +376,20 @@ def delivery_ci(w, folder):
     w.has("Saved to project Git")
     assert home.overview()["project"]["config"]["ignore_failed_ci"]
     policy.locator("..").screenshot(path=folder / "delivery-default.png")
+
+    evidence = ISSUE + "#issuecomment-42"
+    forge.issues[ISSUE]["comments_log"].append(item(manager.operator, evidence, "Please review again."))
+    manager.feedback(dict(card=card, evidence=evidence, worker="Reviewer"))
+    home.engine.dispatch()
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(dialog.get_by_text("Draft", exact=True)).to_have_count(2)
+    expect(w.field("Failed CI at merge")).to_have_count(0)
+    expect(w.button("Mark read")).to_have_count(0)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("delivery-rework")
+    dialog.screenshot(path=folder / "delivery-rework.png")
     assert not w.failures
 
 

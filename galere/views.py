@@ -285,6 +285,8 @@ def detail(tx, card):
     view = card_views(tx, row["project"])[card]
     return {
         "card": view,
+        "decision_revision": tx.option("decision-revision-" + card, 0),
+        "ci_choice": cards.ci_choice(row),
         "ignore_failed_ci": tx.option("ignore-ci-" + card),
         "project_ignore_failed_ci": cfg.get("ignore_failed_ci", False),
         "quiet_host_run": None if view["run"] else cards.quiet_host_run(tx, row),

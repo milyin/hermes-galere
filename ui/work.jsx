@@ -1956,6 +1956,10 @@ export function RestartCard({ row, restart }) {
   )
 }
 
+function decisionFields(data) {
+  return { generation: data.card.generation, decision_revision: data.decision_revision }
+}
+
 function CardLinks({ data, send }) {
   const row = data.card
   const entries = Object.entries(row.links)
@@ -1963,7 +1967,7 @@ function CardLinks({ data, send }) {
     /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?(?:#.*)?$/.test(url)
   const pulls = entries.filter(isPull)
   const others = entries.filter((entry) => !isPull(entry))
-  const results = useQuery(pulls.length ? 'delivery_ci' : null, { card: row.id, generation: row.generation, pulls }, 60000)
+  const results = useQuery(pulls.length ? 'delivery_ci' : null, { card: row.id, ...decisionFields(data), pulls }, 60000)
   const policy = data.project_ignore_failed_ci ? 'Ignore failures' : 'Require passing CI'
   return (
     <div className="gl-stack">
@@ -1972,13 +1976,13 @@ function CardLinks({ data, send }) {
           <h3>Pull requests</h3>
           {!results?.length && pulls.map(([key, url]) => <Link key={key} url={url} />)}
           <DeliveryChecks results={results} />
-          {!row.closed && row.source && (
+          {data.ci_choice && (
             <Input
               label="Failed CI at merge"
               value={data.ignore_failed_ci == null ? 'default' : String(data.ignore_failed_ci)}
               options={[['default', 'Project default · ' + policy], ['false', 'Require passing CI'], ['true', 'Ignore failures']]}
               disabled={!!row.run && row.destination?.operation === 'merge'}
-              onChange={(v) => send('ci', { generation: row.generation, ignore_failed_ci: v === 'default' ? null : v === 'true' })}
+              onChange={(v) => send('ci', { ...decisionFields(data), ignore_failed_ci: v === 'default' ? null : v === 'true' })}
               note="Applies to this delivery. Pending checks, required approvals and branch protection still apply."
             />
           )}
@@ -2005,7 +2009,7 @@ export function CardSheet({ card, target }) {
     if (!data || opened.current === card) return
     opened.current = card
     if (data.card.decision_read) {
-      act('card.read', { project: data.card.project, card, generation: data.card.generation, read: false })
+      act('card.read', { project: data.card.project, card, ...decisionFields(data), read: false })
     }
   }, [card, data])
   if (!data) return <Sheet name="Loading card" close={close} />
@@ -2100,7 +2104,7 @@ export function CardSheet({ card, target }) {
         {row.decision_read != null && (
           <>
             <Tag>{row.decision_read ? 'Read' : 'Unread'}</Tag>
-            <Button tone="small" onClick={() => send('read', { generation: row.generation, read: !row.decision_read })}>
+            <Button tone="small" onClick={() => send('read', { ...decisionFields(data), read: !row.decision_read })}>
               {row.decision_read ? 'Mark unread' : 'Mark read'}
             </Button>
           </>

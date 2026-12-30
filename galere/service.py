@@ -25,7 +25,7 @@ from . import (
     workspace,
 )
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
-from .github import LINK, Apps, GitHub, access_scope, canonical, deliveries, pull_links, require_access
+from .github import LINK, Apps, GitHub, access_scope, canonical, deliveries, require_access
 from .manager import Manager
 from .projects import History, Projects, document_text
 from .scheduler import check_scratch, pause_invalid_scratch, set_jobs
@@ -532,6 +532,9 @@ class Service:
                 card = row["id"]
                 if row["generation"] != data.get("generation"):
                     raise Error("This card restarted. Refresh it before changing the decision.")
+                revision = data.get("decision_revision")
+                if type(revision) is not int or revision != tx.option("decision-revision-" + card, 0):
+                    raise Error("This decision changed. Refresh the card before trying again.")
                 if action == "card.read":
                     if not cards.attention(row) or type(data.get("read")) is not bool:
                         raise Error("Only cards waiting for your decision can be marked read or unread.")
@@ -540,8 +543,8 @@ class Service:
                     value = data.get("ignore_failed_ci", ...)
                     if value is not None and type(value) is not bool:
                         raise Error("Choose whether to ignore failed CI or use the project default.")
-                    if row["phase"] == "closed" or not row["source"] or not any(pull_links(row["links"])):
-                        raise Error("Choose an open card with a GitHub delivery.")
+                    if not cards.ci_choice(row):
+                        raise Error("Choose a GitHub delivery awaiting approval or queued to merge.")
                     if tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0 AND kind='merge'", card):
                         raise Error("Wait for the current merge attempt to finish.")
                     if value is None:

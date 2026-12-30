@@ -56,7 +56,9 @@ class BrowserHome:
         self.errors = []
         self.label = True
         self.umbrella = True
-        self.permissions = dict.fromkeys(["issues", "contents", "pull_requests"], "write")
+        self.permissions = dict(
+            issues="write", contents="write", pull_requests="write", checks="read", statuses="read"
+        )
         self.github = stack.enter_context(httpx.Client(transport=httpx.MockTransport(self.respond)))
         self.service = Service(self.store, apps=Apps(lambda: self.secret, self.github))
         self.service.projects.remote = self.reject

@@ -149,7 +149,7 @@ Review the suggestion and add the [intake label](CARDS.md#intake-label) to selec
 
 ## Merge checks and generated files
 
-The [merge queue](CARDS.md#merge-queues) uses the repository App unless you set `identities.MergeQueue` to another App alias. Grant it access to read the issue and write contents and pull requests. The default queue prepares a Git merge locally and asks GitHub to merge the approved head. It leaves the PR branch untouched. A separate local test suite is optional.
+The [merge queue](CARDS.md#merge-queues) uses the repository App unless you set `identities.MergeQueue` to another App alias. Grant it read access to Issues, Checks and Commit statuses and write access to Contents and Pull requests. The default queue prepares a Git merge locally and asks GitHub to merge the approved head. It leaves the PR branch untouched. A separate local test suite is optional.
 
 To rebuild generated files on conflict, first commit the declarations on the destination branch. For example, Galère’s `.gitattributes` groups both UI outputs together.
 
