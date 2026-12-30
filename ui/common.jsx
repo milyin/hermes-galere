@@ -314,9 +314,24 @@ export function Message({ quiet = false }) {
       <div className={'gl-update' + (state ? '' : ' gl-update-start')} role="alert">
         <div className="gl-stack">
           {!state && <Brand />}
-          <strong>Finish updating Galère</strong>
-          {recovery === 'reload' ? (
+          <strong>{recovery.overviewError ? 'Couldn’t load the overview' : 'Finish updating Galère'}</strong>
+          {recovery.overviewError ? (
+            <p>{recovery.overviewError}</p>
+          ) : recovery === 'reload' ? (
             <p>This tab is using the previous version. Reload the tab to continue.</p>
+          ) : recovery.httpBuild ? (
+            <>
+              <p>
+                The HTTP API is running build <code>{recovery.httpBuild}</code>. Galère has build{' '}
+                <code>{recovery.installedBuild}</code> installed. The gateway couldn’t load a matching overview.
+              </p>
+              <p>Run this command in the default Hermes profile, then choose Check again.</p>
+              <code>hermes galere-check <span className="gl-flags">--refresh-http --require-http</span></code>
+              <p>
+                If the gateway itself is out of date, run <code>hermes gateway restart</code> when safe and
+                reload this tab.
+              </p>
+            </>
           ) : recovery === 'incomplete' ? (
             <p>
               Wait for the installation to finish. If this message stays, check the installed files with{' '}
@@ -332,9 +347,13 @@ export function Message({ quiet = false }) {
           {state && <p>Changes are paused. Copy any unsaved edits before reloading.</p>}
           <div className="gl-row">
             <button type="button" className="gl-btn" onClick={retryRead}>
-              Check again
+              {recovery.overviewError ? 'Try again' : 'Check again'}
             </button>
-            <Doc topic="update">How to verify an update</Doc>
+            {recovery.overviewError ? (
+              <Doc topic="troubleshooting">Troubleshooting</Doc>
+            ) : (
+              <Doc topic="update">How to verify an update</Doc>
+            )}
           </div>
         </div>
       </div>
