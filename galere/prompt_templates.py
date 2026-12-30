@@ -125,6 +125,14 @@ WORKFLOWS = {
     4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
     5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
     6: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA, "reply_draft_delivery": ()},
+    7: {
+        "quiet_host": ("example",),
+        **CORRECTIONS,
+        **WORKER,
+        **OLLAMA,
+        "reply_draft_delivery": (),
+        "delivery_recovery": ("observations",),
+    },
 }
 PROJECT = WORKFLOWS[max(WORKFLOWS)]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
@@ -198,6 +206,13 @@ def ollama_text(context, name, **values):
     if "ollama_system" not in texts:
         texts = _old_ollama()
     return render(texts, name, values)
+
+
+def recovery(texts, observations):
+    """Older workflows also need the new handoff contract when a provider rejects a turn."""
+    if "delivery_recovery" not in texts:
+        texts = {"delivery_recovery": (ROOT / "recovery-v1.md").read_text(encoding="utf-8").strip()}
+    return render(texts, "delivery_recovery", {"observations": observations})
 
 
 def installation():

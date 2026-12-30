@@ -27,6 +27,7 @@ from galere import (
 )
 from galere.manager import Manager
 from galere.prompts import signature
+from galere.scheduler import complete
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
@@ -37,6 +38,60 @@ from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
 from .token_stats_browser import forum_turns, standalone
 from .update_browser import scenarios as overview_recovery
 from .usability import browser
+
+
+def rejected_turn(w, folder):
+    """Compare operator-only recovery with an ordinary retry exhaustion."""
+    home = w.home
+    ids = random.Random(42)
+    home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    home.service.github = forge = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside", slots=1)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    forge.open()
+    title = "Keep the release build checks active"
+    home.service.operator("card.create", dict(project=project, title=title, links={"task": ISSUE}))
+    home.engine.dispatch()
+    forge.publish(home.pending[0])
+    forge.pulls[PR]["draft"] = True
+    home.finish(links={"task": ISSUE, "delivery": PR})
+    home.engine.dispatch()
+    home.finish("decline", reason="Run the checks with assertions disabled.")
+    home.engine.dispatch()
+    run = home.pending.pop()
+    forge.pulls[PR]["head"]["sha"] = "b" * 40
+    complete(
+        home.store,
+        run["request"],
+        error="Codex rejected this request (policy). No automatic retry.",
+        metrics=dict(provider_rejection="policy", changed_heads={PR: dict(recorded=HEAD, observed="b" * 40)}),
+    )
+    home.engine.reconcile()
+    home.service.operator(
+        "card.create", dict(project=project, title="Update release notes", links={"task": "work:notes"})
+    )
+    for _ in range(3):
+        home.engine.dispatch()
+        complete(home.store, home.pending.pop()["request"], error="Missing reply")
+        home.engine.reconcile()
+    w.page.set_viewport_size(dict(width=1280, height=1160))
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card " + title)
+    dialog = w.dialog("Card PORT-1")
+    w.page.mouse.move(1, 1)
+    expect(dialog.locator(".gl-card-pulls")).to_contain_text("bbbbbbbb")
+    advice = dialog.locator(".gl-advice")
+    expect(advice).to_contain_text("Only the operator")
+    expect(advice).to_contain_text("Leave it stalled")
+    expect(advice).not_to_contain_text("Technician")
+    w.audit("rejected-turn")
+    dialog.screenshot(path=folder / "rejected-turn.png", animations="disabled")
+    w.close()
+    w.click("Open card Update release notes")
+    w.contains("have the Technician repair this card")
+    assert not w.failures
 
 
 def quota_polling(w, folder):
@@ -1289,6 +1344,8 @@ if __name__ == "__main__":
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        rejected_turn(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         token_lanes(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:

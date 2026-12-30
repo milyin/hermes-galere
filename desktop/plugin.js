@@ -1,4 +1,4 @@
-const GALERE_BUILD = "9c645a5dc311ae37";
+const GALERE_BUILD = "c913db15320d57fc";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4202,6 +4202,8 @@ function NextAction({ row, queued, terminal }) {
     if (row.run) return "A turn is in progress. View the session to follow the work without interrupting it.";
     if (row.stop === "invalid")
       return "This step cannot run. Check its evidence and Worker instructions. The Technician can repair the route, or you can select a valid pipeline and restart.";
+    if (row.stop === "stalled" && row.provider_rejection)
+      return "Only the operator can resume this card. Leave it stalled while the provider restriction applies.";
     if (row.stop === "stalled")
       return row.loop ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, "Inspect the repeated route and latest replies. After resolving the cause, choose Retry step to reset the count. If you edited the workflow, use Restart card to apply it.", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "loops" }, "Visit limits")) : "Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.";
     if (row.quiet_host) {

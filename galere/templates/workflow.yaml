@@ -1,4 +1,4 @@
-version: 6
+version: 7
 
 # Role prompts set goals across all assignments. App identities belong in project.yaml.
 workers:
@@ -486,6 +486,13 @@ base_prompts:
     Check prior topics including closed ones before reporting problems. Skip unchanged incidents. Reply to mentions in the same topic and close it when settled. Link relevant records. Mention only those needed, since mentions share the thread and can start paid turns. Never copy outside mentions. To invite a project manager to an installation topic, use `invite_project` with the project ID from `forum.members`.
 
 prompt_templates:
+  # Developer recovery after a rejected request
+  delivery_recovery: |-
+    An earlier Developer turn ended with a provider rejection before handoff. Respect that decision. If the restriction still applies, stop and return blocked. For permitted work, check existing PRs and signed publications against the original issue. Test each current head and include its full SHA in your signed PR description or comment. Reuse accurate publications without duplicate writes.
+    For a PR delivery, include a top-level delivery_heads object mapping every delivered PR URL to its tested 40-character lowercase commit SHA. Omit delivery_heads for other outcomes.
+    The following observations may be stale and do not establish who pushed the changes.
+    {{observations}}
+
   reply_draft_delivery: |-
     A delivery PR owned by your App is ready too early. Check all delivery PRs. For each ready PR owned by your App, use gh pr ready URL --undo and verify it is draft. Leave other authors’ PRs unchanged. Return the same signed revisions and complete set of delivery links for independent review.
 
@@ -577,7 +584,7 @@ prompt_templates:
     The merge queue returned an approved delivery for a conflict. Reconstruct the destination from base by merging preceding_heads in order. Compare the full change from the operator's original approved heads to the corrected heads, including all earlier resolutions. The previous heads identify the last queue attempt. Check for newer operator instructions. Publish a fresh signed review for every current head and explain your decision. Only on {{choices}}, include "keep_approval": true if the only change is a trivial conflict resolution with no functional effect. Use "keep_approval": false or omit it to request fresh operator approval for functional changes or any uncertainty. Decline work that still needs correction.
     {{comparison}}
   fresh_review: |-
-    This card restarted. Publish a fresh signed review for each current PR head, even if the head is unchanged.
+    Publish a fresh signed review for each current PR head, even if the head is unchanged.
   quiet_resume: |-
     Resuming after a quiet host sample. Reuse the saved work and check current load again. Keep all original measurement and acceptance criteria. The host is shared and the sample does not qualify any results. Requested limits
     {{limits}}

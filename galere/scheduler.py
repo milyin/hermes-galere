@@ -586,6 +586,48 @@ def _stall(tx, row, run, *, cause, initiator, **fields):
     )
 
 
+def _rejected(tx, row, run, reply):
+    """Wait for the operator. A changed PR is a lead, never a Worker reply."""
+    card = row["id"]
+    reason = reply["error"] + " Check the provider decision. Leave the card stalled if it still applies."
+    if row["source"] and library.has(run["config"], "delivery"):
+        # A missing handoff ends any offer to keep the pre-conflict approval.
+        cards.forget_conflict(tx, row)
+        changed = reply["metrics"].get("changed_heads")
+        reason += (
+            f" For permitted work, use Retry step or restart at {run['config']['step']} for a new Developer handoff."
+            " Review alone cannot recover it. Each current commit needs fresh independent review."
+        )
+        if changed is None:
+            reason += " GitHub comparison unavailable. Check the PRs manually."
+        for url, heads in (changed or {}).items():
+            reason += f"\n{url} changed from {heads['recorded']} to {heads['observed']}."
+        tx.set_option("delivery-recovery-" + card, {"observations": changed or {}})
+    else:
+        reason += " Only the operator can retry this step or restart the card."
+    tx.set_option("rejection-" + card, {"reason": run["context"].get("reason", "")})
+    _stall(
+        tx,
+        row,
+        run,
+        cause="Provider rejection",
+        initiator=tx.actor,
+        purpose="task",
+        reason=reason,
+        feedback=protocol.turn_feedback(run["context"]),
+    )
+    forum.automatic(
+        tx,
+        "rejection-" + card,
+        "Codex rejected a Worker request",
+        reason,
+        forum.OPERATOR,
+        project=row["project"],
+        card=card,
+        run=run["id"],
+    )
+
+
 def _retry(tx, row, run, reason, fault, *, approval_changed=False):
     # Keep prior findings across failures, replacing only the correction for this attempt.
     feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
@@ -937,6 +979,9 @@ class Scheduler:
             context["step_prompt"] = state["prompt"]
             context["feedback"] = cards.feedback(tx, card)
             context["reason"] = card["reason"]
+            if card["source"] and library.has(state, "delivery"):
+                if recovery := tx.option("delivery-recovery-" + card["id"]):
+                    context["recovery"] = recovery.get("observations", {})
             if card.get("quiet_host"):
                 context["quiet_host"] = card["quiet_host"]["limits"]
                 if not context["feedback"]:
@@ -1555,6 +1600,8 @@ class Scheduler:
                 outcome = "error" if reason else "ready"
             elif run["purpose"] == "dialogue":
                 outcome = "dialogue"
+            elif row and reply["metrics"].get("provider_rejection"):
+                _rejected(tx, row, run, reply)
             elif row and row["hold"]:
                 outcome = "held"
                 _restore_quiet_wait(tx, row, run)
@@ -1700,7 +1747,15 @@ class Scheduler:
                             ):
                                 _resume_scope(tx, row, run, result)
                             else:
-                                cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
+                                cards.transition(
+                                    tx,
+                                    row,
+                                    run,
+                                    result,
+                                    proof=proof,
+                                    assessment=assessment,
+                                    delivery_heads=reply["metrics"].get("delivery_heads"),
+                                )
                             if pending and pending.conflict:
                                 cards.return_delivery(tx, row, pending.conflict)
                             elif pending and pending.retained:
