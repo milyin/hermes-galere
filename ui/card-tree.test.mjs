@@ -50,3 +50,58 @@ test('continue lines across nested subtrees only while a sibling remains visible
   assert.deepEqual(guides(cards), [[], [1], [1, 2], [1, 2], [1], [], []])
   assert.deepEqual(guides(cards.filter((row) => row.id !== 'e')), [[], [], [2], [2], [], []])
 })
+
+const issue = (number, project = 'port') => ({
+  ...card(project + '-' + number), project, source: 'https://github.com/acme/web/issues/' + number,
+})
+const plan = (priority, ...items) => ({ priority, children: items.map((item) => item.source) })
+
+test('nest checklists in their own order, even when board priority puts a shared member first', () => {
+  const member = issue(11)
+  const nested = { ...issue(12), plan: plan(800, member) }
+  const last = issue(13)
+  const goal = { ...issue(1), plan: plan(900, nested, last) }
+  const other = { ...issue(2), plan: plan(700, member) }
+  const cards = [other, member, last, nested, goal]
+  const tree = cardTree(cards, cards)
+  assert.deepEqual(outline(tree), [
+    ['port-2', 0], ['port-1', 0], ['port-12', 1], ['port-11', 2], ['port-13', 1],
+  ])
+  assert.deepEqual(ids(tree[0].sharedItems), [member.id])
+  assert.deepEqual(ids(tree[3].umbrellas), [nested.id, other.id])
+  assert.deepEqual(tree[3].guides, [1])
+  assert.equal(tree[4].planItem.position, 2)
+
+  const filtered = cardTree(cards, [goal, last, other, member])
+  assert.deepEqual(outline(filtered), [['port-1', 0], ['port-13', 1], ['port-2', 0], ['port-11', 1]])
+  assert.deepEqual(ids(filtered[0].filteredItems), [nested.id])
+  assert.equal(filtered[1].planItem.position, 2)
+  assert.equal(filtered[3].planItem.umbrella.id, other.id)
+  assert.ok(filtered[3].umbrellas[0].hidden)
+})
+
+test('retain ordinary prerequisites without letting a reverse branch swallow a plan', () => {
+  const base = issue(3)
+  const item = { ...issue(12), dependencies: [base.id] }
+  const goal = { ...issue(1), plan: plan(900, item), dependencies: [item.id] }
+  const cards = [base, item, goal]
+  const tree = cardTree(cards, cards)
+  assert.deepEqual(outline(tree), [['port-3', 0], ['port-1', 0], ['port-12', 1]])
+  assert.deepEqual(ids(tree[0].shared), [item.id])
+  assert.deepEqual(ids(tree[2].shared), [goal.id])
+  assert.deepEqual(ids(tree[2].needs), [base.id])
+  assert.deepEqual(ids(tree[1].needs), [item.id])
+  assert.deepEqual(outline(cardTree(cards, [item, base])), [['port-3', 0], ['port-12', 1]])
+})
+
+test('a saved plan only links cards in its own project, including after closure', () => {
+  const item = { ...issue(12), closed: true }
+  const other = issue(12, 'docs')
+  const external = issue(13, 'docs')
+  const goal = { ...issue(1), closed: true, plan: plan(900, item, external) }
+  const cards = [item, goal, other, external]
+  const tree = cardTree(cards, cards)
+  assert.deepEqual(outline(tree), [['port-1', 0], ['port-12', 1], ['docs-12', 0], ['docs-13', 0]])
+  assert.deepEqual(tree[2].umbrellas, [])
+  assert.deepEqual(ids(cardTree(cards, [goal, other])[0].filteredItems), [item.id])
+})

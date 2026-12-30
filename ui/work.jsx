@@ -873,16 +873,31 @@ function TreeLines({ depth, guides }) {
   )
 }
 
-function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, span }) {
+function relationshipDescription(row, umbrellas, needs) {
+  const count = row.plan?.children?.length
+  const names = (refs) => refs.map((ref) => cardLabel(ref.row)).join(', ')
+  return [
+    count && 'Umbrella with ' + count + (count === 1 ? ' plan item' : ' plan items'),
+    umbrellas.length && 'In the plan for ' + names(umbrellas),
+    needs.length && 'Depends on ' + names(needs),
+  ].filter(Boolean).join('. ') || undefined
+}
+
+function CardReferences({
+  row, depth, guides, umbrellas, sharedItems, filteredItems, needs, shared, filtered, hasChildren, span,
+}) {
   const { open } = useApp()
   const level = depth + 1
   const lines = [
-    { relation: 'Prerequisites', refs: needs.filter((ref) => ref.hidden) },
-    { relation: 'Also needed by', refs: shared, visible: true },
-    { relation: 'Dependents', refs: filtered },
+    { relation: 'Umbrellas', link: 'Umbrella for', refs: umbrellas.filter((ref) => ref.hidden), plan: true },
+    { relation: 'Also includes', link: 'Plan item of', refs: sharedItems, visible: true },
+    { relation: 'Plan items', link: 'Plan item of', refs: filteredItems, plan: true },
+    { relation: 'Prerequisites', link: 'Prerequisite for', refs: needs.filter((ref) => ref.hidden) },
+    { relation: 'Also needed by', link: 'Depends on', refs: shared, visible: true },
+    { relation: 'Dependents', link: 'Depends on', refs: filtered },
   ].filter(({ refs }) => refs.length)
 
-  function links(refs) {
+  function links(refs, description) {
     return refs.map(({ row }, i) => (
       <React.Fragment key={row.id}>
         {i > 0 && ', '}
@@ -890,6 +905,7 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
           className="gl-text-btn"
           title={row.title}
           aria-label={'Open ' + row.name + ' · ' + row.title}
+          aria-description={description}
           onClick={() => open('card', { card: row.id })}
         >
           {row.name}
@@ -898,19 +914,20 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
     ))
   }
 
-  function filteredLinks(refs) {
+  function filteredLinks(refs, description) {
     const active = refs.filter(({ row }) => !row.closed)
     const closed = refs.filter(({ row }) => row.closed)
     return (
       <>
-        Filtered {active.length > 0 && <>open {links(active)}</>}
+        Filtered {active.length > 0 && <>open {links(active, description + ' · Filtered open')}</>}
         {active.length > 0 && closed.length > 0 && ', '}
-        {closed.length > 0 && <>closed {links(closed)}</>}
+        {closed.length > 0 && <>closed {links(closed, description + ' · Filtered closed')}</>}
       </>
     )
   }
 
-  return lines.map(({ relation, refs, visible }, i) => {
+  return lines.map(({ relation, link, refs, visible, plan }, i) => {
+    const description = link + ' ' + row.name
     // All reference rows are leaves before the visible children.
     const more = i < lines.length - 1 || hasChildren
     return (
@@ -923,7 +940,10 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
       >
         <td colSpan={span}>
           <TreeLines depth={level} guides={more ? [...guides, level] : guides} />
-          <p>{visible ? <>{relation} {links(refs)}</> : filteredLinks(refs)}</p>
+          <p>
+            {plan && <>{relation} · </>}
+            {visible ? <>{relation} {links(refs, description)}</> : filteredLinks(refs, description)}
+          </p>
         </td>
       </tr>
     )
@@ -1060,7 +1080,7 @@ export function Cards() {
           <>
             Open a card to check its <Doc topic="status">workflow</Doc> or{' '}
             <Doc topic="conversation">talk to a Worker</Doc>.{' '}
-            {tree ? 'Each branch starts with a prerequisite.' : 'Higher priorities run first.'}
+            {tree ? 'Branches show plan items under umbrellas and dependents under prerequisites.' : 'Higher priorities run first.'}
           </>
         }
       >
@@ -1157,25 +1177,23 @@ export function Cards() {
               <CardReferences {...entry} span={span} hasChildren={children.length > 0} />
             ) : undefined}
             columns={[
-              { label: 'Card', render: ({ row, label, depth, needs, guides }) => (
+              { label: 'Card', render: ({ row, label, depth, needs, guides, umbrellas, planItem }) => (
                 <>
                   {tree && <TreeLines depth={depth} guides={guides} />}
                   <button
                     className="gl-name"
                     onClick={() => open('card', { card: row.id })}
                     aria-label={'Open card ' + (label ? label + ' ' : '') + row.title}
-                    aria-description={
-                      needs?.length
-                        ? 'Depends on ' + needs.map((ref) => cardLabel(ref.row)).join(', ')
-                        : undefined
-                    }
+                    aria-description={tree ? relationshipDescription(row, umbrellas, needs) : undefined}
                   >
                     {label && <span className="gl-issue-number">{label} </span>}
                     {row.title}
                   </button>
                   <p>
                     {projectName(state, row.project)} · <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
-                    {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
+                    {isGoal(row) ? ' · Umbrella' : !tree && row.position ? ' · Plan item ' + row.position : ''}
+                    {planItem && <> · Plan item {planItem.position} of {planItem.umbrella.name}</>}
+                    {tree && needs.length > 0 && <> · Depends on {needs.map((ref) => ref.row.name).join(', ')}</>}
                     {!tree && row.dependencies.length
                       ? ' · ' +
                         row.dependencies.length +
