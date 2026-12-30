@@ -235,7 +235,7 @@ class _Decision:
         if (
             project["paused"]
             or project["revision"] != self.scan["revision"]
-            or intake.last_pause(tx, row["project"]) != self.scan["pause"]
+            or intake.pause_marker(tx, row["project"]) != self.scan["pause"]
             or row["hold"]
             or row["id"] != self.case["card"]
             or any(row[k] != self.case[k] for k in ("source", "generation", "links", "phase"))

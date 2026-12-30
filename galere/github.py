@@ -42,7 +42,11 @@ def reference(cfg, link, kind=None):
         raise Error("Expected a GitHub link to a configured repository")
     repo = next((r for r in cfg["resources"] if r["name"].lower() == match[1].lower()), None)
     if not repo:
-        raise Error("Repository is outside this project")
+        raise Error(
+            f"{match[1]} is outside this project. If required, add it under Project resources "
+            "with its destination branch and App. Installation access is unverified. "
+            "Use GitHub access → Find installation, then Verify access on the draft."
+        )
     return repo, match[2], int(match[3])
 
 
@@ -117,6 +121,14 @@ class Unavailable(Error):
     """Temporary failure while checking workspace evidence."""
 
 
+class MissingGrant(Error):
+    def __init__(self, repo):
+        super().__init__(
+            f"This run has no scoped grant for {repo}. Installation access is unverified. "
+            "Check the assigned App under GitHub access → Verify access."
+        )
+
+
 class GitHubResponseError(Error):
     def __init__(self, status, method, path):
         self.status = status
@@ -128,8 +140,19 @@ class GitHubResponseError(Error):
         elif status == 429:
             hint = "Wait for the GitHub rate limit to reset before retrying."
         elif status in {404, 422} and path.endswith("/access_tokens"):
-            hint = "Check the installation ID and grant this App access to the selected repositories."
+            hint = (
+                "Installation access is unverified. Check the repository names and installation ID "
+                "with GitHub access → Find installation, then Verify access."
+            )
         super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
+
+
+def read_status(exc):
+    """Classify a failed GitHub observation for intake and prerequisite refresh."""
+    if isinstance(exc, GitHubResponseError):
+        retry = exc.status in {408, 429} or exc.status >= 500
+        return "retry" if retry else "unavailable"
+    return "retry" if isinstance(exc, Unavailable) else "inconsistent"
 
 
 def request(client, method, path, token, body=None, *, deadline=None):
@@ -289,7 +312,7 @@ class Apps:
                 deadline=deadline,
             )
             if not isinstance(result, dict) or not isinstance(result.get("repositories"), list):
-                raise Error("GitHub did not confirm repository access. Check again.")
+                raise Error("GitHub did not confirm repository access. Run GitHub access → Verify access.")
             names = {
                 str(r.get("full_name", "")).lower() for r in result["repositories"] if isinstance(r, dict)
             }
@@ -299,7 +322,8 @@ class Apps:
                 or not result["token"]
             ):
                 raise Error(
-                    "GitHub did not grant the requested repository scope. Check which repositories the installation can access."
+                    "GitHub did not confirm the requested repository scope. "
+                    "Check GitHub access → Find installation, then Verify access."
                 )
             token = result["token"]
             permissions = result.get("permissions")
@@ -596,6 +620,17 @@ def manager_commands(env, names):
     }
 
 
+def integrated(gh, repo, commit, heads):
+    """Keep the exact destination used to prove each merge for the final branch check."""
+    name = repo["name"]
+    if name not in heads:
+        heads[name] = gh.target(repo)
+    head = heads[name]
+    if not head:
+        raise Unavailable("Waiting for the configured delivery target.")
+    return commit == head or gh.advanced(name, commit, head, require_comparison=True)
+
+
 class GitHub:
     """Only configured repositories can receive an installation token."""
 
@@ -607,7 +642,7 @@ class GitHub:
     def api(self, repo, path, method="GET", body=None):
         token = self.grants.get(repo)
         if not token:
-            raise Error("No GitHub Manager grant for " + repo)
+            raise MissingGrant(repo)
         return request(self.client, method, f"/repos/{repo}/{path}", token, body)
 
     def pages(self, repo, path):
@@ -646,9 +681,12 @@ class GitHub:
             raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
         return comparison
 
-    def advanced(self, repo, base, head):
+    def advanced(self, repo, base, head, *, require_comparison=False):
         """Check that the reviewed commit is still integrated after the branch moved."""
-        return self.comparison(repo, base, head).get("status") == "ahead"
+        comparison = self.comparison(repo, base, head)
+        if require_comparison and not comparison:
+            raise Unavailable("GitHub could not confirm the target history.")
+        return comparison.get("status") == "ahead"
 
     def open_issues(self, repo):
         label = quote(self.cfg["label"], safe="")
@@ -664,11 +702,11 @@ class GitHub:
             raise Error("A pull request cannot be the intake source")
         return record
 
-    def issue(self, url):
+    def issue(self, url, *, verify_counts=False):
         record = self.issue_record(url)
         repo, _, number = reference(self.cfg, url, "issues")
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
-        if "comments" in record and len(record["comments_log"]) != record["comments"]:
+        if verify_counts and "comments" in record and len(record["comments_log"]) != record["comments"]:
             raise Unavailable("The discussion changed while reading comments.")
         return record
 
@@ -707,19 +745,25 @@ class GitHub:
             return events[0].get("timestamp")
         return None
 
-    def close(self, url):
+    def close(self, url, *, before_write=None):
         repo, _, number = reference(self.cfg, url, "issues")
-        if self.issue(url)["state"] == "closed":
-            return
+        issue = self.issue(url, verify_counts=True)
+        if issue["state"] == "closed":
+            return issue
+        if before_write:
+            before_write(issue)
         try:
             self.api(repo["name"], f"issues/{number}", "PATCH", {"state": "closed"})
         except Error:
             # GitHub might have performed the write despite a lost response.
-            if self.issue(url)["state"] != "closed":
+            issue = self.issue(url, verify_counts=True)
+            if issue["state"] != "closed":
                 raise
-            return
-        if self.issue(url)["state"] != "closed":
-            raise Error("GitHub did not confirm closure")
+            return issue
+        issue = self.issue(url, verify_counts=True)
+        if issue["state"] != "closed":
+            raise Unavailable("GitHub did not confirm closure")
+        return issue
 
     def label(self, url, label):
         repo, _, number = reference(self.cfg, url, "issues")

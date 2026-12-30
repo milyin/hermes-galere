@@ -5,23 +5,22 @@ from __future__ import annotations
 from . import cards, conflicts, issue_dependencies, reports, roadmap
 from .config import UMBRELLA
 from .github import (
+    LINK,
     GitHub,
-    GitHubResponseError,
+    MissingGrant,
     Unavailable,
     actor,
     canonical,
     digest,
+    integrated,
     labels,
     linked,
     pull_links,
+    read_status,
     reference,
 )
 from .manager import Manager, needs_authorization
 from .store import Error
-
-
-class _MissingGrant(Error):
-    """The Manager cannot observe this repository."""
 
 
 def _tags(issue):
@@ -36,7 +35,8 @@ def _tags(issue):
 class _Reads(GitHub):
     """Share GETs (including failures) across plans, active sources and prerequisites for one scan."""
 
-    def __init__(self, manager):
+    def __init__(self, manager, limit=None):
+        self.limit = limit
         super().__init__(manager.cfg, manager.gh.grants)
         self.origin = manager.gh
         self.cache = {}
@@ -46,8 +46,10 @@ class _Reads(GitHub):
             raise Error("Intake collection only reads GitHub.")
         key = repo, path
         if not self.grants.get(repo):
-            raise _MissingGrant("No GitHub Manager grant for " + repo)
+            raise MissingGrant(repo)
         if key not in self.cache:
+            if self.limit is not None and len(self.cache) >= self.limit:
+                raise Unavailable("Check the remaining evidence on the next scheduled scan.")
             try:
                 self.cache[key] = self.origin.api(repo, path)
             except Error as exc:
@@ -94,15 +96,10 @@ class _Reads(GitHub):
 
 
 def _problem(exc):
-    if isinstance(exc, _MissingGrant):
+    if isinstance(exc, MissingGrant):
         return dict(status="unavailable", reason=str(exc))
-    if isinstance(exc, GitHubResponseError):
-        retry = exc.status in {408, 429} or exc.status >= 500
-        return dict(status="retry" if retry else "unavailable", reason=str(exc))
-    if isinstance(exc, Unavailable):
-        return dict(status="retry", reason=str(exc))
     if isinstance(exc, Error):
-        return dict(status="inconsistent", reason=str(exc))
+        return dict(status=read_status(exc), reason=str(exc))
     return dict(status="retry", reason="Incomplete GitHub response.")
 
 
@@ -183,14 +180,13 @@ def _delivery(manager, row, url, heads, *, inspect=True):
     )
     if not linked(pull.get("body"), row["source"]):
         raise Error("The delivery does not reference its task.")
-    target = heads.get(repo["name"])
-    if not target:
+    if not heads.get(repo["name"]):
         raise Unavailable("Waiting for the configured delivery target.")
     if pull["merged"] and base["ref"] == repo["branch"]:
         commit = pull.get("merge_commit_sha")
         if not commit:
             raise Unavailable("Waiting for the merge commit and destination.")
-        result["integrated"] = commit == target or manager.gh.advanced(repo["name"], commit, target)
+        result["integrated"] = integrated(manager.gh, repo, commit, heads)
     if (
         inspect
         and row["phase"] == "approval"
@@ -206,7 +202,7 @@ def _delivery(manager, row, url, heads, *, inspect=True):
 
 def _source(manager, case, row, heads):
     url = case["source"]
-    issue = manager.gh.issue(url)
+    issue = manager.gh.issue(url, verify_counts=True)
     tags = labels(issue)
     case["issue"] = dict(
         **_discussion(manager, url, issue),
@@ -268,10 +264,15 @@ def _related(manager, case, row, heads, *, inspect=True):
             case["problems"][link] = _problem(exc)
 
 
+def problem_status(statuses):
+    """An incomplete read takes priority over a contradictory observation."""
+    return next((s for s in ("retry", "unavailable", "inconsistent") if s in statuses), "wait")
+
+
 def _propose(case):
     if case["problems"]:
         statuses = {problem["status"] for problem in case["problems"].values()}
-        return next(status for status in ("retry", "unavailable", "inconsistent") if status in statuses)
+        return problem_status(statuses)
     if "selected" in case:
         if not case["selected"]:
             return "stale"
@@ -297,18 +298,19 @@ def _tracked(tx, project):
     return {r["source"].casefold(): r for r in table.values() if r["source"]}
 
 
-def last_pause(tx, project):
+def pause_marker(tx, project):
     return tx.one(
-        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE project=? AND kind='project.paused'", project
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE project=? AND kind='project.paused'",
+        project,
     )["seq"]
 
 
-def collect(manager):
+def collect(manager, *, verify=None, limit=None):
     """Collect once with the scheduled Manager's existing App grants. Never reuse a previous scan."""
     with manager.store.transaction(read=True) as tx:
         project = tx.project(manager.project)
         tracked = _tracked(tx, manager.project)
-        pause = last_pause(tx, manager.project)
+        pause = pause_marker(tx, manager.project)
     scan = dict(
         project=manager.project,
         revision=project["revision"],
@@ -333,11 +335,25 @@ def collect(manager):
         scan["status"] = "stale"
         return scan
 
-    gh = _Reads(manager)
+    gh = _Reads(manager, limit)
     reader = Manager(manager.store, manager.project, gh, manager.cfg, apps=manager.apps)
     sources = {key: row["source"] for key, row in tracked.items() if not row["closed"]}
+    if verify is not None:
+        # Queue completion and recovery only need the selected verification steps.
+        sources = {
+            k: url
+            for k, url in sources.items()
+            if tracked[k]["phase"] == "verify" and verify.get(tracked[k]["id"]) == tracked[k]["generation"]
+        }
+        targets = {
+            LINK.fullmatch(link)[1].casefold() for k in sources for link in pull_links(tracked[k]["links"])
+        }
+        if any(cards.tracking(tracked[k]) for k in sources):
+            targets.update(name.casefold() for name in scan["branches"])
     for repo in manager.cfg["resources"]:
         name = repo["name"]
+        if verify is not None and name.casefold() not in targets:
+            continue
         try:
             head = gh.target(repo)
             if not head:
@@ -345,6 +361,8 @@ def collect(manager):
             scan["heads"][name] = head
         except (Error, KeyError, TypeError) as exc:
             scan["problems"][name + "/target"] = _problem(exc)
+        if verify is not None:
+            continue
         try:
             listed = gh.open_issues(repo)
         except (Error, KeyError, TypeError) as exc:
@@ -385,7 +403,7 @@ def collect(manager):
         current = tx.project(manager.project)
         # A pause followed by resume leaves the revision and running flag unchanged.
         if (
-            last_pause(tx, manager.project) != pause
+            pause_marker(tx, manager.project) != pause
             or current["paused"]
             or current["revision"] != project["revision"]
             or _tracked(tx, manager.project) != tracked

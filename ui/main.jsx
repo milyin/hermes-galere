@@ -17,7 +17,8 @@ import {
 } from './common'
 import { Activation, AppSetup, Wizard } from './setup'
 import { usePrerequisites, Welcome } from './prerequisites'
-import { CardEditor, CardSheet, Cards, Overview, PriorityEditor, RestartCard, Session } from './work'
+import { CardEditor, CardSheet, Cards, Overview, PriorityEditor, QuietHost, RestartCard, Session } from './work'
+import { projectOptions } from './lists'
 import { Projects, ChooseProject } from './projects'
 import { Stats } from './stats'
 import { Forum } from './forum'
@@ -28,6 +29,7 @@ import { MergeQueues } from './merge-queues'
 import styles from './styles.css'
 
 const pages = { Projects, Cards, 'Merge Queues': MergeQueues, Stats, Forum, Settings }
+const boardPages = ['Cards', 'Merge Queues', 'Stats']
 const projectPages = {
   Overview: { label: 'Overview', component: Overview },
   Workflow: { label: 'Workflow', component: Workflow },
@@ -94,6 +96,7 @@ const sheets = {
   activation: Activation,
   card: CardSheet,
   restart: RestartCard,
+  quietHost: QuietHost,
   edit: CardEditor,
   priority: PriorityEditor,
   session: Session,
@@ -124,13 +127,14 @@ function App({ ctx, selection }) {
   const [state, setState] = useState()
   const [project, setProject] = useState('')
   const [page, setPage] = useState('Projects')
-  const installation = ['Projects', 'Cards', 'Merge Queues', 'Stats'].includes(page)
+  const installation = page === 'Projects' || boardPages.includes(page)
   const [{ destination, visit }, jump] = useState({ destination: '', visit: 0 })
   const [stack, setStack] = useState([])
-  // A shared queue stays on the project the operator visited. Only the open
-  // sheets need the owning project's full workflow and card data.
-  const sheetOwner = page === 'Merge Queues' ? stack[0]?.project : undefined
+  // Installation pages already have every board. Only a sheet needs the
+  // owner's full workflow, which can differ from the visible project filter.
+  const sheetOwner = installation && stack[0]?.owner
   const overviewProject = sheetOwner || project
+  const projectSelector = useRef()
   const [pending, busy] = useState(false)
   const [revision, reload] = useState(0)
   const [notice, announce] = useState()
@@ -281,6 +285,7 @@ function App({ ctx, selection }) {
           }
         if (data.boards) {
           if (data.project) data.boards[data.project.id].cards = data.cards
+          setProject((id) => id && !data.boards[id] ? '' : id)
           data.allCards = Object.values(data.boards).flatMap((board) => board.cards)
         }
         setState(data)
@@ -329,13 +334,16 @@ function App({ ctx, selection }) {
       ask('Discard changes', 'You’ll lose your unsaved changes. Cancel to continue editing.', work)
     else work()
   }
-  const go = (next, target = '', projectId = sheetOwner) => {
+  const go = (next, target = '', projectId) => {
     if (page === next && !target && !projectId) return
     guard(() => {
       announce()
-      if (projectId) setProject(projectId)
+      if (next === 'Projects') setProject('')
+      else if (projectPages[next]) setProject(projectId || sheetOwner || project || state.project.id)
+      else if (boardPages.includes(next) && target.project !== undefined)
+        setProject(target.project)
       if (next === 'Stats' && target.tab) {
-        const scope = target.project || ''
+        const scope = target.project ?? project
         const saved = runFilters.current.get(scope)
         runFilters.current.set(scope, target.tab === 'Event journal'
           ? { ...saved, eventFilter: '', eventLimit: 80 }
@@ -357,6 +365,7 @@ function App({ ctx, selection }) {
     const show = () => {
       announce()
       if (kind === 'wizard' && drafts.current.size) {
+        setProject('')
         setPage('Projects')
         jump({ destination: '', visit: visit + 1 })
       }
@@ -364,8 +373,9 @@ function App({ ctx, selection }) {
       // Nested editors then use the same local config and dependency choices as Overview.
       const owner = data.project || data.row?.project ||
         (data.card && state.allCards?.find((row) => row.id === data.card)?.project)
-      if (installation && page !== 'Merge Queues' && owner && state.boards?.[owner]) setProject(owner)
-      setStack((s) => [...s, { kind, ...data }])
+      // Historical runs can outlive their project. The run log is still available.
+      const removed = kind === 'session' && page !== 'Merge Queues' && !state.boards?.[owner]
+      setStack((s) => [...s, { kind, ...data, owner: removed ? undefined : owner }])
     }
     if (kind === 'wizard') guard(show)
     else show()
@@ -420,6 +430,7 @@ function App({ ctx, selection }) {
         'card.park': 'Card parked',
         'card.delete': 'Card deleted',
         'card.restart': 'Card restarted',
+        'card.quiet_host': 'Waiting for a quiet host',
         'card.release': 'Card returned to automation',
         remove: 'Project removed',
       }
@@ -434,8 +445,15 @@ function App({ ctx, selection }) {
   const activePage = projectPages[page] ? 'Projects' : page
   const current = state?.project
   const pageProject = project || current?.id
+  const projectScope = state?.boards?.[project] ? project : ''
+  const chooseProject = (id) => guard(() => {
+    if (activePage === 'Projects') select(id)
+    else setProject(id)
+  })
   useEffect(() => {
     frame.current?.scrollTo(0, 0)
+    if ((page === 'Merge Queues' && destination.project) || (page === 'Projects' && visit))
+      projectSelector.current?.focus()
   }, [page, visit])
   const live = !!(
     state?.cron.enabled &&
@@ -458,6 +476,7 @@ function App({ ctx, selection }) {
     defaultProfile: !state?.staff && host.state.profile.get() === 'default',
     state,
     project: current,
+    projectScope,
     destination,
     pipelineSelection,
     cardQuery,
@@ -542,13 +561,27 @@ function App({ ctx, selection }) {
           <div className="gl-frame" ref={frame} onFocus={revealFocus}>
             <div className="gl-head">
               <Brand />
+              <select
+                ref={projectSelector}
+                className="gl-project-selector"
+                aria-label="Project"
+                value={project}
+                title={project ? projectName(state, project) : 'All projects'}
+                disabled={pending || !state.projects.length || (!installation && !projectPages[page])}
+                onChange={(e) => chooseProject(e.target.value)}
+              >
+                <option value="">All projects</option>
+                {projectOptions(state).map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
               <nav className="gl-nav" aria-label="Galère">
                 {Object.keys(pages).map((k) => (
                   <button
                     key={k}
                     aria-current={activePage === k ? 'page' : undefined}
                     disabled={pending}
-                    onClick={() => go(k)}
+                    onClick={() => go(k === 'Projects' && project ? 'Overview' : k)}
                   >
                     <Icon name={k} />
                     <span>{k}</span>
@@ -581,7 +614,7 @@ function App({ ctx, selection }) {
                 <button
                   className="gl-signal"
                   disabled={pending}
-                  title="View scheduling for this installation"
+                  title={status + ' · View scheduling for this installation'}
                   onClick={() => go('Settings', 'System')}
                 >
                   <i className={live ? 'on' : ''} />

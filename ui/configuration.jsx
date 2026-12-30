@@ -208,6 +208,10 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
   )
 }
 
+// No slots in role defaults. Escaped opening braces are literal in the resulting goal.
+const defaultGoal = (cfg, catalog, role) =>
+  cfg?.prompt_templates?.['role_' + role.toLowerCase()]?.replaceAll('\\{{', '{{') ?? catalog.role_prompts[role]
+
 function AgentForm({ model, data, profile }) {
   const { act, read, state } = useApp()
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model)
@@ -303,7 +307,7 @@ function AgentForm({ model, data, profile }) {
       patch.effort = supported.includes('high') ? 'high' : supported[0] || 'none'
     update(patch)
   }
-  const roleDefault = state.catalog.role_prompts[d.value.role] || ''
+  const roleDefault = !isStaff && defaultGoal(d.cfg, state.catalog, d.value.role)
   const renaming = d.name.trim() !== d.original
   const save = d.installation
     ? () =>
@@ -356,9 +360,7 @@ function AgentForm({ model, data, profile }) {
               editGoal(false)
               update({
                 role,
-                ...(!d.value.prompt.trim() || d.value.prompt === roleDefault
-                  ? { prompt: state.catalog.role_prompts[role] }
-                  : {}),
+                ...(!d.value.prompt.trim() || d.value.prompt === roleDefault ? { prompt: '' } : {}),
               })
             }}
             options={['Developer', 'Reviewer', 'Architect', 'Custom']}
@@ -501,20 +503,20 @@ function AgentForm({ model, data, profile }) {
           <div className="gl-row">
             <Button
               tone="small"
-              disabled={!editingGoal && (!d.value.prompt.trim() || d.value.prompt === roleDefault)}
+              disabled={!editingGoal && !d.value.prompt.trim()}
               onClick={() => {
                 editGoal(false)
-                update({ prompt: roleDefault })
+                update({ prompt: '' })
               }}
             >
               Use default role prompt
             </Button>
             <small>
-              {d.value.prompt.trim() && d.value.prompt !== roleDefault
-                ? 'Custom goal'
+              {d.value.prompt.trim()
+                ? 'Saved with this Worker'
                 : editingGoal
                   ? 'An empty prompt restores the default on save.'
-                  : 'Using the default goal'}
+                  : 'Using the project default'}
             </small>
           </div>
         </>
@@ -613,7 +615,7 @@ function BasePrompts({ workflow }) {
 function PromptTemplates({ workflow }) {
   const { state } = useApp()
   const templates = workflow.cfg.prompt_templates
-  const [selected, select] = useState()
+  const [selected, select] = useState('quiet_host')
   if (!templates)
     return (
       <Panel
@@ -627,7 +629,7 @@ function PromptTemplates({ workflow }) {
   return (
     <Panel
       name="Conditional prompts"
-      sub="Galère adds these instructions only when their conditions apply. Started cards keep the version they received at first dispatch."
+      sub="Edit shared Worker instructions and defaults. Started cards keep the version they received at first dispatch."
     >
       <div className="gl-pad gl-stack">
         <Input
@@ -642,12 +644,24 @@ function PromptTemplates({ workflow }) {
         <Input
           label="Conditional prompt"
           note={slots.length ? 'Keep each slot exactly once · ' + slots.join(', ') : 'This template takes no slots.'}
-          rows={6}
-          maxLength={32000}
+          rows={key === 'conflict_review' ? 10 : 6}
+          maxLength={state.catalog.prompt_limits[key] ?? 32000}
           value={templates[key]}
           onChange={(text) => workflow.setPrompt('prompt_templates', key, text)}
           error={!templates[key].trim() ? 'Write instructions before saving.' : undefined}
         />
+        {key.startsWith('new_') && (
+          <small>New operation copies this draft text. Existing operations keep their own prompts.</small>
+        )}
+        {key.startsWith('role_') && key !== 'role_prompt' && (
+          <small>Workers with a blank role prompt use this goal. Explicit Worker prompts take precedence.</small>
+        )}
+        {key === 'conflict_review' && (
+          <small>
+            Only an eligible conflict review receives this instruction. Galère checks the signed review
+            and the operator’s approval independently.
+          </small>
+        )}
         {key === 'quiet_host' && (
           <small>
             Preview the draft in Operations. The example shows CPU limits for an optional automatic retry.
@@ -677,7 +691,7 @@ export function Team({ workflow, installation = false }) {
     role: 'Custom',
     model: '',
     effort: preferred === 'ollama' ? 'none' : 'high',
-    prompt: state.catalog.role_prompts.Custom,
+    prompt: '',
     app: null,
   }
   const agents = (group, staff, global = false) =>
@@ -702,7 +716,7 @@ export function Team({ workflow, installation = false }) {
             {!staff && (
               <small>{assigned.join(' · ') || 'Unassigned · add to an operation or schedule'}</small>
             )}
-            {!!value.prompt && value.prompt !== state.catalog.role_prompts[value.role] && (
+            {!!value.prompt.trim() && (staff || value.prompt !== defaultGoal(cfg, state.catalog, value.role)) && (
               <div>
                 <small>Custom instructions</small>
               </div>

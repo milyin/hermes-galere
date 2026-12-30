@@ -145,7 +145,7 @@ class API:
                 label = unquote(route.split("/", 1)[1])
                 return {"name": label} if label in self.labels else None
             if route == "branches/main":
-                return {"name": "main", "commit": {"sha": self.head}}
+                return {"name": "main", "commit": {"sha": self.merged[-1] if self.merged else self.head}}
             if route.startswith("compare/"):
                 base, head = route.removeprefix("compare/").split("...")
                 common = self.git.git("-C", self.git.name, "merge-base", base, head)

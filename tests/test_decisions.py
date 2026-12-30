@@ -662,3 +662,84 @@ def test_unaffected_delivery_keeps_original_push(tmp_path, push, automatic):
     else:
         delivery_replay(lab).manager.preflight(row)
         assert row["acceptance"]["pulls"][OTHER]["pushed_at"] == "2026-03-01T09:00:00Z"
+
+
+@pytest.mark.parametrize("stage", ["dispatch", "collection"])
+def test_early_approval_on_another_base_needs_judgment(tmp_path, stage):
+    lab = Lab(tmp_path)
+    card = intake(lab)
+    dev = lab.active("Developer")
+    lab.forge.publish(dev, base="release")
+    lab.reply(dev["request"], links=dict(task=ISSUE, delivery=PR))
+    lab.engine.reconcile()
+    lab.forge.approve()
+    base = lab.forge.pulls[PR]["base"]
+    if stage == "dispatch":
+        base["ref"] = "main"
+    lab.engine.dispatch()
+    lab.forge.report(lab.active("Reviewer"))
+    base["ref"] = "main"
+    lab.act("Reviewer", "accept")
+    assert route(delivery_replay(lab)) == "judgment"
+    assert not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("change", ["title", "body", "base", "unchanged"])
+def test_restarted_review_scope(tmp_path, change):
+    from .test_manager import start_review_again
+
+    lab = Lab(tmp_path)
+    card, pull, note, text = self_review(lab)
+    if change == "base":
+        pull["base"]["ref"] = "release"
+    review = start_review_again(lab, card)
+    note.update(body=text, html_url=PR + "#issuecomment-42")
+    pull["comments_log"].append(note)
+    lab.forge.report(review)
+    if change in {"title", "body"}:
+        pull[change] += " Hold until tomorrow."
+    pull["base"]["ref"] = "main"
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, delivery=PR))
+    lab.boot()
+    replay = delivery_replay(lab)
+    if change == "unchanged":
+        assert route(replay) == "confirm"
+        replay.manager.preflight(lab.board()[card])
+    else:
+        assert route(replay) == "judgment"
+        assert not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("where", ["task", "title", "body", "push"])
+def test_manager_prose_approval_stops_at_queue(tmp_path, monkeypatch, where):
+    lab = Lab(tmp_path)
+    card, pull, note, _ = self_review(lab)
+    note.update(body="Looks good, please merge", html_url=PR + "#issuecomment-4")
+    pull["comments_log"].append(note)
+    replay = delivery_replay(lab)
+    assert route(replay) == "judgment"
+    replay.manager.confirm(dict(card=card, comment=note["html_url"]))
+    lab.boot()
+    replay.manager.preflight(lab.board()[card])
+    if where == "task":
+        lab.forge.issues[ISSUE]["body"] += " Hold until tomorrow."
+    elif where == "push":
+        replay.routes[REPO + "/activity"][0]["timestamp"] = "2026-03-01T09:45:00Z"
+    else:
+        pull[where] += " Hold until tomorrow."
+    assert_queue_stops(lab, card, lab.engine.reserve_next(lab.project), replay, monkeypatch)
+
+
+def test_manager_checks_push_on_second_delivery(tmp_path):
+    from .test_manager import deliver_pair
+
+    lab = Lab(
+        tmp_path, resources=[dict(type="github_repository", name=name) for name in (REPO, "demo/consumer")]
+    )
+    card, _ = deliver_pair(lab)
+    lab.forge.approve()
+    replay = delivery_replay(lab)
+    replay.manager.confirm(dict(card=card))
+    replay.routes["demo/consumer/activity"][0]["timestamp"] = "2026-03-01T11:00:00Z"
+    with pytest.raises(InvalidAgreement):
+        replay.manager.preflight(lab.board()[card])

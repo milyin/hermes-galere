@@ -1,5 +1,4 @@
-import React, { useState } from 'react'
-import { projectOptions } from './lists'
+import React from 'react'
 import {
   Button,
   CardRef,
@@ -189,9 +188,7 @@ function Queue({ queue, now }) {
 }
 
 export function MergeQueues() {
-  const { state, destination } = useApp()
-  const [selected, select] = useState(destination?.project || '')
-  const scope = state.boards?.[selected] ? selected : ''
+  const { projectScope: scope } = useApp()
   const data = useQuery('merge.queues', {}, 5000)
   const groups = data?.queues.filter((q) => !scope || q.projects.includes(scope))
   return (
@@ -200,14 +197,6 @@ export function MergeQueues() {
         name="Merge Queues"
         note="One queue per destination branch. Cards waiting for prerequisites join the numbered order when they can merge."
       >
-        <select autoFocus={!!destination?.project} aria-label="Project" value={scope} onChange={(e) => select(e.target.value)}>
-          <option value="">All projects</option>
-          {projectOptions(state).map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
         <Doc topic="queues" standalone>
           Guide
         </Doc>

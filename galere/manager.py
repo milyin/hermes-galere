@@ -5,17 +5,19 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import cards, conflicts, issue_dependencies, reports, roadmap, scheduler, steps
+from . import cards, conflicts, issue_dependencies, mergeability, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA, selected_app
 from .github import (
     Apps,
     InvalidAgreement,
+    Unavailable,
     actor,
     canonical,
     deliveries,
     digest,
     edited,
+    integrated,
     labels,
     linked,
     pull_links,
@@ -23,6 +25,10 @@ from .github import (
     signed_by,
 )
 from .store import Error, encode
+
+
+class StaleVerification(Error):
+    """The card or project changed while verification was in progress."""
 
 
 def evidence(items, url, operator):
@@ -127,22 +133,29 @@ class Manager:
         """A running Manager may still be reading a previous project configuration."""
         config = tx.project(self.project)["config"]
         if config["operator"].casefold() != self.operator or (
-            (cards.tracking(row) or cards.current(row).get("wait") == "delivery")
+            (cards.tracking(row) or cards.current(row).get("wait") == "delivery" or row["phase"] == "verify")
             and roadmap.branches(config) != roadmap.branches(self.cfg)
         ):
             raise Error("Project settings changed during verification. Retry with the current settings.")
 
-    def reconcile(self):
-        """Refresh tracked evidence before the scheduled Manager turn."""
+    def reconcile(self, check=lambda: None):
+        """Refresh tracked evidence and retry eligible closes before the scheduled Manager turn."""
+        from . import completion
+
         with self.store.transaction(read=True) as tx:
             if tx.project(self.project)["paused"]:
                 raise Error("This project is paused")
-        issue_dependencies.refresh(self)
+        problems = issue_dependencies.refresh(self)
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
         conflicts.reconcile(self, table)
         reports.reconcile(self, table)
         roadmap.reconcile(self, table)
+        if self.cfg.get("mergeability_analysis"):
+            mergeability.reconcile(self, check)
+        if any(r["phase"] == "verify" for r in table.values()):
+            return completion.reconcile(self, prerequisite_problems=problems)
+        return {}
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -318,6 +331,16 @@ class Manager:
                     return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
 
+    def _publication_scope(self, pull):
+        # A decision already visible here may predate the first verified scope.
+        return dict(
+            description=roadmap.scope_revision(pull),
+            base=pull["base"]["ref"],
+            prior_decisions=[
+                n["html_url"] for n in pull["comments_log"] + pull["reviews"] if actor(n) == self.operator
+            ],
+        )
+
     def check_delivery(self, run, links):
         """Record the signed heads and any consent that predates an unreviewed correction."""
         task_revision = self._task_revision(run)
@@ -325,15 +348,10 @@ class Manager:
         scopes = {}
         notes = []
         for url in deliveries(self.cfg, links):
-            pull = self.gh.pull(url)
+            pull = self.gh.pull(url, verify_counts=True)
             heads[url] = pull["head"]["sha"]
-            discussion = pull["comments_log"] + pull["reviews"]
-            notes.extend(discussion)
-            # A decision already visible here may predate the first verified scope.
-            scopes[url] = dict(
-                description=roadmap.scope_revision(pull),
-                prior_decisions=[n["html_url"] for n in discussion if actor(n) == self.operator],
-            )
+            notes.extend(pull["comments_log"] + pull["reviews"])
+            scopes[url] = self._publication_scope(pull)
             repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
@@ -387,9 +405,12 @@ class Manager:
             issue = self.gh.issue(ctx["source"])
             existing.extend(c["html_url"] for c in issue["comments_log"] if c.get("html_url"))
         heads = {}
+        scopes = {}
         for url in pending:
-            pull = self.gh.pull(url)
+            pull = self.gh.pull(url, verify_counts=True)
             heads[url] = pull["head"]["sha"]
+            if prior:
+                scopes[url] = self._publication_scope(pull)
             existing.extend(
                 c["html_url"] for c in pull["comments_log"] + pull["reviews"] if c.get("html_url")
             )
@@ -403,7 +424,7 @@ class Manager:
             ):
                 raise Error("This review was superseded.")
             if prior:
-                tx.set_option(key, {**prior, "heads": heads})
+                tx.set_option(key, {**prior, "heads": heads, "delivery_scopes": scopes})
             tx.set_option(
                 publications,
                 dict(generation=run["generation"], existing=existing, pulls=seen + pending),
@@ -504,8 +525,12 @@ class Manager:
         existing = self._excluded_publications(run["card"], run["generation"])
         restarted = self.card(run["card"]) if "restart_review" in run["context"] else None
         with self.store.transaction(read=True) as tx:
-            delivery = cards.latest_publication(tx, run["card"], run["generation"])
-        published = delivery.get("delivery_heads", {})
+            if restarted:
+                delivery = tx.option("restart-review-" + run["card"], {})
+                published = delivery.get("heads", {})
+            else:
+                delivery = cards.latest_publication(tx, run["card"], run["generation"], include_review=False)
+                published = delivery.get("delivery_heads", {})
         task_revision = (original or {}).get("task_revision")
         if task_revision != self._task_revision(run) or (
             not restarted and task_revision != delivery.get("task_revision")
@@ -539,11 +564,11 @@ class Manager:
                 author=actor(pull),
                 pushed_at=self.gh.head_pushed_at(pull) if run["context"].get("conflict") else None,
                 task_revision=task_revision,
-                published=bool(restarted)
-                or (
+                published=(
                     published.keys() == set(urls)
                     and published[url] == pull["head"]["sha"]
                     and description == scope.get("description")
+                    and pull["base"]["ref"] == scope.get("base")
                 ),
                 prior_decisions=scope.get("prior_decisions", []),
                 description=description,
@@ -561,7 +586,7 @@ class Manager:
         ]
         return hashlib.sha256(encode(messages).encode()).hexdigest()
 
-    def _delivery_evidence(self, row, url, pull, decision, comment, direct=None):
+    def _delivery_evidence(self, row, url, pull, decision, comment, direct, pushed):
         repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
         existing = self._excluded_publications(row["id"], row["generation"])
@@ -572,22 +597,25 @@ class Manager:
             self._signed(row, "Developer", repo, [pull, *notes])
         head = pull["head"]["sha"]
         if comment:
-            proof = self._self_approval(row, url, pull, head, comment, existing)
+            proof = self._self_approval(row, url, pull, head, comment, existing, pushed)
         else:
+            proof = {}
             if (
                 (existing is not None and not direct)
                 or self._assigned(row, "review")
                 or self._authors(row, "Reviewer")
             ):
-                self._signed(row, "Reviewer", repo, new_publications(notes, existing), head=head)
-            proof = {"approval": self._approval(pull, decision)}
+                review = self._signed(row, "Reviewer", repo, new_publications(notes, existing), head=head)
+                if not row["acceptance"]:
+                    proof.update(review=review["html_url"], review_digest=digest(review))
+            proof["approval"] = self._approval(pull, decision)
         if direct and proof["approval"] in direct["prior_consent"]:
             raise InvalidAgreement("Obtain fresh operator approval after rework.")
         if existing and proof["approval"] in existing:
             raise InvalidAgreement("Obtain a fresh review and operator approval after restart or rework.")
         return proof
 
-    def _self_approval(self, row, url, pull, head, comment, existing):
+    def _self_approval(self, row, url, pull, head, comment, existing, pushed):
         """Bind the Operator's own PR to a conversation comment and a separate accepted review."""
         if actor(pull) != self.operator:
             raise InvalidAgreement("Only the operator's own PR can use a PR approval comment")
@@ -603,7 +631,6 @@ class Manager:
         ):
             raise InvalidAgreement("Supply the latest operator approval comment on this PR")
         if not pull["merged"]:
-            pushed = self.gh.head_pushed_at(pull)
             # Editing an older message cannot authorize a later revision. GitHub times have
             # second precision, so the order of a push and comment in the same second is unknown.
             if not pushed or (note.get("created_at") or "") <= pushed:
@@ -623,12 +650,6 @@ class Manager:
             "review": review["html_url"],
             "review_digest": digest(review),
         }
-
-    def _verify_self_approval(self, row, url, pull, record):
-        existing = self._excluded_publications(row["id"], row["generation"])
-        current = self._self_approval(row, url, pull, record["head"], record["approval"], existing)
-        if not current.items() <= record.items():
-            raise InvalidAgreement("The recorded PR approval or independent review changed")
 
     def _report_review(self, authors, repo, comments, report):
         url = report["html_url"]
@@ -753,7 +774,7 @@ class Manager:
                 row["preview"] = cards.live_position(row, current["config"])
         if row["phase"] not in {"approval", "report_decision"}:
             raise Error("Wait for the independent review")
-        issue = self.gh.issue(row["source"])
+        issue = self.gh.issue(row["source"], verify_counts=True)
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
         direct = self._check_restart_scope(row["id"], row["generation"], urls)
@@ -770,36 +791,35 @@ class Manager:
             if not decision and not cards.tracking(row):
                 raise Error("A report needs the operator's agreement on the issue")
             accepted["report"] = self._report(row, issue, decision, automatic=bool(automatic))
-        if automatic and urls:
+        if row["phase"] == "approval" and issue.get("state_reason") == "reopened":
+            accepted["reopened"] = True
+        if urls:
             accepted["task_revision"] = roadmap.scope_revision(issue)
         if urls or (automatic and cards.tracking(row)):
             accepted["operator_activity"] = self._operator_activity(issue)
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
-            pull = self.gh.pull(url)
+            pull = self.gh.pull(url, verify_counts=True)
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
-            proof = self._delivery_evidence(row, url, pull, decision, selected.get(url), direct)
+            pushed = self.gh.head_pushed_at(pull)
+            proof = self._delivery_evidence(row, url, pull, decision, selected.get(url), direct, pushed)
+            proof.update(author=actor(pull), description=roadmap.scope_revision(pull))
+            if pushed:
+                proof["pushed_at"] = pushed
             if automatic:
                 receipt = automatic.case["review"][url]
                 if (
                     receipt["task_revision"] != accepted["task_revision"]
                     or receipt["head"] != pull["head"]["sha"]
-                    or receipt["description"] != roadmap.scope_revision(pull)
+                    or receipt["description"] != proof["description"]
+                    or receipt["author"] != proof["author"]
+                    or automatic.case["pulls"][url]["pushed_at"] != pushed
                     or receipt["base"] != pull["base"]["ref"]
                     or automatic.case["pulls"][url]["operator_activity"] != self._operator_activity(pull)
                 ):
                     raise InvalidAgreement("The reviewed delivery changed.")
-                proof.update(
-                    review=receipt["review"],
-                    review_digest=receipt["review_digest"],
-                    author=receipt["author"],
-                    description=receipt["description"],
-                    pushed_at=automatic.case["pulls"][url]["pushed_at"],
-                )
-            elif len(urls) > 1:
-                # A later conflict may excuse a new push on just one of these PRs.
-                proof.update(description=roadmap.scope_revision(pull), pushed_at=self.gh.head_pushed_at(pull))
+                proof.update(review=receipt["review"], review_digest=receipt["review_digest"])
             if conflict := conflicts.check(self, row["id"], url, pull):
                 if automatic:
                     automatic.recheck(self, row)
@@ -861,26 +881,6 @@ class Manager:
             raise InvalidAgreement("The operator's agreement changed")
         return decision
 
-    def _verify_activity(self, row, url, pull, record):
-        if ("operator_activity" in record or "approved_head" in record) and record.get(
-            "operator_activity"
-        ) != self._operator_activity(pull):
-            raise InvalidAgreement("Operator input changed after the original approval.")
-        if "author" not in record:
-            return
-        if roadmap.scope_revision(pull) != record["description"]:
-            raise InvalidAgreement("The reviewed PR title or description changed.")
-        if actor(pull) != record["author"] or (
-            not pull["merged"]
-            and (not record.get("pushed_at") or self.gh.head_pushed_at(pull) != record["pushed_at"])
-        ):
-            raise InvalidAgreement("The PR author or branch activity changed.")
-        if "approved_head" in record:
-            return  # _verify_retained checks the fresh review and its predecessors.
-        repo = reference(self.cfg, url)[0]["name"]
-        notes = pull["comments_log"] + pull["reviews"]
-        self._verify_signed_review(self._authors(row, "Reviewer"), repo, notes, record)
-
     def _verify_retained(self, row, url, pull, record, decision, reviewer=None):
         """The operator covered the original head. A fresh review covers this exact correction."""
         if "comment_digest" in record:
@@ -925,21 +925,18 @@ class Manager:
             raise InvalidAgreement("The delivery set changed after approval.")
         dispatched = review["context"] if review and not review["handled"] else None
         direct = self._check_restart_scope(row["id"], row["generation"], urls, review=dispatched)
-        issue = self.gh.issue(row["source"])
+        issue = self.gh.issue(row["source"], verify_counts=True)
         if "task_revision" in row["acceptance"] and issue["state"] != "open":
             raise InvalidAgreement("The approved task is no longer open.")
         self._scope(row, issue, urls)
         decision = self._agreement(row, issue)
         for url, record in row["acceptance"]["pulls"].items():
             repo, _, _ = reference(self.cfg, url)
-            pull = pulls[url] = (
-                self.gh.pull(url, verify_counts=True) if "author" in record else self.gh.pull(url)
-            )
+            pull = pulls[url] = self.gh.pull(url, verify_counts=True)
             if not linked(pull["body"], row["source"]) or record["target"] != repo["branch"]:
                 raise InvalidAgreement("Delivery scope or target changed")
             if pull["base"]["ref"] not in {record["target"], record.get("stack_base")}:
                 raise InvalidAgreement("The PR base changed after approval.")
-            self._verify_activity(row, url, pull, record)
             if pull["merged"]:
                 if review:
                     raise InvalidAgreement("The delivery already landed during review.")
@@ -948,33 +945,26 @@ class Manager:
                     raise InvalidAgreement("A different revision was merged.")
                 if pull["base"]["ref"] != record["target"]:
                     raise InvalidAgreement("Partial delivery landed on the wrong branch")
-                if "approved_head" in record:
-                    self._verify_retained(row, url, pull, record, decision)
-                elif "comment_digest" in record:
-                    self._verify_self_approval(row, url, pull, record)
-                elif self._approval(pull, decision) != record["approval"]:
-                    raise InvalidAgreement("The original approval changed after partial delivery.")
-                continue
-            if pull["head"]["sha"] != record["head"] or pull["state"] != "open" or pull.get("draft"):
+            elif pull["head"]["sha"] != record["head"] or pull["state"] != "open" or pull.get("draft"):
                 raise InvalidAgreement("Delivery changed while waiting for integration")
-            if "approved_head" in record:
-                self._verify_retained(row, url, pull, record, decision, review)
-                continue
-            comment = record["approval"] if "comment_digest" in record else None
-            proof = self._delivery_evidence(row, url, pull, decision, comment, direct)
-            if not proof.items() <= record.items():
-                raise InvalidAgreement("Approval changed while waiting for integration")
+            self._verify_delivery(row, url, pull, record, decision, direct, reviewer=review)
         return pulls
 
     def close(self, data):
         with self.store.transaction(read=True) as tx:
             card = tx.card_id(data["card"])
-        issue_dependencies.refresh(self, card)
+        heads = {}
+        problems = issue_dependencies.refresh(self, card, heads=heads)
         with self.store.transaction(read=True) as tx:
             row = cards.board(tx, self.project).get(card)
+            if row and row["waiting"]:
+                failed = problems.get((card, row["generation"]), {})
+                if any(failed.get(url) == "retry" for url in row["waiting"]):
+                    raise Unavailable("GitHub could not confirm a prerequisite. Retry verification.")
             if (
                 not row
                 or row["phase"] != "verify"
+                or row["run"]
                 or row["hold"]
                 or row["waiting"]
                 or not row["acceptance"]
@@ -992,58 +982,165 @@ class Manager:
             )
             raise Error("Wait for outstanding work before closing this objective.")
         try:
-            issue, report = self._verify_landing(row)
+            issue, report = self._verify_landing(row, heads)
         except (InvalidAgreement, roadmap.Reassess) as exc:
             self._outcome(row, "stale", str(exc))
             raise
         if not issue:
             self._outcome(row, "pending", "Every accepted PR must land on its configured target.")
             raise Error("Every accepted PR must land on its configured target")
-        # No network access under a SQLite write lock. Check the same cursor
-        # on both sides of the idempotent close.
-        with self.store.transaction(read=True) as tx:
-            self._check_closing(tx, row)
-        # A closure used as consent must never cause us to re-close a reopened issue.
-        if not cards.tracking(row) or issue["state"] != "closed":
-            self.gh.close(row["source"])
+        return self._finish(row, issue, report, heads)
+
+    def _finish(self, row, issue, report, heads):
+        """Reserve one close request per generation. Recover by observing GitHub after interruption."""
+        # A push during verification invalidates earlier ancestry checks, including
+        # those for external prerequisites. Retry before reserving a close request.
+        for repo in self.cfg["resources"]:
+            name = repo["name"]
+            if name in heads and self.gh.target(repo) != heads[name]:
+                raise Unavailable("A target changed during verification. Check the merge history again.")
+        key = "close-request-" + row["id"]
+
+        def discussion(record):
+            return [(c["html_url"], actor(c), edited(c), digest(c)) for c in record["comments_log"]]
+
+        def check_source(current):
+            if (
+                current.get("html_url") != issue["html_url"]
+                or discussion(current) != discussion(issue)
+                or current.get("body") != issue.get("body")
+                or current.get("title") != issue.get("title")
+                or labels(current) != labels(issue)
+            ):
+                raise InvalidAgreement("The task changed during closure. Check the current discussion.")
+
+        def reserve(current):
+            check_source(current)
+            if current["state"] != "open" or current.get("state_reason") != issue.get("state_reason"):
+                raise InvalidAgreement("The task state changed before closure.")
+            with self.store.transaction("GitHubManager") as tx:
+                self._check_closing(tx, row)
+                if tx.option(key) == row["generation"]:
+                    raise InvalidAgreement(
+                        "A close was already requested and the issue is open. Check for a reopen."
+                    )
+                tx.set_option(key, row["generation"])
+
+        if issue["state"] == "closed":
+            # A previous request may have landed. Never send a PATCH during recovery,
+            # even if the issue was reopened while verifying the deliveries.
+            closed = self.gh.issue(row["source"], verify_counts=True)
+            if (
+                closed["state"] != "closed"
+                or closed.get("closed_at") != issue.get("closed_at")
+                or closed.get("state_reason") != issue.get("state_reason")
+                or (closed.get("closed_by") or {}).get("login") != (issue.get("closed_by") or {}).get("login")
+            ):
+                raise InvalidAgreement("The verified issue closure changed.")
+        else:
+            closed = self.gh.close(row["source"], before_write=reserve)
+            if closed.get("state_reason") == "not_planned":
+                raise InvalidAgreement("The issue was closed as not planned.")
+        check_source(closed)
         with self.store.transaction("GitHubManager") as tx:
             latest = self._check_closing(tx, row)
             if report and report != row["acceptance"]["report"]:
                 cards.change(tx, latest, acceptance={**row["acceptance"], "report": report})
-            return cards.command(tx, self.project, card, "close")
+            tx.execute("DELETE FROM options WHERE name=?", key)
+            return cards.command(tx, self.project, row["id"], "close")
 
-    def _verify_landing(self, row):
-        issue = self.gh.issue(row["source"])
-        approval = row["acceptance"]
-        self._scope(row, issue, approval["pulls"])
-        decision = self._agreement(row, issue)
-        report = self._report(row, issue, decision) if "report" in approval else None
-        for url, record in approval["pulls"].items():
-            pull = self.gh.pull(url)
-            if (
-                not pull["merged"]
-                or pull["base"]["ref"] != record["target"]
-                or not linked(pull["body"], row["source"])
-            ):
-                return None, None
-            if pull["head"]["sha"] != record["head"]:
-                raise InvalidAgreement("The merged revision differs from the approved delivery.")
-            if "approved_head" in record:
-                self._verify_activity(row, url, pull, record)
-                self._verify_retained(row, url, pull, record, decision)
-                continue
-            if "comment_digest" in record:
-                self._verify_self_approval(row, url, pull, record)
-            else:
-                self._approval(pull, decision)
-            if "comment_digest" not in record and not approval.get("comment"):
+    def _verify_delivery(self, row, url, pull, record, decision, direct, *, reviewer=None, observed=False):
+        """Use the same consent and publication checks at queue preflight and landing."""
+        pushed = None
+        if not pull["merged"] and ("pushed_at" in record or "comment_digest" in record):
+            pushed = pull["pushed_at"] if observed else self.gh.head_pushed_at(pull)
+        if "approved_head" in record:
+            self._verify_retained(row, url, pull, record, decision, reviewer)
+        else:
+            comment = record["approval"] if "comment_digest" in record else None
+            proof = self._delivery_evidence(row, url, pull, decision, comment, direct, pushed)
+            if not decision and "comment_digest" not in record:
                 review = evidence(pull["reviews"], record["approval"], self.operator)
                 if review["state"] != "APPROVED":
                     raise InvalidAgreement("Approval was withdrawn")
                 if review["commit_id"] != record["head"]:
                     raise InvalidAgreement("The recorded approval refers to an unrelated revision")
-            self._verify_activity(row, url, pull, record)
-        return issue, report
+            if not proof.items() <= record.items():
+                raise InvalidAgreement("The recorded approval or independent review changed")
+            if "review" in record and not comment:
+                repo = reference(self.cfg, url)[0]["name"]
+                notes = pull["comments_log"] + pull["reviews"]
+                self._verify_signed_review(self._authors(row, "Reviewer"), repo, notes, record)
+        if "description" in record and roadmap.scope_revision(pull) != record["description"]:
+            raise InvalidAgreement("The reviewed PR title or description changed.")
+        if "author" in record and actor(pull) != record["author"]:
+            raise InvalidAgreement("The PR author changed.")
+        if not pull["merged"] and "pushed_at" in record and pushed != record["pushed_at"]:
+            raise InvalidAgreement("The approved branch push changed.")
+        if record.get("operator_activity") != self._operator_activity(pull):
+            raise InvalidAgreement("Operator input changed on the delivery after approval.")
+
+    def _verify_landing(self, row, heads, case=None):
+        issue = case["issue"] if case else self.gh.issue(row["source"], verify_counts=True)
+        approval = row["acceptance"]
+        self._scope(row, issue, approval["pulls"])
+        if issue.get("state_reason") == "reopened" and not approval.get("reopened"):
+            raise InvalidAgreement("The task was reopened after approval.")
+        if issue.get("state_reason") == "not_planned" and not cards.tracking(row):
+            raise InvalidAgreement("The issue was closed as not planned.")
+        if issue["state"] == "open":
+            with self.store.transaction(read=True) as tx:
+                if tx.option("close-request-" + row["id"]) == row["generation"]:
+                    raise InvalidAgreement("The task is open after a previous close request.")
+        decision = self._agreement(row, issue)
+        report = self._report(row, issue, decision) if "report" in approval else None
+        if not approval["pulls"]:
+            if not report:
+                raise InvalidAgreement("Missing delivery or report evidence.")
+            return issue, report
+        urls = deliveries(self.cfg, row["links"])
+        if set(urls) != approval["pulls"].keys() or row["links"].get("task") != row["source"]:
+            raise InvalidAgreement("The delivery set or task changed after approval.")
+        direct = self._check_restart_scope(row["id"], row["generation"], urls)
+        with self.store.transaction(read=True) as tx:
+            receipts = tx.all(
+                """SELECT e.details FROM events e JOIN runs r ON r.id=e.run
+                   WHERE e.card=? AND r.generation=? AND e.kind='merge.landed' ORDER BY e.seq""",
+                row["id"],
+                row["generation"],
+            )
+        landed = {r["details"]["url"]: r["details"]["commit"] for r in receipts}
+        pending = False
+        for url, record in approval["pulls"].items():
+            repo = reference(self.cfg, url, "pull")[0]
+            pull = case["pulls"][url] if case else self.gh.pull(url, verify_counts=True)
+            if record["target"] != repo["branch"] or not linked(pull["body"], row["source"]):
+                raise InvalidAgreement("Delivery scope or target changed")
+            if pull["head"]["sha"] != record["head"]:
+                raise InvalidAgreement("The merged revision differs from the approved delivery.")
+            self._verify_delivery(row, url, pull, record, decision, direct, observed=case is not None)
+            base = pull["base"]["ref"]
+            if not pull["merged"]:
+                if (
+                    pull["state"] != "open"
+                    or pull.get("draft")
+                    or base not in {record["target"], record.get("stack_base")}
+                ):
+                    raise InvalidAgreement("The pending delivery changed after approval.")
+                pending = True
+                continue
+            if base != record["target"]:
+                raise InvalidAgreement("Every accepted PR must land on its configured target")
+            if pull["state"] != "closed" or not (commit := pull.get("merge_commit_sha")):
+                raise Unavailable("Waiting for confirmation of the merge commit.")
+            if url in landed and landed[url] != commit:
+                raise InvalidAgreement("The merge commit differs from the queue receipt.")
+            present = pull["integrated"] if case else integrated(self.gh, repo, commit, heads)
+            if not present:
+                raise InvalidAgreement("The approved merge is no longer on the configured target.")
+        if approval.get("operator_activity") != self._operator_activity(issue):
+            raise InvalidAgreement("Operator input changed on the task after approval.")
+        return (None, None) if pending else (issue, report)
 
     def _outcome(self, row, result, reason=""):
         def apply(checked):
@@ -1061,8 +1158,29 @@ class Manager:
     def _check_closing(self, tx, row):
         self.check_settings(tx, row)
         latest = cards.board(tx, self.project).get(row["id"])
+        project = tx.project(self.project)
+        if "scan" in row:
+            from . import host, intake
+
+            revision, pause = row["scan"]
+            if (
+                project["revision"] != revision
+                or intake.pause_marker(tx, self.project) != pause
+                or tx.option("cron", {}).get("enabled") is False
+                or host.paused(self.store)
+            ):
+                raise StaleVerification("Intake interrupted during verification")
         if (
-            not latest
+            project["paused"]
+            or not latest
+            or latest["run"]
+            or latest["unfinished"] != row["unfinished"]
+            or latest.get("plan") != row.get("plan")
+            or latest["issue_dependencies"] != row["issue_dependencies"]
+            or latest["dependencies"] != row["dependencies"]
+            or latest["require_closed"] != row["require_closed"]
+            or latest["links"] != row["links"]
+            or latest["source"] != row["source"]
             or latest["phase"] != "verify"
             or latest["hold"]
             or latest["waiting"]
@@ -1070,5 +1188,5 @@ class Manager:
             or latest["snapshot"] != row["snapshot"]
             or latest["acceptance"] != row["acceptance"]
         ):
-            raise Error("Card changed during verification")
+            raise StaleVerification("Card changed during verification")
         return latest

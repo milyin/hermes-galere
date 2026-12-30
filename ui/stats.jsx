@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { Runs } from './runs'
 import { eventName } from './work'
-import { ListTable, SearchFilter, projectOptions } from './lists'
+import { ListTable, SearchFilter } from './lists'
 import { matchesSearch } from './search.mjs'
 import { cardSummary } from './pipelines'
 import { incompleteTokens, laneTokens, tokenReport, tokenText, tokenUsage } from './token-usage.mjs'
@@ -1271,9 +1271,7 @@ const timeWindow = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', time
 const tabs = ['Timeline', 'Events', 'Usage', 'Replies', 'Runs and skips', 'Event journal']
 
 export function Stats() {
-  const { state, destination } = useApp()
-  const [selected, setScope] = useState(destination?.project || '')
-  const scope = state.boards[selected] ? selected : ''
+  const { state, destination, projectScope: scope } = useApp()
   const [span, zoom] = useState(21600)
   const [step, shift] = useState(0)
   const [view, set] = useState(destination?.tab || 'Timeline')
@@ -1293,12 +1291,6 @@ export function Stats() {
       items={tabs}
       selected={view}
       choose={set}
-      context={
-        <select aria-label="Project" value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="">All projects</option>
-          {projectOptions(state).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      }
     >
       <h2 className="gl-sr">Stats · {view}</h2>
       {!history && (

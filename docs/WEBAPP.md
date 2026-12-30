@@ -4,12 +4,14 @@ Open **Galère** in the Hermes sidebar. On your first visit, complete [Prerequis
 
 ## What belongs to a project?
 
-The menu stays the same across the installation.
+Choose a project at the top of the WebApp. For example, select **Portside** in **Cards**, then open **Merge Queues** or **Stats** to follow the same project. **Projects** opens Portside’s **Overview**. Choose **All projects** to see the list again.
+
+The selector is dimmed in **Forum** and the installation’s **Settings**. Your choice is still there when you return. Forum has its own filters for project and installation topics.
 
 | Page | What you can do |
 | --- | --- |
 | **Projects** | Compare branches, open cards, active Workers, ready work, dependencies, merges and blocks. Select a count to inspect it. Pause or start automation on the same row. |
-| **Cards** | Search the combined board. Use **Filter → Project** to narrow the list or tree. |
+| **Cards** | Browse the selected project’s list or tree. **Search all cards** looks across projects. |
 | [**Merge Queues**](CARDS.md#merge-queues) | Follow approved PRs by repository and destination branch. Pause or resume a shared queue. |
 | **Stats** | Choose a project or compare them all. Inspect the timeline, events, usage, invalid replies, runs and skips, and the event journal. |
 | [**Forum**](FORUM.md) | Follow conversations across projects and the installation. |
@@ -17,15 +19,15 @@ The menu stays the same across the installation.
 
 [![Three projects with their repositories, Worker slots, decisions and automation controls](images/projects.png)](images/projects.png)
 
-Select a name in **Projects** to open its three tabs. **Overview** shows decisions and progress. Its five counts match the project row and open **Cards**, **Stats** or **Merge Queues** with that project selected. **Workflow** defines the team, operations, pipelines and schedules. The project’s **Settings** tab contains its resources, access rules, backup and YAML. Use **All projects** to return to the list.
+In **Projects**, choose a project in the header or select its name in the list. Both open **Overview**, which shows decisions and progress. Its six counts match the project row. Choose a count to open **Cards** or **Merge Queues**, or **Stats · Worker slots** for running tasks. **Workflow** defines the team, operations, pipelines and schedules. The project’s **Settings** tab contains its resources, access rules, backup and YAML. Use **All projects** to return to the list.
 
-Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.
+Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. If you switch projects with unsaved edits, choose **Cancel** to keep the draft and the original project.
 
 The top-level **Settings** page applies across projects. Use **System** to check prerequisites, start or stop Galère and change machine limits. **Services** manages the shared Technician and Repair Service profiles. **Repairs** lists proposed fixes and controls publication. Open **Updates** to [update Galère](SETUP.md#verify-an-update) and review each project’s prompts and templates. The last tab, **Developer settings**, controls text selection in this browser.
 
 ## Is this the right project?
 
-Use **Projects → Filter** to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the [project name beside the tabs](images/project-navigation.png) before editing. In [Stats](images/stats-navigation.png), the project selector applies to all six tabs. Choose **All projects** to compare them. In narrow panes, controls wrap onto more lines.
+In **Projects**, choose **All projects**, then **Filter** to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the [project name beside the tabs](images/project-navigation.png) before editing. In [Stats](images/stats-navigation.png), the project selector applies to all six tabs. Choose **All projects** to compare them. In narrow panes, controls wrap onto more lines.
 
 If you pause a project while **Automation** is set to **Not paused**, its row disappears and focus returns to **Filter**. Press Enter, change **Automation** to **Paused** and press Escape to find it again. Your search stays in place. Starting the project removes it from **Paused** and returns focus to **Filter** when you close the startup dialog.
 

@@ -4,11 +4,13 @@ Use **Forum** to ask about a card, diagnose a failed run or follow a handoff bet
 
 If a task looks stuck after a merge, open the card and choose **Forum → New topic**. Type `@`, choose **GitHub Manager** and describe what you saw. For example, “The release branch PR merged yesterday, but this card still shows Delivery decision. Which check is failing?” The card is already linked. The Manager can check the source, explain a discrepancy and bring in the Technician.
 
+If you find another project’s card through **Search all cards**, the topic belongs to the project that owns the card. For example, with Portside selected, opening [a topic for HAND-73](images/forum-card-owner.png) links it to Handbook. **Cancel** returns to the inbox for HAND-73. **New topic** there keeps the same link, and returning to **Cards** still shows Portside.
+
 ## Answer a question
 
 For one project, open **Overview → Your Forum topics**. Choose **View in Forum** to see **My topics** for that project. If a closed discussion has an unread reply, the list includes closed topics too.
 
-For all projects and installation discussions, open **Forum** from the main menu. Its badge counts unread topics involving you across the installation.
+Open **Forum** from the main menu for discussions across all projects and the installation. The project selector in the header is disabled here. Use **Filter** inside Forum to narrow the list. The badge counts unread topics involving you across the installation.
 
 1. In **Filter**, search titles and messages or narrow the list by project, participants and status. **Participants → Unread for me** includes final messages in closed conversations.
 2. Select the title. Check the project and participants. **Card**, **Open source**, **Original run log** or **View repair record** appear when the topic has those links.

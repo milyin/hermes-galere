@@ -376,6 +376,16 @@ function Project({ cfg, patch, errors }) {
               note="Galère adds the prefix and a dash. Duplicate names get _1, _2 and so on."
             />
           </div>
+          <Check
+            checked={!!cfg.mergeability_analysis}
+            onChange={(mergeability_analysis) => patch({ mergeability_analysis })}
+          >
+            Analyze recurring merge conflicts
+          </Check>
+          <p>
+            The GitHub Manager can open an unlabeled issue in the affected repository when repeated
+            returns to the Developer suggest a change to file layout or generation.
+          </p>
           <Input
             label="Project scratch directory"
             {...bind('project_scratch_directory')}

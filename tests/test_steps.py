@@ -59,7 +59,7 @@ def test_three_short_routes_and_placement_independent_operations():
             assert spec["worker"] in cfg["workers"] and spec["prompt"].count("{{choices}}") == 1
             reply = protocol.preview(cfg, dict(pipeline=name, state=key))
             assert reply == protocol.preview(cfg, dict(definition=spec))
-            assert reply["role_prompt"] == catalog["role_prompts"][cfg["workers"][spec["worker"]]["role"]]
+            assert reply["role_prompt"] == cfg["workers"][spec["worker"]]["prompt"]
             assert "{{choices}}" not in reply["role_prompt"]
             assert reply["prompt"] == steps.render(spec["prompt"], reply["contract"], cfg["prompt_templates"])
             for status, choice in spec["choices"].items():
@@ -72,7 +72,7 @@ def test_publication_guidance_reaches_developer_and_architect(tmp_path):
     start(lab)
     requests = {e["worker"]: e["prompt"] for e in lab.trace if e["operation"] == "worker.request"}
     for role in ("Developer", "Architect"):
-        prompt = steps.ROLE_PROMPTS[role]
+        prompt = defaults()["workers"][role]["prompt"]
         assert prompt in requests[role]
         assert "issue description" in prompt and "concrete example" in prompt
         assert "problem" in prompt and "before and after" in prompt
@@ -91,7 +91,7 @@ def test_unlinked_preview_separates_role_from_steps_and_has_no_destination(tmp_p
     request = {"project": lab.project, "definition": definition}
     read = lab.service.read
     preview = read("preview", request)
-    assert preview["role_prompt"] == steps.ROLE_PROMPTS["Developer"]
+    assert preview["role_prompt"] == defaults()["workers"]["Developer"]["prompt"]
     assert (
         preview["prompt"]
         == "Check facts.\nChoose one result\n- evidence — Keep {{choices}} literal.\n  Required fields · links.proof\nReturn an example."
@@ -189,7 +189,7 @@ def test_choice_is_local_and_names_do_not_change_instructions_or_route(tmp_path)
     exact = lab.service.read("preview", dict(config=cfg, pipeline="develop", state="precheck"))
     assert exact["prompt"] in prompt and run["context"]["contract"] == exact["contract"]
     assert exact["role_prompt"] == "Shared notes."
-    assert steps.ROLE_PROMPTS["Custom"] not in prompt
+    assert cfg["prompt_templates"]["role_custom"] not in prompt
     assert "Role prompt\nShared notes.\n\nOperation prompt\n" + exact["prompt"] in prompt
     lab.act("Scout", "report", reason="A test is available.")
     assert lab.active("Developer")["card"] == card
@@ -244,7 +244,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     old = lab.active("Reviewer")
     prompt = lab.trace[-1]["prompt"]
     assert "Prioritize backwards compatibility." not in prompt
-    assert steps.ROLE_PROMPTS["Reviewer"] in prompt
+    assert pinned["workers"]["Reviewer"]["prompt"] in prompt
     assert "documentation and examples" in prompt and "obscure the lesson" in prompt
     assert "public API" in prompt and "without workarounds" in prompt and "asymmetries" in prompt
     assert "clean the entire card scratch directory across all Workers" in prompt
@@ -261,7 +261,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     assert new["config"]["effort"] == "low"
     assert "Test the failure path." in lab.trace[-1]["prompt"]
     assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
-    assert steps.ROLE_PROMPTS["Reviewer"] not in lab.trace[-1]["prompt"]
+    assert pinned["workers"]["Reviewer"]["prompt"] not in lab.trace[-1]["prompt"]
     assert lab.board()[second]["snapshot"]["loop_limit"] == 9
 
 
@@ -831,7 +831,7 @@ def test_pending_mergeability_does_not_block_independent_review(tmp_path, monkey
     assert result == dict(
         published="delivery",
         delivery_heads={PR: pull["head"]["sha"]},
-        delivery_scopes={PR: dict(description=roadmap.scope_revision(pull), prior_decisions=[])},
+        delivery_scopes={PR: dict(description=roadmap.scope_revision(pull), base="main", prior_decisions=[])},
         task_revision=roadmap.scope_revision(lab.forge.issues[ISSUE]),
     )
 
