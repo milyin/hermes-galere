@@ -1052,3 +1052,49 @@ def test_registered_repair_validation_and_retries(tmp_path, monkeypatch):
         topic = call("forum.create", body=body)
         assert call("forum.read", topic=topic)["posts"][0]["body"] == body
         monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_delegated_validation_keeps_ui_directions_private(tmp_path, monkeypatch, role):
+    from galere.config import InvalidFields
+
+    lab = Lab(tmp_path)
+    profile = member(lab, role, lab.project if role == "ProjectManager" else "").profile
+    install_overrides(lab, forum_text="Saved message")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active(role)["id"])
+    install_overrides(lab, forum_text="Live message")
+    error = registered_error(lab, profile)
+    saved = lab.tool("configuration")
+    draft = lab.tool("configuration")
+    draft["config"]["workers"]["Developer"]["model"] = "example-1..0"
+    field = "workers.Developer.model"
+    body = "@Operator https://fixture:sample@example.invalid"
+    with pytest.raises(InvalidFields, match="Check the exact identifier") as failure:
+        lab.operator("configure", **draft)
+    assert field in failure.value.fields
+    with pytest.raises(Error, match="Import .pem"):
+        lab.operator("forum.create", body=body)
+    files = documents.render(draft["config"])
+    for version in ("Saved", "Live"):
+        assert (
+            error("configure", project=lab.project, **draft)
+            == field + " · The model version has consecutive dots."
+        )
+        if role == "RepairService":
+            message = error("documents", op="validate", project=lab.project, files=files)
+            assert message.startswith("workflow.yaml · Line ") and message.endswith(
+                field + " · The model version has consecutive dots."
+            )
+        assert error("forum.create", body=body) == "This looks like a credential."
+        assert error("forum.create").endswith(version + " message")
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                lab.service,
+                "configure",
+                Mock(side_effect=InvalidFields({"slots": "Operator-only instruction"})),
+            )
+            assert error("configure", project=lab.project, **draft) == "slots · Invalid value."
+        assert lab.tool("configuration") == saved
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

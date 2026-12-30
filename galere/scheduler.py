@@ -667,7 +667,9 @@ def _resume_scope(tx, row, run, result):
     snap = dict(row["snapshot"], active=saved["active"], state=saved["state"])
     cards.enter(tx, row, snap, approval=saved["proof"])
     if cards.current(row).get("operation") == "merge":
-        cards.change(tx, row, phase="blocked", reason="The renewed review still lacks operator scope confirmation.")
+        cards.change(
+            tx, row, phase="blocked", reason="The renewed review still lacks operator scope confirmation."
+        )
     cards.record_move(tx, row, previous, "approval.reviewed", run=run["id"])
 
 

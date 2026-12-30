@@ -7,7 +7,7 @@ from . import channel, host, prompt_templates
 from .logs import redact
 from .prompt_templates import installed
 from .staff_actions import COMMANDS, COMMON, help_key
-from .store import Error, encode
+from .store import Error, ValidationFailure, encode
 
 
 def available():
@@ -161,7 +161,8 @@ def handle(args, resolver):
             raise Error(installed(_tools(service.store, staff), "tool_fields")) from None
         return encode({"ok": True, "result": result})
     except Error as exc:
-        return encode({"ok": False, "error": redact(str(exc))})
+        message = exc.fact if isinstance(exc, ValidationFailure) else str(exc)
+        return encode({"ok": False, "error": redact(message)})
 
 
 def _manager_texts(store, profile, reserved):

@@ -766,7 +766,7 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
         assert lab.board()[card]["snapshot"] == before
 
 
-@pytest.mark.parametrize("version", [3, 4, 5, 6])
+@pytest.mark.parametrize("version", [3, 4, 5, 6, 7])
 def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path, monkeypatch, version):
     current = documents.installed("workflow")
     previous = earlier_workflow(current, version)
@@ -804,6 +804,9 @@ def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path,
     assert prompt_templates.workflow_version(config(lab)["config"]["prompt_templates"]) == version
     added = prompt_templates.PROJECT.keys() - prompt_templates.WORKFLOWS[version].keys()
     changes = ["prompt_templates." + k for k in sorted(added)]
+    if version == 7:
+        changes.append("prompt_templates.staff_summary")
+        changes.sort()
     if version < 6:
         changes.insert(0, "operations.develop")
     assert edit(lab, "updates")["changed"] == changes
@@ -1070,3 +1073,42 @@ def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path
     lab.engine.tick()
     lab.act("Developer", raw="{}")
     assert "Changed verdict. Choose ready, report, blocked." in lab.trace[-1]["prompt"]
+
+
+@pytest.mark.parametrize("version", range(1, 9))
+def test_repair_restores_only_the_matching_declaration(tmp_path, monkeypatch, version):
+    from .test_forum import install_overrides, member, registered_handler
+
+    previous = earlier_workflow(documents.installed("workflow"), version)
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": previous})
+        lab = Lab(tmp_path)
+        change(lab, lambda cfg: cfg["base_prompts"].update(forum="Local policy"))
+    lab.boot()
+    profile = member(lab, "RepairService").profile
+    install_overrides(lab, repair_version="Reserved correction", repair_templates="Reserved comparison")
+    lab.operator("forum.create", body="@RepairService check")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active("RepairService")["id"])
+    install_overrides(lab, repair_version="Current correction", repair_templates="Current comparison")
+    handler = registered_handler(lab, profile)
+
+    def request(op, **data):
+        return json.loads(handler(dict(action="documents", data=dict(project=lab.project, op=op, **data))))
+
+    saved = request("open")["result"]
+    files = saved["files"]
+    declaration, body = files["workflow"].split("\n", 1)
+    assert declaration == f"version: {version}"
+    for turn in ("Reserved", "Current"):
+        for bad, why in [("", "Missing"), ("version: 99\n", "Inconsistent"), ("version: true\n", "Invalid")]:
+            message = request("validate", files=dict(files, workflow=bad + body))["error"]
+            assert why + " version declaration." in message and message.endswith(turn + " correction")
+            suggested = message.split("`")[1]
+            assert suggested == declaration
+        restored = request("validate", files=dict(files, workflow=suggested + "\n" + body))
+        assert restored["result"]["config"]["base_prompts"]["forum"] == "Local policy"
+        partial = request("validate", files=dict(files, workflow="prompt_templates: {unknown: value}\n"))
+        assert "version:" not in partial["error"] and partial["error"].endswith(turn + " comparison")
+        assert request("open")["result"] == saved
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

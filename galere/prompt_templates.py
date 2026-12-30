@@ -7,7 +7,7 @@ from pathlib import Path
 from ruamel.yaml import YAML
 
 from .staff_actions import COMMANDS, COMMON, help_key
-from .store import Error, encode
+from .store import Error, ValidationFailure, encode
 
 ROOT = Path(__file__).with_name("prompts")
 # This is a schema, independent of the installed wording. Each slot occurs once.
@@ -277,6 +277,8 @@ SHARED = {
 REPAIR_FOLLOW_UPS = (
     "repair_file",
     "repair_files",
+    "repair_version",
+    "repair_templates",
     "repair_operation",
     "repair_conflicts",
     "repair_setting",
@@ -402,11 +404,18 @@ def render(texts, name, values=None, *, schema=PROJECT):
     return result
 
 
+def matching_workflow(texts):
+    """Only an exact, unambiguous key set identifies a version."""
+    if not isinstance(texts, dict):
+        return None
+    matches = [v for v, schema in WORKFLOWS.items() if schema and texts.keys() == schema.keys()]
+    return matches[0] if len(matches) == 1 else None
+
+
 def workflow_version(texts):
     """The runtime stores the named set, while YAML also declares its format."""
-    for version, schema in WORKFLOWS.items():
-        if schema and isinstance(texts, dict) and texts.keys() == schema.keys():
-            return version
+    if version := matching_workflow(texts):
+        return version
     raise Error("Supply exactly these prompt templates · " + ", ".join(PROJECT))
 
 
@@ -591,7 +600,7 @@ class FollowUp(Error):
 
 def diagnostic(exc):
     """Persist the observation without binding it to one caller's instructions."""
-    return exc.fact if isinstance(exc, FollowUp) else str(exc)
+    return exc.fact if isinstance(exc, (FollowUp, ValidationFailure)) else str(exc)
 
 
 def failure(exc):
@@ -599,10 +608,14 @@ def failure(exc):
     response = {"error": str(exc)[:500]}
     if isinstance(exc, FollowUp):
         response.update(follow_up=exc.key, fact=exc.fact)
+    elif isinstance(exc, ValidationFailure):
+        response.update(validation=exc.fact)
     return response
 
 
 def refusal(response):
+    if "validation" in response:
+        return ValidationFailure(response["validation"], response["error"])
     key = response.get("follow_up")
     if key in MANAGER_FOLLOW_UPS + SHARED_FOLLOW_UPS + REPAIR_FOLLOW_UPS:
         return FollowUp(key, response["fact"])

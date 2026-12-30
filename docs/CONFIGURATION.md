@@ -181,7 +181,7 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `7` | File format of `workflow.yaml`. [Versions 1–6 remain readable](#upgrading-an-existing-workflow). |
+| `version` | Integer `8` | File format of `workflow.yaml`. [Versions 1–7 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
@@ -253,6 +253,8 @@ Edit `github_repository` for a repository absent from the project and `github_gr
 
 When verification stops, use `github_targets` for changed assessment targets and `github_child` for an open required task. Use `github_history` for an unavailable comparison, `github_merge_history` for a branch that moved during verification, `github_discussion` for a changed task and `github_reopen` for an earlier close request. Conflict filenames are bounded separately. The tool preserves the revisions, routing outcome and complete next step.
 
+Edit `github_help_confirm` to explain [approval recovery](CONTRACTS.md). With an older approval, `confirm` without a comment can report missing review evidence. Use `github_renew_review` for the step that requests a fresh review with `renew_review=true`, `github_missing_scope` for a missing scope confirmation and `github_scope_reply` for an outdated reply. Independent acceptance alone cannot release the queue. The operator must still confirm the scope, and a later hold prevents confirmation.
+
 A scheduled GitHub Manager normally reads `cards` first. The scan records what changed and routes the card for reassessment. For example, a moved target leaves “The integrated revision changed.” in the card reason. A direct `confirm` refusal adds the caller’s `github_targets` instructions. A reserved turn keeps its saved wording and chat uses the current project wording.
 
 Use `project_reload` for a stale configuration save. Repair Service takes its own `project_reload` and `repair_reload` (stale document requests) from the installation file.
@@ -279,6 +281,10 @@ The tool keeps observed facts separate from editable next steps. For example, a 
 For Repair Service, edit `repair_help_documents` for the YAML preview instructions and `repair_file` for an invalid selector. Both `compare` and `merge` use the extensionless keys `project` and `workflow`. For example, `{"action":"documents","data":{"project":"demo","op":"compare","file":"workflow"}}` compares the saved workflow. To compare a draft, add both YAML strings in `data.files`. A preview leaves project Git unchanged.
 
 Use `repair_field` for an invalid repair title or evidence field, `repair_state_key` for missing object keys and `forum_text` for a missing or oversized message. The tool supplies the field names and limits even when you change the instructions.
+
+If a draft lacks its version, the validator reports the declaration matching its template keys. For example, a format 6 workflow with its original 104 keys needs `version: 6`. A workflow without a template section uses format 1. When the keys do not identify a format, the validator leaves the choice open. Edit `repair_version` and `repair_templates` for the two next steps. Validation never upgrades or saves a draft.
+
+Staff see the affected setting and validation fact, for example “workers.Developer.model · The model version has consecutive dots.” Operator screens keep their editing instructions. A rejected credential is never echoed.
 
 A failed automatic installation retains the candidate and its evidence. Edit `repair_rebuild` for build verification failures, `repair_release` for a release check in progress and `repair_changed` for a changed plugin. Galère also supplies `repair_retry_install` for a fresh installation attempt or `repair_retry_replacement` for a replacement. Keep `{{replaces}}` once in the latter so the tool identifies the original repair.
 
@@ -315,7 +321,7 @@ Editing text does not grant [shell access](SETUP.md#how-ollama-runs), change com
 
 ### Upgrading an existing workflow
 
-Workflows in versions 1–6 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 7` in the same draft.
+Workflows in versions 1–7 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 8` in the same draft.
 
 Version 2 added `prompt_templates.quiet_host`. Version 3 added editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
 
@@ -327,7 +333,9 @@ Version 5 added the Ollama instructions above. Older workflows, snapshots and pe
 
 Version 6 added `reply_draft_delivery` under **Workflow → Team → Conditional prompts**. It tells the Developer how to return a PR to draft if it became ready before independent review. Keep the draft instructions in the delivery operation as well. If a bot-owned PR is ready too early on an older workflow, the card [pauses for draft conversion](CARDS.md#approval-and-delivery) without spending automatic retries. Saving the new workflow applies the correction to future cards. Started cards keep their captured instructions.
 
-Version 7 adds the manager entries. Workflows using versions 1 to 6 keep the [archived manager wording](../galere/prompts/0.9/managers.yaml) alongside their own base prompts until you save the update.
+Version 7 introduced the manager entries. Workflows using versions 1 to 6 keep the [archived manager wording](../galere/prompts/0.9/managers.yaml) alongside their own base prompts until you save the update.
+
+Version 8 adds eight approval follow-ups and updates `github_help_confirm`. A project using the earlier version 7 draft keeps its edited help until the operator reviews the update. Check local changes to that entry when merging. A reserved Manager keeps the earlier help.
 
 Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 

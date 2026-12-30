@@ -144,6 +144,10 @@ repair_help_retain: |-
 # Repair Service follow-up guidance
 repair_file: |-
   Set file to project or workflow without the .yaml extension.
+repair_version: |-
+  Restore the matching declaration and validate the draft again. Review a template upgrade separately.
+repair_templates: |-
+  Compare the draft with the saved workflow and restore the intended set of entries before validating again.
 repair_files: |-
   Supply both YAML texts in files under project and workflow.
 repair_operation: |-

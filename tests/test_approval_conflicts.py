@@ -484,3 +484,68 @@ def test_manager_socket_reassessment_keeps_evidence(tmp_path, monkeypatch, key):
             assert error("confirm", card=card, comment=planning.DECISION) == f"{fact} {version} {key}"
             assert not lab.board()[card]["acceptance"]
             monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+def test_manager_renewal_uses_reviewed_guidance_and_preserves_a_hold(tmp_path, monkeypatch):
+    from .test_approval_evidence import fresh_review, old_approval, renew
+    from .test_completion import Landing, events
+    from .test_intake import RESOURCES
+
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card, child = old_approval(lab, "landed")
+    assert "renew_review=true" in lab.tool("help")["actions"]["confirm"]
+    run, error = manager_turn(
+        lab,
+        monkeypatch,
+        "github_help_confirm",
+        "github_renew_review",
+        "github_missing_scope",
+        "github_scope_reply",
+    )
+    lab.boot()
+    lab.service.github = None
+    with channel.serve(lab.store, run, Landing(lab).manager):
+        for version in ("Reserved", "Interactive"):
+            assert lab.tool("help")["actions"]["confirm"] == version + " github_help_confirm"
+            assert error("close", card=card) == f"Missing approved scope. {version} github_missing_scope"
+            assert (
+                error("confirm", card=card)
+                == f"Missing independent review evidence. {version} github_renew_review"
+            )
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    lab.service.github = lab.forge
+    lab.act("GitHubManager")
+    fresh_review(lab, card)
+    landing = Landing(lab)
+    note = renew(lab, landing.manager, card)
+    note["body"] += "."
+    assert registered_error(lab, lab.profile)("confirm", card=card, comment=note["html_url"]).endswith(
+        "Interactive github_scope_reply"
+    )
+    lab.forge.issues[ISSUE]["comments_log"].append(item("operator", ISSUE + "#issuecomment-82", "Hold"))
+    with pytest.raises(InvalidAgreement):
+        lab.tool("confirm", card=card)
+    assert not events(lab, card, "approval.scope") and not landing.writes
+    assert lab.board()[child]["waiting"] == [card]
+
+
+def test_manager_edited_report_guidance_and_reconciliation(tmp_path, monkeypatch):
+    from . import test_reports
+
+    lab = Lab(tmp_path)
+    card = test_reports.start(lab)
+    test_reports.propose(lab)
+    consent = test_reports.reply(lab)
+    run, error = manager_turn(lab, monkeypatch, "github_decide_again")
+    lab.forge.issues[ISSUE]["comments_log"][0]["body"] = (
+        "Changed evidence\n" + lab.forge.issues[ISSUE]["comments_log"][0]["body"]
+    )
+    manager = Manager(lab.store, lab.project, lab.forge)
+    fact = "The report or proposal changed, or the task was edited."
+    with channel.serve(lab.store, run, manager):
+        for version in ("Reserved", "Interactive"):
+            assert error("confirm", card=card, comment=consent) == f"{fact} {version} github_decide_again"
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    manager.reconcile()
+    row = lab.board()[card]
+    assert row["phase"] == "report_review" and row["reason"] == fact and not row["acceptance"]

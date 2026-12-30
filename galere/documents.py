@@ -19,7 +19,7 @@ from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 from . import prompt_templates
-from .store import Error
+from .store import Error, ValidationFailure
 
 FILES = ("project", "workflow")
 ROOT = Path(__file__).with_name("templates")
@@ -69,12 +69,14 @@ def checked(text):
     from .safe_text import public
 
     if not isinstance(text, str) or "\0" in text:
-        raise Error("Supply a YAML document as text.")
+        raise ValidationFailure(
+            "YAML requires text without null characters.", "Supply a YAML document as text."
+        )
     try:
         if len(text.encode()) > LIMIT:
-            raise Error("Keep each YAML file below 2 MB.")
+            raise ValidationFailure("YAML exceeds the 2 MB limit.", "Keep each YAML file below 2 MB.")
     except UnicodeError:
-        raise Error("Use UTF-8 text in the YAML file.") from None
+        raise ValidationFailure("Invalid UTF-8.", "Use UTF-8 text in the YAML file.") from None
     return public(text)
 
 
@@ -151,6 +153,33 @@ def prompt_resource(path):
         raise Error(f"{path.name} · Invalid Staff prompt YAML.") from None
 
 
+def _check_version(name, obj):
+    # A missing declaration is not consent to adopt the installed template.
+    label = file_name(name)
+    expected = 1
+    if name == "workflow" and "prompt_templates" in obj:
+        expected = prompt_templates.matching_workflow(obj["prompt_templates"])
+    declared = obj.get("version")
+    if expected is not None and type(declared) is int and declared == expected:
+        return
+    if "version" not in obj:
+        problem = "Missing version declaration."
+    elif type(declared) is not int:
+        problem = "Invalid version declaration."
+    elif expected is None:
+        problem = "Unverified version declaration."
+    else:
+        problem = "Inconsistent version declaration."
+    if expected is None:
+        raise prompt_templates.FollowUp(
+            "repair_templates",
+            f"{label} · {problem} The prompt_templates keys do not identify a unique format.",
+        )
+    raise prompt_templates.FollowUp(
+        "repair_version", f"{label} · {problem} Matching declaration · `version: {expected}`."
+    )
+
+
 def _load(name, text):
     label = file_name(name)
     checked(text)
@@ -166,15 +195,7 @@ def _load(name, text):
             raise Error("Use YAML 1.2.")
         if not isinstance(obj, dict):
             raise Error("Start with a mapping of settings.")
-        versions = prompt_templates.WORKFLOWS if name == "workflow" else (1,)
-        if type(obj.get("version")) is not int or obj.get("version") not in versions:
-            raise Error(f"Use version: {max(versions)} at the start of this file.")
-        if name == "workflow":
-            version = (
-                prompt_templates.workflow_version(obj["prompt_templates"]) if "prompt_templates" in obj else 1
-            )
-            if version != obj["version"]:
-                raise Error("Check prompt_templates against the declared workflow version.")
+        _check_version(name, obj)
         for key in obj:
             if key != "version" and key not in GROUPS[name]:
                 line = obj.lc.key(key)[0] + 1
@@ -183,7 +204,7 @@ def _load(name, text):
     except prompt_templates.FollowUp:
         raise
     except Error as exc:
-        raise Error(f"{label} · {exc}") from None
+        raise ValidationFailure(f"{label} · Invalid YAML structure.", f"{label} · {exc}") from None
     except (
         YAMLError,
         ValueError,
@@ -271,7 +292,7 @@ def separate(cfg):
     return {"project": project, "workflow": workflow}
 
 
-def _location(roots, path, message):
+def _field_path(roots, path, message=""):
     keys = path.split(".")
     # Cross-field graph validation has no Pydantic path. Locate the operation
     # or the named position in the actual YAML instead of pointing to line 1.
@@ -284,7 +305,7 @@ def _location(roots, path, message):
         else:
             pipelines = roots["workflow"].get("pipelines")
             if not isinstance(pipelines, dict):
-                return message
+                return ""
             for name in pipelines:
                 if isinstance(name, str) and message.startswith(name + " / "):
                     keys = ["pipelines", name, "states", message.split(" / ", 1)[1].split()[0]]
@@ -295,7 +316,7 @@ def _location(roots, path, message):
         keys = ["worker_apps", keys[1]]
     name = next((k for k in FILES if keys[0] in GROUPS[k]), None)
     if not name:
-        return message
+        return ""
     node = roots[name]
     line = None
     for key in keys:
@@ -308,7 +329,12 @@ def _location(roots, path, message):
         else:
             break
     number = f"Line {line} · " if line else ""
-    return f"{file_name(name)} · {number}{'.'.join(keys)} · {message}"
+    return f"{file_name(name)} · {number}{'.'.join(keys)}"
+
+
+def _location(roots, path, message):
+    location = _field_path(roots, path, message)
+    return f"{location} · {message}" if location else message
 
 
 def _pair(files):
@@ -330,9 +356,14 @@ def _validate(roots, values):
     try:
         return Project.parse(runtime(**values))
     except InvalidFields as exc:
-        raise InvalidFields({k: _location(roots, k, v) for k, v in exc.fields.items()}) from None
+        raise InvalidFields(
+            {k: _location(roots, k, v) for k, v in exc.fields.items()},
+            facts={_field_path(roots, k) or k: v for k, v in exc.facts.items()},
+        ) from None
     except Error as exc:
-        raise Error(_location(roots, "config", str(exc))) from None
+        raise ValidationFailure(
+            "Invalid project or workflow structure.", _location(roots, "config", str(exc))
+        ) from None
 
 
 def _update(node, value, previous=None):
