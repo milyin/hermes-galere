@@ -196,7 +196,8 @@ python -m tests.layout --firefox
   Use `--screenshots test-results/walk` to capture `card-filter-focus.png` for the [Cards guide](CARDS.md#card-names).
 - At 320 and 1280 pixels the Projects walk retries a blocked step from **Open cards** and **Blocked or waiting**.
   It checks visible focus on **Close** when **Retry step** disappears, then on the original row or **Filter** after one Escape.
-  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**. The walk checks cancellation, validation and return to the surviving opener.
+  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**.
+  The walk checks cancellation, validation and return to the surviving opener.
   Use `--screenshots test-results/walk` to capture `card-retry-focus.png` for the [Cards guide](CARDS.md#retry-park-restart-or-delete).
 - The [Waiting for walk](../tests/waiting_browser.py) follows issue 13 through intake in two repositories at 1280 and 320 pixels.
   It checks keyboard selection, Escape, temporary toolbar search, the Filter query and exact rows after reopening List and Tree, the dependent’s permanent ID and the empty result when the wait ends.
@@ -285,6 +286,7 @@ python -m tests.layout --firefox
 - [Gallery](../tests/gallery.py) runs a separate busy-project scenario.
   It also follows [Add a testing step](PIPELINES.md#add-a-testing-step), validates the exact sample in that guide and generates `pipeline.png`, `step.png` and `test-reply.png`.
   The gallery also takes a card through three review cycles and checks the **Stalled**, **Blocked** and **Ready to start** shortcuts in `stalled-overview.png` and `stalled-cards.png`.
+  The [rejected turn](CARDS.md#retry-park-restart-or-delete) walkthrough checks operator guidance after a Codex rejection and Technician guidance after ordinary retry exhaustion.
   Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board.
   The Staff walkthrough compares main and managed settings, refreshes after a terminal change and saves a project draft and a shared service using manual IDs.
   The Ollama walkthrough checks that switching harnesses clears shell access.

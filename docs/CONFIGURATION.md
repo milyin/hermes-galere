@@ -369,7 +369,8 @@ These settings apply across projects and stay on this installation. Edit them in
 | `disk_mib` | 2048 | Minimum free disk space in MiB. Below this limit Galère can [park old cards and remove their checkouts](CARDS.md#automatic-parking-when-disk-space-is-low). Zero disables both the disk check and automatic parking. |
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |
 | `cpu_temperature_c` | 0 | Wait when any available CPU sensor reaches or exceeds this temperature in °C. Zero disables the check. [Stats](SCHEDULES.md#activity-and-stats) still shows readings. |
-| `retries` | 2 | Resends for a missing or invalid reply, 0–10. |
+| `codex_allowance_percent` | 0 | [Pace Codex starts](SCHEDULES.md#machine-limits) against elapsed quota windows. A positive integer sets the percentage allowance. Zero disables pacing. |
+| `retries` | 2 | Resends for a missing or invalid reply, 0–10. An explicit provider rejection stops the card immediately. |
 | `run_minutes` | 50 | Turn timeout, 1–1440 minutes. |
 | `miss_limit` | 6 | Misses that trigger repair, at least 2. |
 | `miss_minutes` | 60 | Window for counting misses, at least 1 minute. |
