@@ -76,6 +76,36 @@ The collector checks conversation and inline counts independently. If GitHub rep
 
 The two-repository discovery fixture makes 11 GETs including a second page of results. The active task with two deliveries makes 16 including a second page of inline comments and a branch activity check. Two tasks sharing one external merge prerequisite use eight GETs in total. The collector shares reads only within one scan. Conflict checks reread the head and destination after Git inspection.
 
+### Replay review decisions
+
+Run `python -m pytest -q tests/test_decisions.py tests/test_approval_evidence.py tests/test_approval_conflicts.py tests/test_conflict_approval.py`. The [decision tests](../tests/test_decisions.py) exercise the real card transitions with simulated GitHub reads and disposable Git repositories. The handler is separate from scheduled intake. For a reviewed fixture with one unconditional operator approval, compare the proposed action before applying it.
+
+```python
+from galere import decisions, intake
+
+scan = intake.collect(manager)
+assert not intake.compare(decisions.preview(scan), {source: "confirm"})
+assert decisions.apply(manager, scan, source) == "confirm"
+```
+
+Only pending decisions appear in the preview. Apply one source at a time. The handler rechecks the affected evidence before a transition. A later read can change the outcome. A known wait stays quiet. Retry an incomplete read with a fresh scan. Refer ambiguous text, changed publications and older cards missing exact review receipts for judgment. The handler never calls a model, posts on GitHub or integrates a PR.
+
+In the withdrawal replay, an operator adds an inline hold after the initial scan and the card stays at the decision. Repeat the hold after confirmation and the queue supervisor stops before checkout. Edit the task between the signed review and collection, omit the branch or review time, or include “Hold until tomorrow” in a change request. Each case must return `judgment`. Put a hold in the middle of three operator reviews on the same head between scan and apply. Rescan with an empty final approval or change request. The card must stay pending without dispatching the queue or Developer. A dismissed review containing a hold on a second PR must also stop revision.
+
+After a reviewed conflict correction, edit the PR description or push the same head again. Both changes must stop queue preflight.
+
+The [approval evidence tests](../tests/test_approval_evidence.py) also change the push between signature and collection, edit or move the accepted review, and present signed examples. The upgrade cases remove the fields absent on older approvals, then restart with two PRs before checkout, after landing and after losing the close response. Without a stored independent review receipt, even an unchanged signature requires another Reviewer run and new publications. Withdraw the signed acceptance before the Manager requests scope. Check that a scope reply alone cannot restore it. After fresh acceptance, retry a mistyped or stale scope reply without removing the earlier attempt. A separate hold or dismissal must still block recovery. On operator-authored PRs, replace, fence or edit the signed Developer follow-up after automatic confirmation and check that checkout and closure stop. A successful recovery records one scope event, closes at most once and releases the child once.
+
+An early approval after the Developer’s publication can pass if the task stays unchanged. Edit the task before Reviewer dispatch or put a hold in the operator’s PR title and the card must stay out of the queue. Try that title change again after confirmation and check that checkout never starts. In a two-repository conflict, push the unaffected head again before or after review collection. Both automatic and Manager-confirmed approvals must stop. The control changes only the conflicted branch.
+
+Approve a PR on `release` and retarget it to `main` before Reviewer dispatch or result collection. Both attempts require judgment. Restart at review, post a fresh reply and change the PR title, body or base before collection. Only the unchanged control can proceed. Repeat queue preflight with a Manager-selected prose approval and a second push of the same commit.
+
+Edit a report issue’s title or body before scanning, after confirmation or during application. The original issue must stay open in each case.
+
+On a reviewed goal, close as **not planned** before scanning or between confirmation and card closure. A copied approval from before the closure must fail in both cases. A new reply after closure can succeed. An interrupted close by the App must recover without a second write. Repeat the contrary closure on a report before dispatch and check that the Architect does not start.
+
+The conflict replay advances the real target while keeping the PR’s old base SHA. A generated conflict reaches the queue and a source conflict returns to development with the filename.
+
 ### Replay issue admission and dependency release
 
 Run `python -m pytest -q tests/test_admission.py`. The [admission replay](../tests/test_admission.py) starts with two projects that share an issue. A signed plan puts a later issue first in the queue. An ordinary parent reference leaves the child free to start. An external author needs authorization in one project and can enter the other directly.
@@ -128,11 +158,17 @@ Publish draft A, push B and review B with a comment that mentions A in a compari
 
 Return a blocked Worker reason with and without the issue list’s leading bullet. Keep the rest of the line identical. After both deliveries land, the same session resumes once. An extra request for credentials keeps the Worker blocked.
 
+Keep the original signed review and add a newer signed change request, withdrawal or assessment of a different head. The existing child waits after reboot and a newly discovered child stays out of intake. A new review of the current head permits dispatch. A formal approval of that head also preserves eligibility.
+
+After the Worker resumes, repeat the same prerequisite reply with a different bullet or line order. Preview and application both identify a repeated blocker, with one retry event and no second dispatch. The complete-reason check still holds work when the reply includes a separate request.
+
 Insert one or two manual cards between two GitHub tasks and have the last task depend on the first. Preview and application reject the cycle and allow unrelated work. Only GitHub sources appear in the decisions. Changing a manual dependency after collection invalidates that scan.
 
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.
+
+The scope replay covers both automatic and Manager-confirmed approvals. After both PRs merge, change the issue title or body, or the second PR’s title or body, and restart. Preview must return `inconsistent`. Scheduled and explicit closure must produce zero close requests and zero dependent reservations. Without an edit, each path closes and releases work once. If a close reply is lost, a subsequent edit must prevent local completion and dependent dispatch without a second request.
 
 Use the [completion handler](../galere/completion.py) with an accepted fixture to compare decisions before allowing writes.
 

@@ -68,7 +68,7 @@ def return_conflict(lab):
     lab.engine.tick()
 
 
-def returned(lab, approval="review"):
+def returned(lab, approval="review", *, draft=False):
     card = deliver(lab)
     if "Tester" in [run["worker"] for run in lab.pending.values()]:
         lab.act("Tester")
@@ -84,9 +84,33 @@ def returned(lab, approval="review"):
     lab.tool("confirm", card=card, comment=comment)
     lab.engine.tick()
     return_conflict(lab)
+    if draft:
+        pull["draft"] = True
+    pull["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
     republish(lab, FIX)
     lab.forge.report(lab.active("Reviewer"), head=FIX)
     return card, pull
+
+
+@pytest.mark.parametrize("change", ["title", "push", "withdraw"])
+def test_retained_draft_promotion_requires_current_evidence(tmp_path, change):
+    lab = Lab(tmp_path)
+    card, pull = returned(lab, draft=True)
+    lab.act("Reviewer", "accept", keep_approval=True)
+    row = lab.board()[card]
+    manager = Manager(lab.store, lab.project, lab.forge)
+    with pytest.raises(InvalidAgreement):
+        manager.preflight(row)
+    assert manager.preflight(row, retained_drafts=True)[PR]["draft"]
+    if change == "title":
+        pull["title"] += " Updated"
+    elif change == "push":
+        pull["head"]["pushed_at"] = "2026-03-01T12:00:00Z"
+    else:
+        pull["reviews"][0]["state"] = "DISMISSED"
+    with pytest.raises(InvalidAgreement):
+        manager.preflight(row, retained_drafts=True)
+    assert pull["draft"]
 
 
 @pytest.mark.parametrize("choice", [{}, {"keep_approval": False}])
@@ -105,7 +129,6 @@ def test_ordinary_acceptance_still_requires_fresh_consent(tmp_path, choice):
 def test_operator_consent_and_correction_are_independently_rechecked(tmp_path, approval):
     lab = Lab(tmp_path)
     card, pull = returned(lab, approval)
-    pull["head"]["pushed_at"] = "2026-03-01T11:00:00Z"
     lab.act("Reviewer", "accept", keep_approval=True)
     merge = lab.active("Merge queue")
     manager = Manager(lab.store, lab.project, lab.forge)
@@ -185,12 +208,14 @@ def test_other_deliveries_must_be_unchanged_and_freshly_reviewed(tmp_path, chang
     lab = Lab(tmp_path)
     other = PR + "1"
     card = deliver(lab, (PR, other))
+    for url in (PR, other):
+        lab.forge.pulls[url]["head"]["pushed_at"] = "2026-03-01T09:00:00Z"
     lab.forge.approve()
     lab.forge.approve(url=other)
     lab.tool("confirm", card=card)
     lab.engine.tick()
     return_conflict(lab)
-    lab.forge.pulls[PR]["head"]["sha"] = FIX
+    lab.forge.pulls[PR]["head"].update(sha=FIX, pushed_at="2026-03-01T11:00:00Z")
     links = dict(task=ISSUE, delivery=PR)
     if change != "omitted":
         links["delivery-2"] = other

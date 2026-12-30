@@ -10,7 +10,7 @@ from . import test_planning
 from .fake import HEAD, ISSUE, PR, Lab, item, project
 from .test_cards import change
 from .test_intake import RESOURCES, SECOND, Replay
-from .test_manager import DELIVERY, OTHER, PAST, deliver, land
+from .test_manager import DELIVERY, OTHER, PAST, A, B, deliver, land
 
 CHILD = ISSUE + "2"
 CLIENT = ISSUE + "3"
@@ -1688,6 +1688,13 @@ def test_worker_reason_bullet_preserves_complete_explanation(tmp_path, signed, b
         assert not lab.pending and lab.board()[child]["phase"] == "blocked"
     else:
         assert lab.active("Developer")["session"] == run["session"]
+        lab.act("Developer", "blocked", reason=("" if bullet else "- ") + reason)
+        lab.boot()
+        assert checked_action(lab) == "inconsistent"
+        lab.engine.tick()
+        assert not lab.pending
+        with lab.store.transaction(read=True) as tx:
+            assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 1
 
 
 @pytest.mark.parametrize("length", [0, 1, 2])
@@ -1733,3 +1740,81 @@ def test_manual_graph_change_invalidates_scan(tmp_path):
             lab.project: dict(action="stale")
         }
     assert checked_action(lab) == "inconsistent"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("later", ["changes", "withdrawal", "other_head", "approval"])
+def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
+    lab = Lab(
+        tmp_path,
+        apps=dict(default=A, review=B),
+        resources=[dict(type="github_repository", name="demo/project", identities={"Reviewer": "review"})],
+    )
+    if existing:
+        parent, _ = reviewed_stack(lab)
+    else:
+        parent = deliver(lab)
+    pull = lab.forge.pulls[PR]
+    notes = pull["comments_log"]
+    saved = notes[-1]
+    saved["created_at"] = "2026-03-01T10:00:00Z"
+    signature = saved["body"].splitlines()[-1]
+    reviewer = saved["user"]["login"]
+    assert reviewer == "review[bot]"
+    newer = "2026-03-01T11:00:00Z"
+    if later in {"changes", "approval"}:
+        state = "APPROVED" if later == "approval" else "CHANGES_REQUESTED"
+        pull["reviews"].append(
+            item(
+                reviewer,
+                PR + "#pullrequestreview-1",
+                signature,
+                state=state,
+                commit_id=HEAD,
+                submitted_at=newer,
+            )
+        )
+    else:
+        body = "I withdraw my assessment." if later == "withdrawal" else "b" * 40
+        notes.append(item(reviewer, PR + "#issuecomment-2", body + "\n" + signature, created_at=newer))
+    if not existing:
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    action = checked_action(lab)
+    lab.boot()
+    lab.engine.tick()
+    if later != "approval":
+        assert action == "inconsistent"
+        assert not lab.pending
+        if existing:
+            assert sources(lab)[CHILD]["waiting"] == [parent]
+        else:
+            assert CHILD not in sources(lab)
+        notes.append(item(reviewer, PR + "#issuecomment-3", saved["body"], created_at="2026-03-01T11:30:00Z"))
+        assert checked_action(lab) == ("refresh" if existing else "intake")
+        lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+def test_reordered_worker_block_does_not_retry_again(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    for url in (PAST, CLIENT):
+        lab.forge.open(url, label="legacy")
+        lab.forge.issues[url].update(state="closed", state_reason="completed")
+    lines = [f"Blocked by {url}" for url in (PAST, CLIENT)]
+    reason = "\n".join(lines)
+    lab.forge.issues[ISSUE]["body"] = reason
+    lab.act("Developer", "blocked", reason=reason)
+    assert apply(lab) == {ISSUE: "retry_worker"}
+    lab.engine.tick()
+    lab.act("Developer", "blocked", reason="\n".join(reversed(lines)))
+    lab.boot()
+    replay = Replay(lab)
+    assert apply(lab, replay, preview=True) == apply(lab, replay) == {ISSUE: "inconsistent"}
+    lab.engine.tick()
+    assert not lab.pending
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 1

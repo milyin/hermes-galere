@@ -71,6 +71,7 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
         current["state"] != "open"
         or current.get("merged")
         or current.get("draft") != pull.get("draft")
+        or current.get("title") != pull.get("title")
         or current.get("body") != pull.get("body")
         or current["head"]["sha"] != head
         or current["base"]["ref"] != parent["ref"]
@@ -97,10 +98,12 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
             tx.set_option(key, {**tx.option(key, {}), url: pair})
 
 
-def revise(manager, row, conflict):
+def revise(manager, row, conflict, *, automatic=None):
     """Commit a verified conflict only if the same decision is still pending."""
     with manager.store.transaction("GitHubManager") as tx:
         current = manager.pending_decision(tx, row)
+        if automatic:
+            automatic.guard(tx, current)
         cards.return_delivery(tx, current, conflict)
 
 

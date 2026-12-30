@@ -191,6 +191,18 @@ def prerequisites(cfg, issue, authors, *, updates=None, verified=None):
     return dict(status="legacy", source=source)
 
 
+def signed_delivery(cfg, source, item, repo, developer):
+    """Recognize the same declaration on a PR or a Developer follow-up on an operator PR."""
+    lines = _lines(item) or []
+    refs = [line for line in lines if line.startswith("Refs ")]
+    return (
+        len(refs) == 1
+        and _url(cfg, refs[0][5:], "issues") == source
+        and _signed(item, lines, repo, [developer])
+        and lines[-2] == refs[0]
+    )
+
+
 def delivery_references(cfg, source, links, pulls, developer, heads, *, stack_bases=None):
     """Match the current named links to the Developer's delivery_heads receipt.
 
@@ -225,14 +237,7 @@ def delivery_references(cfg, source, links, pulls, developer, heads, *, stack_ba
             raise Error("The published head changed")
         if not repo.get("branch") or not base or base not in (repo["branch"], (stack_bases or {}).get(url)):
             raise Error("Unknown delivery base")
-        lines = _lines(pull) or []
-        refs = [line for line in lines if line.startswith("Refs ")]
-        if (
-            len(refs) != 1
-            or _url(cfg, refs[0][5:], "issues") != source
-            or not _signed(pull, lines, repo["name"], [developer])
-            or lines[-2] != refs[0]
-        ):
+        if not signed_delivery(cfg, source, pull, repo["name"], developer):
             raise Error("Missing signed task reference")
         result[url] = dict(head=head, base=base, target=repo["branch"])
     return result

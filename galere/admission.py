@@ -295,7 +295,7 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         action = "plan"
     else:
         action = "wait" if row["waiting"] or reopening else "unchanged"
-    retry = False
+    retry = None
     # An interrupted observation changes waiting, not the identity of the block.
     if not incoming and prior.get("retried"):
         state["retried"] = prior["retried"]
@@ -307,16 +307,19 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     ):
         # A later signed list may remove the very dependency named in this Worker reply.
         # Remember the matching block while it waits, never a general permission to retry.
-        marker = roadmap.fingerprint(row["generation"], row["node"], row["reason"])
-        if marker == state.get("retried"):
-            problem = problem or dict(
-                action="inconsistent", reason="The Worker repeated an already released blocker"
-            )
-        elif prior.get("pending") == marker or intake_requirements.worker_block(
-            reader.cfg, row["reason"], declared, issue
-        ):
-            state["pending"] = marker
-            retry = not problem and not reopening and _ready(reader.cfg, row, desired, tracked, checks)
+        raw = roadmap.fingerprint(row["generation"], row["node"], row["reason"])
+        edges = intake_requirements.worker_edges(reader.cfg, row["reason"])
+        if prior.get("pending") == raw or intake_requirements.worker_block(edges, declared, issue):
+            blockers = sorted({(url, merge) for _, url, merge in edges})
+            marker = roadmap.fingerprint(row["generation"], row["node"], blockers)
+            if state.get("retried") in (marker, raw):
+                problem = problem or dict(
+                    action="inconsistent", reason="The Worker repeated an already released blocker"
+                )
+            else:
+                state["pending"] = raw
+                if not problem and not reopening and _ready(reader.cfg, row, desired, tracked, checks):
+                    retry = marker
         elif any(url in row["reason"] for url in declared):
             problem = problem or dict(action="inconsistent", reason="Check the complete Worker block")
     return dict(
@@ -526,7 +529,8 @@ def reconcile(manager, scan, *, preview=False):
                 if not board[card]["waiting"]:
                     cards.command(tx, manager.project, card, "retry")
                     state = plans[url]["state"].copy()
-                    state["retried"] = state.pop("pending")
+                    state.pop("pending")
+                    state["retried"] = plans[url]["retry"]
                     tx.set_option(intake_requirements.key(card), state)
                     results[url] = dict(action="retry_worker")
     return results

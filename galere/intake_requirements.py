@@ -131,14 +131,22 @@ def comment_id(url):
     return int(suffix) if suffix.isdecimal() and len(suffix) <= 20 else 0
 
 
-def worker_block(cfg, reason, requirements, issue):
+def worker_edges(cfg, reason):
+    """Parse each line of a Worker block with its release condition."""
+    edges = []
+    for line in reason.splitlines():
+        if line := line.strip():
+            try:
+                url, merge = _edge(cfg, line, {})
+            except Error:
+                return []
+            edges.append((line, url, merge))
+    return edges
+
+
+def worker_block(edges, requirements, issue):
     """Match the entire Worker reason, including any explanation after the release condition."""
-    lines = [line.strip() for line in reason.splitlines() if line.strip()]
-    for line in lines:
-        try:
-            url, merge = _edge(cfg, line, {})
-        except Error:
-            return False
+    for line, url, merge in edges:
         if requirements.get(url) != merge:
             return False
         # The short form states only a dependency. Never consume a free-form suffix
@@ -152,7 +160,7 @@ def worker_block(cfg, reason, requirements, issue):
             for published in publications._lines(item) or []
         ) or re.search(r"[.!?;]\s|\b(?:also|and|plus)\b", suffix.lstrip(". "), re.I):
             return False
-    return bool(lines)
+    return bool(edges)
 
 
 def key(card):
