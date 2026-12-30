@@ -14,22 +14,16 @@ import psutil
 from . import logs, protocol
 from .store import Error
 
-TOOL = {
-    "type": "function",
-    "function": {
-        "name": "shell",
-        "description": (
-            "Run one POSIX shell script in the directory containing your local checkouts. Use git and gh for repository operations. "
-            "Each call starts in the parent directory of the listed checkouts. Return one tool call at a time."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {"command": {"type": "string"}},
-            "required": ["command"],
-            "additionalProperties": False,
-        },
-    },
+PARAMETERS = {
+    "type": "object",
+    "properties": {"command": {"type": "string"}},
+    "required": ["command"],
+    "additionalProperties": False,
 }
+
+
+def tool(description):
+    return dict(type="function", function=dict(name="shell", description=description, parameters=PARAMETERS))
 
 
 def routine_schema(final):
@@ -38,7 +32,7 @@ def routine_schema(final):
         "type": "object",
         "properties": {
             "name": {"type": "string", "enum": ["shell"]},
-            "arguments": TOOL["function"]["parameters"],
+            "arguments": PARAMETERS,
         },
         "required": ["name", "arguments"],
         "additionalProperties": False,
@@ -241,6 +235,7 @@ def apply(message, messages, workspace, log, check, on_abort=None, groups=None):
     if len(content) > 4000:
         content = content[:4000] + "\n[truncated]"
     log.write("output", content)
-    messages.append(dict(role="assistant", content="", tool_calls=calls))
+    replay = dict(name="shell", arguments=dict(command=logs.redact(command, log.secrets)))
+    messages.append(dict(role="assistant", content="", tool_calls=[dict(function=replay)]))
     messages.append(dict(role="tool", tool_name="shell", content=content))
     return code

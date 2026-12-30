@@ -965,7 +965,11 @@ def pipeline_guide(w, folder):
     w.page.mouse.move(1, 1)
     w.audit("team")
     conditional = w.root.locator(".gl-panel").filter(has_text="Conditional prompts")
-    for key, name in (("quiet_host", "conditional-prompts"), ("conflict_review", "conflict-review")):
+    for key, name in (
+        ("quiet_host", "conditional-prompts"),
+        ("conflict_review", "conflict-review"),
+        ("ollama_after_tool", "ollama-prompts"),
+    ):
         w.field("Template").select_option(key)
         w.page.evaluate("document.activeElement?.blur()")
         conditional.screenshot(path=folder / (name + ".png"))

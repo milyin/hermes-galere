@@ -24,6 +24,10 @@ The installer adds the `galere-ollama-cpu` symlink to the active Hermes home’s
 
 The helper checks the manifest, template digest, model family, file sizes and GGUF header before use. After an Ollama update, check library compatibility before rebuilding. Using headers from a different revision can cause a crash.
 
+## Tool instructions
+
+Galère includes the [project’s tool instructions](../../docs/CONFIGURATION.md#ollama-instructions) and shell definition in the system message while calls are available. The runner supplies ChatML delimiters and returns the generated text. Galère parses and validates a tool call before executing it. Older helpers also take this text-only path when Galère sends no separate tools array. Upgrade the plugin before replacing an older helper.
+
 ## Check the backend
 
 The list command reports `backend`. For the backend used by the last standalone task, including a failed one, check `metrics.backend` in `hermes galere-local --status --json`. A value of `http` means Ollama handled the request. A value of `cpu` means the helper used the local Ollama libraries directly. The Worker only selects the helper on a connection failure during model discovery. An error response, missing tag or failed generation stops the task. Use `--http-only` to require the service.
