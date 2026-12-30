@@ -32,9 +32,23 @@ from galere.store import Error, encode
 from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
+from .stats_browser import check_quota_polling
 from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
 from .token_stats_browser import forum_turns, standalone
 from .usability import browser
+
+
+def quota_polling(w, folder):
+    w.home.create(name="Portside")
+    check_quota_polling(w)
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.page.set_viewport_size(dict(width=1280, height=1500))
+    header = w.root.locator(".gl-group").filter(has_text="Codex quota used").bounding_box()
+    primary = w.root.locator(".gl-axis-row").filter(has_text="Codex primary").bounding_box()
+    header["height"] = primary["y"] + primary["height"] - header["y"]
+    w.page.screenshot(path=folder / "quota-polling.png", clip=header)
+    assert not w.failures
 
 
 def token_lanes(w, folder):
@@ -537,11 +551,18 @@ def example(home, *, extra_resources=(), label="ready"):
                 disk_mib=round(47000 - slots * 3350 - t * 7),
                 workspace_disks={"7": dict(free_mib=12500 - slots * 2200 - t * 12, projects=[project])},
             )
+            elapsed = (t + 20) % 300
             home.engine.sample(
                 quotas={
                     "codex": {
-                        "primary": {"remaining": 98 - int(t / 5), "minutes": 300},
-                        "secondary": {"remaining": 76 - int(t / 30), "minutes": 10080},
+                        "primary": dict(
+                            remaining=100 - int(elapsed / 5),
+                            minutes=300,
+                            resets_at=home.now + (300 - elapsed) * 60,
+                        ),
+                        "secondary": dict(
+                            remaining=76 - int(t / 30), minutes=10080, resets_at=start + 6 * 86400
+                        ),
                     }
                 }
             )
@@ -808,6 +829,7 @@ def gallery(w, folder):
     w.nav("System")
     w.field("Global Worker slots").fill("3")
     w.field("CPU temperature limit (°C)").fill("85")
+    w.field("Codex quota allowance (%)").fill("100")
     w.click("Save installation settings")
     w.has("Changes saved")
     w.page.set_viewport_size(dict(width=1280, height=1100))
@@ -1207,6 +1229,8 @@ if __name__ == "__main__":
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         token_lanes(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        quota_polling(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         review_evidence(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:

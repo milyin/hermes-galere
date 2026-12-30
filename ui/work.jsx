@@ -12,7 +12,7 @@ import {
   IssueList,
   Problem,
   useDismiss,
-  useListFocus,
+  useFocusFallback,
   Input,
   IntakeOff,
   hasIntake,
@@ -1046,7 +1046,7 @@ export function Cards() {
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, {
     project: projectScope, shortcut, query, boardQuery,
   })
-  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
+  const onListFocus = useFocusFallback(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function applyToolbarSearch(value, target = toolbarSearch) {
     // The action button disappears when the results change.

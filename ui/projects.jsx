@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, DeliveryChecks, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useListFocus,
+  Button, DeliveryChecks, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp, useFocusFallback,
 } from './common'
 import { FilterFields, ListTable, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
@@ -111,7 +111,7 @@ export function Projects() {
   const { state, go, open } = useApp()
   const [filters, change] = useState({})
   const filterButton = useRef()
-  const onListFocus = useListFocus(filterButton)
+  const onListFocus = useFocusFallback(filterButton)
   const rows = state.projects.filter((p) =>
     (!filters.status || filters.status === (p.paused ? 'paused' : 'enabled')) &&
     matchesSearch(filters.query || '', p.name, ...state.boards[p.id].resources.flatMap((r) => [r.name, r.branch]))

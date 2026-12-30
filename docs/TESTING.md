@@ -194,6 +194,10 @@ python -m tests.layout --firefox
   The walk also edits a title in Tree view at 1280 × 860.
   After each row disappears, it changes the query by keyboard and verifies the reopened card’s permanent ID.
   Use `--screenshots test-results/walk` to capture `card-filter-focus.png` for the [Cards guide](CARDS.md#card-names).
+- At 320 and 1280 pixels the Projects walk retries a blocked step from **Open cards** and **Blocked or waiting**.
+  It checks visible focus on **Close** when **Retry step** disappears, then on the original row or **Filter** after one Escape.
+  Delayed replies remove the opener of an active confirmation or arrive after focus moves to **Edit priority**. The walk checks cancellation, validation and return to the surviving opener.
+  Use `--screenshots test-results/walk` to capture `card-retry-focus.png` for the [Cards guide](CARDS.md#retry-park-restart-or-delete).
 - The [Waiting for walk](../tests/waiting_browser.py) follows issue 13 through intake in two repositories at 1280 and 320 pixels.
   It checks keyboard selection, Escape, temporary toolbar search, the Filter query and exact rows after reopening List and Tree, the dependent’s permanent ID and the empty result when the wait ends.
   Two projects also admit the same issue at different times.
@@ -213,6 +217,8 @@ python -m tests.layout --firefox
   It also opens a card in the other project and reopens the same run.
   The walk includes a Staff run, a refused start, a skip and an idle project.
   It checks token totals, stacked agent colors, both quota windows, card name selection and copying, ID copying in the card, current destinations and saved Cards settings.
+  It checks the dashed quota line, the usage and allowed percentages by keyboard, older samples with no reset time and disabling the allowance.
+  The [five-minute polling case](images/quota-polling.png) checks both lines for connected readings, breaks at a reset and missed polls, and continuity after a schedule change.
   Two approved cards at the same merge step exercise combined filters, links to the current step and the decision that produced the last outcome, and navigation to a blocking prerequisite.
   A queued card switches routes while the only Worker slot is occupied.
   The walk checks that the last outcome still links to the original check and that both previews focus the selected step.
