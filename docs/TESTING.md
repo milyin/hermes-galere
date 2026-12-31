@@ -74,7 +74,7 @@ A partial scan records repository failures in `problems` and individual failed r
 
 The collector checks conversation and inline counts independently. If GitHub reports one of each but returns two conversation comments and no inline note, the case requests a retry. The same applies to a missing target, stack comparison or prerequisite base branch. A prerequisite PR referencing the wrong task yields `inconsistent`. A confirmed pending merge yields `wait`. The replay also injects a PR outside the project. The scan records the invalid link, reads the source and valid delivery in eight GETs and never contacts the other repository.
 
-The two-repository discovery fixture makes 11 GETs including a second page of results. The active task with two deliveries makes 16 including a second page of inline comments and a branch activity check. Two tasks sharing one external merge prerequisite use eight GETs in total. The collector shares reads only within one scan. Conflict checks reread the head and destination after Git inspection.
+The two-repository discovery fixture makes 11 GETs including a second page of results. The active task with two deliveries makes 16 including a second page of inline comments and a branch activity check. Two tasks sharing one completed external merge prerequisite use 12 GETs, including four shared discussion reads. The collector shares reads only within one scan. Conflict checks reread the head and destination after Git inspection.
 
 ### Replay review decisions
 
