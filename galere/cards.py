@@ -701,7 +701,9 @@ def change(tx, row, *, feedback=None, **fields):
         or ("links" in fields and set(pull_links(fields["links"])) != set(pull_links(row["links"])))
         or ("phase" in fields and steps.has(current(row | fields), "delivery", "review"))
     ):
-        tx.execute("DELETE FROM options WHERE name=?", "ignore-ci-" + row["id"])
+        tx.execute(
+            "DELETE FROM options WHERE name IN (?,?)", "ignore-ci-" + row["id"], "dormant-suites-" + row["id"]
+        )
     if row["phase"] == "delivery" and "phase" in fields:
         tx.execute("DELETE FROM options WHERE name=?", "ci-after-" + row["id"])
     row.update(fields)

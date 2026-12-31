@@ -1991,6 +1991,7 @@ function decisionFields(data) {
 }
 
 function CardLinks({ data, send }) {
+  const { ask } = useApp()
   const row = data.card
   const entries = Object.entries(row.links)
   const isPull = ([name, url]) => !['feedback', 'question'].includes(name) &&
@@ -1999,19 +2000,32 @@ function CardLinks({ data, send }) {
   const others = entries.filter((entry) => !isPull(entry))
   const results = useQuery(pulls.length ? 'delivery_ci' : null, { card: row.id, ...decisionFields(data), pulls }, 60000)
   const policy = data.project_ignore_failed_ci ? 'Ignore failures' : 'Require passing CI'
+  const merging = !!row.run && row.destination?.operation === 'merge'
+  function suiteControl(result, problem) {
+    if (!data.ci_choice || !problem.empty_suite || (result.state === 'Unknown' && !problem.marked_dormant)) return null
+    const { url, head, branch } = result
+    const dormant = !problem.marked_dormant
+    const label = dormant ? 'Mark suite dormant' : 'Wait for suite'
+    const submit = () => send('dormant_suite', { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant })
+    return (
+      <> <Button disabled={merging} aria-label={label + ' · ' + problem.name} onClick={() => dormant
+        ? ask(label, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Galère will check the suite and the ${branch} branch rules again before merging.`, submit, 'primary')
+        : submit()}>{label}</Button></>
+    )
+  }
   return (
     <div className="gl-stack">
       {!!pulls.length && (
         <div className="gl-card-pulls">
           <h3>Pull requests</h3>
           {!results?.length && pulls.map(([key, url]) => <Link key={key} url={url} />)}
-          <DeliveryChecks results={results} />
+          <DeliveryChecks results={results} suiteControl={suiteControl} />
           {data.ci_choice && (
             <Input
               label="Failed CI at merge"
               value={data.ignore_failed_ci == null ? 'default' : String(data.ignore_failed_ci)}
               options={[['default', 'Project default · ' + policy], ['false', 'Require passing CI'], ['true', 'Ignore failures']]}
-              disabled={!!row.run && row.destination?.operation === 'merge'}
+              disabled={merging}
               onChange={(v) => send('ci', { ...decisionFields(data), ignore_failed_ci: v === 'default' ? null : v === 'true' })}
               note="Applies to this delivery. Pending checks, required approvals and branch protection still apply."
             />

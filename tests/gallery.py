@@ -34,7 +34,18 @@ from .browser_engine import add_browser_options, browser_target
 from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .stats_browser import check_quota_polling
-from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
+from .test_ci import (
+    OTHER,
+    REPO,
+    SECOND,
+    Actions,
+    action,
+    completed_suite,
+    dormant_suite,
+    resource,
+    suite,
+    suite_job,
+)
 from .token_stats_browser import forum_turns, standalone
 from .update_browser import scenarios as overview_recovery
 from .usability import browser
@@ -438,6 +449,29 @@ def delivery_ci(w, folder):
     w.audit("delivery-ci-phone")
     w.close()
     w.page.set_viewport_size(dict(width=1280, height=1000))
+    failed = api.checks[SECOND]
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    w.click("View card")
+    w.field("Failed CI at merge").select_option("false")
+    mark = dialog.get_by_role("button", name="Mark suite dormant · CodSpeed suite #42")
+    mark.focus()
+    w.page.keyboard.press("Enter")
+    confirmation = w.dialog("Mark suite dormant")
+    expect(confirmation).to_contain_text("from an inactive integration")
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    restore = dialog.get_by_role("button", name="Wait for suite · CodSpeed suite #42")
+    expect(restore).to_be_visible()
+    expect(dialog.get_by_text("CI · Passed", exact=True)).to_have_count(2)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("dormant-check-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "dormant-check-suite.png")
+    restore.click()
+    expect(mark).to_be_visible()
+    expect(dialog).to_contain_text("CI · Pending")
+    api.suites[SECOND] = []
+    api.checks[SECOND] = failed
+    w.close()
     w.nav("Project")
     policy = w.field("Ignore failed CI by default when merging")
     expect(policy).not_to_be_checked()

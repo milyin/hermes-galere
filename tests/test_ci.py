@@ -36,18 +36,47 @@ def suite(head=HEAD, status="pending", jobs=0):
     )
 
 
+def dormant_suite(head=HEAD):
+    return dict(
+        suite(head, "queued"),
+        app={"name": "CodSpeed", "id": 99, "slug": "codspeed"},
+        updated_at="2026-12-31T12:00:00Z",
+    )
+
+
 class Actions:
     def __init__(self, forge):
         forge.pages = GitHub.pages.__get__(self)
+        original = getattr(forge, "api", None)
+        self.branches = {}
+        self.rules = {}
         self.checks = {REPO: [action()], SECOND: []}
         self.suites = {REPO: [], SECOND: []}
         self.statuses = {REPO: [], SECOND: []}
+
+        def direct(repo, path, *args):
+            if path == "branches/main" and (repo in self.branches or original is None):
+                result = self.branches.get(repo, dict(name="main", protected=False))
+            elif path.startswith("check-suites/"):
+                result = next(s for s in self.suites[repo] if s["id"] == int(path.rsplit("/", 1)[1]))
+            else:
+                result = original(repo, path, *args)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        forge.api = direct
 
     def api(self, repo, path):
         endpoint = urlsplit(path)
         query = parse_qs(endpoint.query)
         page = int(query["page"][0])
         assert query["per_page"] == ["100"]
+        if endpoint.path == "rules/branches/main":
+            rows = self.rules.get(repo, [])
+            if isinstance(rows, Exception):
+                raise rows
+            return rows[(page - 1) * 100 : page * 100]
         if endpoint.path.endswith("/check-runs"):
             assert query["filter"] == ["latest"]
             rows, key = self.checks[repo], "check_runs"
@@ -324,6 +353,150 @@ def completed_suite(head, number, jobs=1, conclusion="success"):
 
 def suite_job(head, number, job, name, conclusion="success"):
     return dict(action(job, name, conclusion, SECOND, head), check_suite={"id": number})
+
+
+def mark_dormant(lab, card, first, *, dormant=True):
+    [empty] = [p for p in first["problems"] if p.get("empty_suite")]
+    lab.operator(
+        "card.dormant_suite",
+        **decision(lab, card),
+        url=first["url"],
+        head=first["head"],
+        branch=first["branch"],
+        suite=empty["empty_suite"],
+        dormant=dormant,
+    )
+
+
+def dormant_queue(tmp_path, monkeypatch):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    api = Actions(lab.forge)
+    api.checks[REPO] = []
+    api.branches[SECOND] = dict(name="main", protected=False)
+    api.suites[SECOND] = [completed_suite(second.head, 40, jobs=6), dormant_suite(second.head)]
+    api.checks[SECOND] = [suite_job(second.head, 40, i, f"Build {i}") for i in range(100, 106)]
+    return first, second, lab, card, run, api
+
+
+@pytest.mark.parametrize("protected", [False, True])
+def test_operator_can_unblock_only_the_marked_dormant_suite(tmp_path, monkeypatch, protected):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    if protected:
+        checks = [dict(context="Build 100", app_id=15368)]
+        api.branches[SECOND] = dict(
+            name="main",
+            protected=True,
+            protection=dict(enabled=True, required_status_checks=dict(checks=checks, contexts=["Build 100"])),
+        )
+        api.rules[SECOND] = [
+            dict(
+                type="required_status_checks",
+                parameters=dict(required_status_checks=[dict(context="Build 101", integration_id=15368)]),
+            )
+        ]
+    for _ in range(4):
+        result, detail = run()
+        assert result["result"] == "ci_pending" and not lab.forge.writes, detail
+        assert not lab.board()[card]["failures"]
+        assert first.tip() == first.base and second.tip() == second.base
+        lab.t += 31
+    _, pending = lab.service.read("delivery_ci", dict(card=card))
+    assert pending["state"] == "Pending"
+    assert [p["name"] for p in pending["problems"]] == ["CodSpeed suite #42"]
+    mark_dormant(lab, card, pending)
+    _, passed = lab.service.read("delivery_ci", dict(card=card))
+    assert passed["state"] == "Passed"
+    assert passed["problems"][0]["state"] == "dormant"
+    mark_dormant(lab, card, passed, dormant=False)
+    result, detail = run()
+    assert result["result"] == "ci_pending" and not lab.forge.writes, detail
+    assert not lab.engine.reserve_next(lab.project)
+    mark_dormant(lab, card, pending)
+    result, detail = run()
+    assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+
+
+@pytest.mark.parametrize(
+    "cause,outcome,state",
+    [
+        ("classic", "ci_pending", "Pending"),
+        ("rules", "ci_pending", "Pending"),
+        ("unbound", "ci_pending", "Pending"),
+        ("rules_read", "retry", "Unknown"),
+        ("jobs_read", "retry", "Unknown"),
+        ("statuses_read", "retry", "Unknown"),
+        ("refreshed", "ci_pending", "Pending"),
+        ("failed_job", "decline", "Failed"),
+        ("pending_status", "ci_pending", "Pending"),
+    ],
+)
+def test_marked_suite_keeps_required_pending_failed_and_unreadable_ci(
+    tmp_path, monkeypatch, cause, outcome, state
+):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=cause != "failed_job")
+    if cause == "classic":
+        checks = [dict(context="Benchmark", app_id=99)]
+        api.branches[SECOND] = dict(
+            name="main",
+            protected=True,
+            protection=dict(enabled=True, required_status_checks=dict(checks=checks, contexts=["Benchmark"])),
+        )
+    elif cause in {"rules", "unbound"}:
+        api.rules[SECOND] = [
+            dict(
+                type="required_status_checks",
+                parameters=dict(
+                    required_status_checks=[
+                        dict(context="Benchmark", **({"integration_id": 99} if cause == "rules" else {})),
+                    ]
+                ),
+            )
+        ]
+    elif cause == "rules_read":
+        api.rules[SECOND] = Unavailable("private error")
+    elif cause == "jobs_read":
+        api.checks[SECOND] = Unavailable("private error")
+    elif cause == "statuses_read":
+        api.statuses[SECOND] = Unavailable("private error")
+    elif cause == "refreshed":
+        api.suites[SECOND][-1]["updated_at"] = "2026-12-31T12:30:00Z"
+    elif cause == "failed_job":
+        api.suites[SECOND][-1].update(status="completed", conclusion="failure", latest_check_runs_count=1)
+        api.checks[SECOND].append(suite_job(second.head, 42, 106, "Benchmark", "failure"))
+    else:
+        api.statuses[SECOND] = [dict(context="Release", state="pending")]
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    assert consumer["state"] == state and "private error" not in str(consumer)
+    result, detail = run()
+    assert result["result"] == outcome and not lab.forge.writes, detail
+    assert first.tip() == first.base and second.tip() == second.base
+
+
+@pytest.mark.parametrize("change_during_read", ["suite", "head"])
+def test_dormant_suite_rechecked_before_either_write(tmp_path, monkeypatch, change_during_read):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    original = lab.forge.api
+    observations = []
+
+    def direct(repo, path, *args):
+        if repo == SECOND and path == "check-suites/42":
+            observations.append(path)
+            if len(observations) == 2:
+                if change_during_read == "head":
+                    lab.forge.pulls[OTHER]["head"]["sha"] = "2" * 40
+                else:
+                    api.suites[SECOND][-1]["latest_check_runs_count"] = 1
+                    api.checks[SECOND].append(suite_job(second.head, 42, 106, "Benchmark", None))
+        return original(repo, path, *args)
+
+    lab.forge.api = direct
+    result, detail = run()
+    assert result["result"] == ("stale" if change_during_read == "head" else "ci_pending"), detail
+    assert not lab.forge.writes and first.tip() == first.base and second.tip() == second.base
 
 
 @pytest.mark.parametrize("ignore", [False, True])

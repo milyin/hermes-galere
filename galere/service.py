@@ -25,7 +25,7 @@ from . import (
     workspace,
 )
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
-from .github import LINK, Apps, GitHub, access_scope, canonical, deliveries, require_access
+from .github import LINK, Apps, GitHub, access_scope, canonical, deliveries, reference, require_access
 from .manager import Manager
 from .projects import History, Projects, document_text
 from .scheduler import check_scratch, pause_invalid_scratch, set_jobs
@@ -58,6 +58,50 @@ class Service:
             if not actual or profile["role"] != actual["role"] or profile["project"] != actual["project"]:
                 raise Error("This profile is no longer registered")
         return staff.execute(self, actual, action, data)
+
+    def dormant_suite(self, tx, row, data):
+        project, card = row["project"], row["id"]
+        cfg = tx.project(project)["config"]
+        url, head, suite = data.get("url"), data.get("head"), data.get("suite")
+        dormant = data.get("dormant")
+        if (
+            url not in deliveries(cfg, row["links"])
+            or not isinstance(head, str)
+            or not ci.HEAD_SHA.fullmatch(head)
+            or not isinstance(suite, dict)
+            or type(suite.get("id")) is not int
+            or suite["id"] <= 0
+            or type(suite.get("app")) is not int
+            or suite["app"] <= 0
+            or not isinstance(suite.get("updated_at"), str)
+            or not ci.SUITE_UPDATED.fullmatch(suite["updated_at"])
+            or type(dormant) is not bool
+        ):
+            raise Error("Choose an empty third-party check suite on the current delivery.")
+        approved = (row["acceptance"] or {}).get("pulls", {}).get(url)
+        if approved and approved["head"] != head:
+            raise Error("The current revision differs from the approved delivery.")
+        resource, _, _ = reference(cfg, url, "pull")
+        if data.get("branch") != resource["branch"]:
+            raise Error("The destination branch changed. Refresh CI before changing the decision.")
+        mark = dict(
+            url=url,
+            head=head,
+            id=suite["id"],
+            app=suite["app"],
+            updated_at=suite["updated_at"],
+            branch=resource["branch"],
+        )
+        key = "dormant-suites-" + card
+        marks = tx.option(key, [])
+        if dormant:
+            updated = [m for m in marks if (m["url"], m["id"]) != (url, mark["id"])] + [mark]
+        else:
+            updated = [m for m in marks if m != mark]
+        if updated != marks:
+            tx.set_option(key, updated)
+            tx.execute("DELETE FROM options WHERE name=?", "ci-after-" + card)
+            tx.event("card.dormant_suite", project, card=card, dormant=dormant, **mark)
 
     def update_profiles(self, project, before, after):
         # A save for one role must not undo someone else's terminal setup.
@@ -201,6 +245,7 @@ class Service:
             with self.store.transaction(read=True) as tx:
                 row = tx.card(data["card"])
                 cfg = tx.project(row["project"])["config"]
+                marked = tx.option("dormant-suites-" + row["id"], [])
             try:
                 urls = deliveries(cfg, row["links"])
                 gh = self.github or GitHub(cfg, self.apps.grants(cfg, "GitHubManager"), self.apps.client)
@@ -212,7 +257,7 @@ class Service:
                     pulls[url] = gh.pull_record(url)
                 except Error:
                     pulls[url] = None
-            return ci.inspect(gh, cfg, pulls)
+            return ci.inspect(gh, cfg, pulls, marked=marked)
         if action == "workspace_usage":
             return workspace.usage(self.store, data.get("project", ""), data.get("card", ""))
         if action == "documents":
@@ -526,7 +571,7 @@ class Service:
                 )
                 tx.event("session.input", p, card=row["id"], session=session["id"])
             return row["id"]
-        if action in {"card.read", "card.ci"}:
+        if action in {"card.read", "card.ci", "card.dormant_suite"}:
             with self.store.transaction("operator") as tx:
                 row = tx.card(data["card"], p)
                 card = row["id"]
@@ -539,19 +584,22 @@ class Service:
                     if not cards.attention(row) or type(data.get("read")) is not bool:
                         raise Error("Only cards waiting for your decision can be marked read or unread.")
                     tx.set_option("read-" + card, data["read"])
-                else:
+                    return card
+                if not cards.ci_choice(row):
+                    raise Error("Choose a GitHub delivery awaiting approval or queued to merge.")
+                if tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0 AND kind='merge'", card):
+                    raise Error("Wait for the current merge attempt to finish.")
+                if action == "card.ci":
                     value = data.get("ignore_failed_ci", ...)
                     if value is not None and type(value) is not bool:
                         raise Error("Choose whether to ignore failed CI or use the project default.")
-                    if not cards.ci_choice(row):
-                        raise Error("Choose a GitHub delivery awaiting approval or queued to merge.")
-                    if tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0 AND kind='merge'", card):
-                        raise Error("Wait for the current merge attempt to finish.")
                     if value is None:
                         tx.execute("DELETE FROM options WHERE name=?", "ignore-ci-" + card)
                     else:
                         tx.set_option("ignore-ci-" + card, value)
                     tx.event("card.ci", p, card=card, ignore_failed_ci=value)
+                else:
+                    self.dormant_suite(tx, row, data)
                 return card
         if action == "card.track":
             with self.store.transaction(read=True) as tx:

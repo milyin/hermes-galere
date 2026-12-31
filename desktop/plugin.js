@@ -1,4 +1,4 @@
-const GALERE_BUILD = "d1a16de45501a576";
+const GALERE_BUILD = "8278d6cce10fba3c";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -689,10 +689,10 @@ function Tabs({ label: label2, items, selected, choose, context, focusOnMount = 
     children
   ));
 }
-function DeliveryChecks({ results, compact: compact2 = false }) {
+function DeliveryChecks({ results, compact: compact2 = false, suiteControl }) {
   if (results?.unavailable) return /* @__PURE__ */ React.createElement("p", null, "CI unavailable. Check every delivery on GitHub.");
   if (!results?.length) return null;
-  return /* @__PURE__ */ React.createElement("div", { className: "gl-stack gl-delivery-checks" }, results.map(({ pull, url, head, draft, state, problems }) => /* @__PURE__ */ React.createElement("div", { key: url }, /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement(Link, { url }, pull), /* @__PURE__ */ React.createElement(Tag, null, draft == null ? "Readiness unknown" : draft ? "Draft" : "Ready"), /* @__PURE__ */ React.createElement(Tag, { tone: state === "Passed" ? "good" : state === "Failed" ? "red" : "dim" }, "CI \xB7 ", state), !compact2 && head && /* @__PURE__ */ React.createElement("code", null, head.slice(0, 8))), problems.length > 0 && /* @__PURE__ */ React.createElement("ul", null, problems.map(({ name, url: url2, state: state2 }, i) => /* @__PURE__ */ React.createElement("li", { key: i }, /* @__PURE__ */ React.createElement(Link, { inline: true, url: url2 }, name), " \xB7 ", state2.replaceAll("_", " ")))))));
+  return /* @__PURE__ */ React.createElement("div", { className: "gl-stack gl-delivery-checks" }, results.map((result) => /* @__PURE__ */ React.createElement("div", { key: result.url }, /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement(Link, { url: result.url }, result.pull), /* @__PURE__ */ React.createElement(Tag, null, result.draft == null ? "Readiness unknown" : result.draft ? "Draft" : "Ready"), /* @__PURE__ */ React.createElement(Tag, { tone: result.state === "Passed" ? "good" : result.state === "Failed" ? "red" : "dim" }, "CI \xB7 ", result.state), !compact2 && result.head && /* @__PURE__ */ React.createElement("code", null, result.head.slice(0, 8))), result.problems.length > 0 && /* @__PURE__ */ React.createElement("ul", null, result.problems.map((problem, i) => /* @__PURE__ */ React.createElement("li", { key: i }, /* @__PURE__ */ React.createElement(Link, { inline: true, url: problem.url }, problem.name), " \xB7 ", problem.state.replaceAll("_", " "), problem.dormant_blocked && /* @__PURE__ */ React.createElement(React.Fragment, null, " \xB7 ", problem.dormant_blocked), suiteControl?.(result, problem)))))));
 }
 
 // setup.jsx
@@ -4340,6 +4340,7 @@ function decisionFields(data) {
   return { generation: data.card.generation, decision_revision: data.decision_revision };
 }
 function CardLinks({ data, send }) {
+  const { ask } = useApp();
   const row = data.card;
   const entries2 = Object.entries(row.links);
   const isPull = ([name, url]) => !["feedback", "question"].includes(name) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?(?:#.*)?$/.test(url);
@@ -4347,13 +4348,22 @@ function CardLinks({ data, send }) {
   const others = entries2.filter((entry) => !isPull(entry));
   const results = useQuery(pulls.length ? "delivery_ci" : null, { card: row.id, ...decisionFields(data), pulls }, 6e4);
   const policy = data.project_ignore_failed_ci ? "Ignore failures" : "Require passing CI";
-  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React9.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React9.createElement(Link, { key, url })), /* @__PURE__ */ React9.createElement(DeliveryChecks, { results }), data.ci_choice && /* @__PURE__ */ React9.createElement(
+  const merging = !!row.run && row.destination?.operation === "merge";
+  function suiteControl(result, problem) {
+    if (!data.ci_choice || !problem.empty_suite || result.state === "Unknown" && !problem.marked_dormant) return null;
+    const { url, head, branch } = result;
+    const dormant = !problem.marked_dormant;
+    const label2 = dormant ? "Mark suite dormant" : "Wait for suite";
+    const submit = () => send("dormant_suite", { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant });
+    return /* @__PURE__ */ React9.createElement(React9.Fragment, null, " ", /* @__PURE__ */ React9.createElement(Button, { disabled: merging, "aria-label": label2 + " \xB7 " + problem.name, onClick: () => dormant ? ask(label2, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Gal\xE8re will check the suite and the ${branch} branch rules again before merging.`, submit, "primary") : submit() }, label2));
+  }
+  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React9.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React9.createElement(Link, { key, url })), /* @__PURE__ */ React9.createElement(DeliveryChecks, { results, suiteControl }), data.ci_choice && /* @__PURE__ */ React9.createElement(
     Input,
     {
       label: "Failed CI at merge",
       value: data.ignore_failed_ci == null ? "default" : String(data.ignore_failed_ci),
       options: [["default", "Project default \xB7 " + policy], ["false", "Require passing CI"], ["true", "Ignore failures"]],
-      disabled: !!row.run && row.destination?.operation === "merge",
+      disabled: merging,
       onChange: (v) => send("ci", { ...decisionFields(data), ignore_failed_ci: v === "default" ? null : v === "true" }),
       note: "Applies to this delivery. Pending checks, required approvals and branch protection still apply."
     }
