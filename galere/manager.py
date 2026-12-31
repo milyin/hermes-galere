@@ -950,10 +950,7 @@ class Manager:
                 ):
                     pushed = None
             reviews[url] = dict(
-                head=pull["head"]["sha"],
-                review=note["html_url"],
-                review_digest=digest(note),
-                review_at=edited(note),
+                publications.review_revision(note, pull["head"]["sha"]),
                 author=actor(pull),
                 pushed_at=pushed,
                 task_revision=task_revision,

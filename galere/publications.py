@@ -223,6 +223,11 @@ def delivery_references(cfg, source, links, pulls, developer, heads, *, stack_ba
     return result
 
 
+def review_revision(note, head):
+    """Capture the timestamp of the authenticated review body."""
+    return dict(head=head, review=note["html_url"], review_digest=digest(note), review_at=edited(note))
+
+
 def review_reference(cfg, pull, note, reviewer):
     """Identify a signed review of this head. Its meaning and freshness are separate checks."""
     url = _url(cfg, pull["html_url"], "pull")
@@ -252,7 +257,7 @@ def review_reference(cfg, pull, note, reviewer):
         )
     if not matches:
         raise Error("Expected a review on this PR and head")
-    return dict(head=head, review=link, review_digest=digest(note))
+    return review_revision(note, head)
 
 
 def _published_by(note, repo, signature, runs):
