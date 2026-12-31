@@ -1910,6 +1910,7 @@ def test_alternating_worker_blockers_remain_consumed_across_reboots(tmp_path):
         assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 2
 
     lab.operator("card.restart", card=card)
+    workspace.clean(lab.store)
     lab.engine.tick()
     assert lab.board()[card]["generation"] == 2
     scan(lines[0], "retry_worker")
