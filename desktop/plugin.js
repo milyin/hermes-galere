@@ -1,4 +1,4 @@
-const GALERE_BUILD = "bcbcc2137e6e341b";
+const GALERE_BUILD = "2f11d9c2eeeb5d4d";
 // main.jsx
 import React24, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef14, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2106,6 +2106,8 @@ var modes = {
   retry: "Retry after a rejected reply",
   recovery: "Recover a delivery after provider rejection",
   rework: "Rework after merge checks",
+  approval_changed: "Revisit a report after its evidence changes",
+  reassess: "Reassess an umbrella after its evidence changes",
   quiet_resume: "Resume after a quiet host wait",
   dialogue: "Worker dialogue",
   schedule: "Scheduled Worker or planning",
@@ -2131,6 +2133,8 @@ var cardModes = [
   "retry",
   "recovery",
   "rework",
+  "approval_changed",
+  "reassess",
   "quiet_resume",
   "dialogue"
 ];
@@ -2180,6 +2184,8 @@ function InstructionPreview({
   const workerModes = node ? cardModes.filter((key) => {
     if (["conflict", "fresh_review", "restart_review"].includes(key)) return duty.has("review") && !card?.local;
     if (["recovery", "rework"].includes(key)) return duty.has("delivery") && !card?.local;
+    if (key === "approval_changed") return duty.has("proposal") || duty.has("plan");
+    if (key === "reassess") return duty.has("assessment");
     return key !== "quiet_resume" || quiet;
   }) : [];
   const jobs = installation ? { technician: cfg.technician } : cfg?.schedules || {};

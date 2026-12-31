@@ -1231,23 +1231,40 @@ def pipeline_guide(w, folder):
     w.has("Delivery decision")
     capture("pipeline")
     w.nav("Instructions")
-    w.field("Worker position").select_option("develop / review")
-    w.field("Turn example").select_option("conflict")
-    expect(w.root.get_by_label("User instructions", exact=True)).to_contain_text("keep_approval")
-    w.root.get_by_text("Instruction sources", exact=True).click()
-    w.page.set_viewport_size(dict(width=1280, height=920))
-    w.page.mouse.move(1, 1)
-    w.page.evaluate("document.activeElement?.blur()")
-    preview = w.root.get_by_label("User instructions", exact=True)
-    preview.evaluate("""(element) => {
-        const offset = element.textContent.indexOf('keep_approval')
-        const range = document.createRange()
-        range.setStart(element.firstChild, offset)
-        range.setEnd(element.firstChild, offset + 'keep_approval'.length)
-        element.scrollTop = range.getBoundingClientRect().top - element.getBoundingClientRect().top - 120
-    }""")
-    w.audit("instruction-preview")
-    w.root.get_by_role("region", name="Prompt preview").screenshot(path=folder / "instruction-preview.png")
+    w.root.get_by_text("Instruction sources", exact=True).wait_for()
+
+    def instruction_example(position, mode, phrase, name, height=920):
+        w.field("Worker position").select_option(position)
+        w.field("Turn example").select_option(mode)
+        preview = w.root.get_by_label("User instructions", exact=True)
+        expect(preview).to_contain_text(phrase)
+        sources = w.root.get_by_text("Instruction sources", exact=True)
+        if not sources.evaluate("(summary) => summary.parentElement.open"):
+            sources.click()
+        w.page.set_viewport_size(dict(width=1280, height=height))
+        w.page.mouse.move(1, 1)
+        w.page.evaluate("document.activeElement?.blur()")
+        preview.evaluate(
+            """(element, phrase) => {
+            const offset = element.textContent.indexOf(phrase)
+            const range = document.createRange()
+            range.setStart(element.firstChild, offset)
+            range.setEnd(element.firstChild, offset + phrase.length)
+            element.scrollTop = range.getBoundingClientRect().top - element.getBoundingClientRect().top - 120
+        }""",
+            phrase,
+        )
+        w.audit(name)
+        w.root.get_by_role("region", name="Prompt preview").screenshot(path=folder / (name + ".png"))
+
+    instruction_example("develop / review", "conflict", "keep_approval", "instruction-preview")
+    instruction_example(
+        "report / propose",
+        "approval_changed",
+        "The previous agreement could not be verified.",
+        "report-instruction-preview",
+        height=1150,
+    )
     w.nav("Pipelines")
     w.click("Open operation for develop")
     w.contains("develop / develop")

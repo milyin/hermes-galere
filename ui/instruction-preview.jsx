@@ -10,6 +10,8 @@ const modes = {
   retry: 'Retry after a rejected reply',
   recovery: 'Recover a delivery after provider rejection',
   rework: 'Rework after merge checks',
+  approval_changed: 'Revisit a report after its evidence changes',
+  reassess: 'Reassess an umbrella after its evidence changes',
   quiet_resume: 'Resume after a quiet host wait',
   dialogue: 'Worker dialogue',
   schedule: 'Scheduled Worker or planning',
@@ -28,7 +30,7 @@ const scopes = {
 }
 const staffModes = ['chat', 'mention', 'repair', 'proposal', 'standalone']
 const cardModes = ['step', 'conflict', 'fresh_review', 'restart_review', 'retry', 'recovery',
-  'rework', 'quiet_resume', 'dialogue']
+  'rework', 'approval_changed', 'reassess', 'quiet_resume', 'dialogue']
 const managers = [['ProjectManager', 'Project Manager'], ['GitHubManager', 'GitHub Manager']]
 const services = [['Technician', 'Technician'], ['RepairService', 'Repair Service']]
 const detail = (value) => typeof value === 'string' ? value : JSON.stringify(value, null, 2)
@@ -100,6 +102,8 @@ export function InstructionPreview({
   const workerModes = node ? cardModes.filter((key) => {
     if (['conflict', 'fresh_review', 'restart_review'].includes(key)) return duty.has('review') && !card?.local
     if (['recovery', 'rework'].includes(key)) return duty.has('delivery') && !card?.local
+    if (key === 'approval_changed') return duty.has('proposal') || duty.has('plan')
+    if (key === 'reassess') return duty.has('assessment')
     return key !== 'quiet_resume' || quiet
   }) : []
   const jobs = installation ? { technician: cfg.technician } : cfg?.schedules || {}

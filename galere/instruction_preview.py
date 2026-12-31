@@ -36,6 +36,40 @@ PROJECT_STAFF = ("GitHubManager", "ProjectManager")
 INSTALLATION_STAFF = ("Technician", "RepairService")
 
 
+CARD_MODES = {
+    "step",
+    "retry",
+    "conflict",
+    "fresh_review",
+    "restart_review",
+    "recovery",
+    "quiet_resume",
+    "rework",
+    "approval_changed",
+    "reassess",
+    "dialogue",
+}
+
+# Representative safe locations for the validation cases shown in the menu.
+# Some codes cover more than one field. The preview illustrates one such reply.
+CORRECTION_FIELDS = {
+    **dict.fromkeys(("missing", "json", "unknown", "evidence", "receipt", "interrupted", "lost"), "/"),
+    **{name: f"/{name}" for name in ("request", "status", "reason", "updates")},
+    **dict.fromkeys(("workspace", "checkout", "scratch", "selection"), "/status"),
+    **dict.fromkeys(("link_name", "report_only"), "/links"),
+    **dict.fromkeys(("task", "original", "external"), "/links/task"),
+    **{name: f"/links/{name}" for name in ("report", "delivery", "proposal", "plan")},
+    "objective": "/updates/0/source",
+    "update": "/updates/0/plan",
+    "findings": "/links/report",
+    "required": "/links/evidence",
+    "format": "/memory",
+    "quiet": "/quiet_host",
+    "draft_delivery": steps.field_path("delivery"),
+    **{"signed_" + name: steps.field_path(name) for name in steps.OUTPUTS if steps.duty(name) == name},
+}
+
+
 def _new_run(agent, name, ctx, *, project=True, card=False, purpose="schedule"):
     return {
         "id": "sample-run",
@@ -79,17 +113,7 @@ def _node(cfg, snap, data):
 def _worker(cfg, snap, revision, external, data):
     mode = data["mode"]
     ctx = _project_context(cfg)
-    from_card = mode in {
-        "step",
-        "retry",
-        "conflict",
-        "fresh_review",
-        "restart_review",
-        "recovery",
-        "quiet_resume",
-        "rework",
-        "dialogue",
-    }
+    from_card = mode in CARD_MODES
     if from_card:
         node, pipe, position = _node(cfg, snap, data)
         source = snap or cfg
@@ -138,7 +162,7 @@ def _worker(cfg, snap, revision, external, data):
         inputs.append("Sample operator message. The active conversation is supplied by the harness.")
     if mode == "schedule" and "planning" in ctx:
         inputs.append("Sample objectives, recent results, pending reports and held issues")
-    if mode in {"conflict", "fresh_review", "restart_review", "recovery", "quiet_resume", "rework", "retry"}:
+    if from_card and mode not in {"step", "dialogue"}:
         inputs.append("Sample facts for the selected condition")
     git_history = None
     if agent["harness"] == "ollama" and not agent.get("ollama_shell"):
@@ -245,24 +269,26 @@ def _card_example(node, agent, ctx, mode, external, data):
             raise Error("Choose a position with an eligible wait-for-resolution choice.")
         ctx["quiet_host"] = {"max_busy_cpus": 1}
         ctx["feedback"] = {"findings": "<sample continuation after a quiet host wait>"}
+    elif mode == "approval_changed":
+        if not steps.has(node, "proposal", "plan"):
+            raise Error("Choose a report proposal or plan position for this condition.")
+        ctx["feedback"] = {"approval_changed": True}
+    elif mode == "reassess":
+        if not steps.has(node, "assessment"):
+            raise Error("Choose an umbrella assessment position for this condition.")
+        ctx["feedback"] = {"reassess": True}
     elif mode == "retry":
         correction = data.get("correction", "status")
-        if not isinstance(correction, str) or "reply_" + correction not in templates.PROJECT:
-            raise Error("Choose a reply correction.")
-        if "reply_" + correction not in templates.corrections(ctx["prompt_templates"]):
+        if (
+            not isinstance(correction, str)
+            or correction not in CORRECTION_FIELDS
+            or "reply_" + correction not in templates.corrections(ctx["prompt_templates"])
+        ):
             raise Error("Choose a reply correction.")
         if correction == "draft_delivery" and not steps.has(node, "delivery"):
             raise Error("Choose a delivery position for a draft pull request correction.")
         ctx["feedback"] = {
-            "fault": {
-                "code": correction,
-                "field": {
-                    "json": "/",
-                    "status": "/status",
-                    "request": "/request",
-                    "reason": "/reason",
-                }.get(correction, "/links/delivery"),
-            },
+            "fault": {"code": correction, "field": CORRECTION_FIELDS[correction]},
             "findings": "<sample prior findings>",
         }
 
@@ -444,18 +470,7 @@ def read(tx, store, data, profile=None):
             if snap or mode not in {"chat", "mention", "staff_schedule", "repair", "proposal"}:
                 raise Error("Choose a Staff example in this scope.")
             result, project_templates = _staff(store, cfg, data, project=bool(project))
-        elif mode in {
-            "step",
-            "retry",
-            "conflict",
-            "fresh_review",
-            "restart_review",
-            "recovery",
-            "quiet_resume",
-            "rework",
-            "schedule",
-            "dialogue",
-        } and (not snap or mode != "schedule"):
+        elif mode in CARD_MODES or (mode == "schedule" and not snap):
             result, project_templates = _worker(cfg, snap, revision, external, data)
         else:
             raise Error("Choose a Worker example in this scope.")

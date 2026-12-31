@@ -11,6 +11,7 @@ from galere.store import Error
 
 from .fake import Lab, project
 from .test_cards import change
+from .test_steps import defaults
 
 SCHEDULES = {
     "plan": {"assignment": "plan", "agent": "Architect", "cron": "0 0 * * *", "prompt": "Plan a release."},
@@ -313,3 +314,93 @@ def test_installation_edit_conflict_validation_and_independent_capture(tmp_path)
         {**args, "kind": "staff", "name": "repair_review", "revision": saved_staff["revision"], "text": None},
     )
     assert not restored["entries"]["repair_review"]["overridden"]
+
+
+@pytest.mark.parametrize(
+    "mode,pipeline,position",
+    [("approval_changed", "report", "propose"), ("reassess", "umbrella", "assess")],
+)
+def test_architect_feedback_matches_dispatched_turn_and_keeps_captured_wording(
+    tmp_path, mode, pipeline, position
+):
+    from . import test_planning, test_reports
+    from .fake import ISSUE
+
+    wording = "Captured evidence changed."
+    private_finding = "Private evidence from the edited publication."
+    cfg = defaults()
+    cfg["prompt_templates"][mode] = wording
+    if mode == "approval_changed":
+        lab = Lab(tmp_path, **cfg)
+        card = test_reports.start(lab)
+        lab.forge.issues[ISSUE]["comments_log"][0]["body"] += "\n" + private_finding
+        test_reports.propose(lab)
+    else:
+        cfg.pop("schedules")
+        lab, card, _, report = test_planning.candidate(tmp_path, **cfg)
+        lab.t = 1010
+        test_planning.approve(lab, card)
+        lab.t = 1020
+        report["body"] += "\n" + private_finding
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+    actual = lab.active("Architect")
+    assert actual["context"]["feedback"][mode] is True
+    assert wording in lab.trace[-1]["prompt"]
+    position_args = {"pipeline": pipeline, "position": position}
+    capture = captured(lab, card)
+    run = normalize_worker(actual)
+    run["config"]["model"] = cfg["workers"]["Architect"]["model"]
+    context = run["context"]
+    context.update(
+        links=dict(samples.LINKS),
+        dependencies=[{"task": f"https://github.com/{samples.REPO}/issues/9"}],
+        evidence="<sample acceptance evidence>",
+    )
+    if mode == "approval_changed":
+        context["links"]["report"] = samples.ISSUE + "#issuecomment-1"
+        context["leave_unchanged"] = [f"https://github.com/{samples.REPO}/issues/12"]
+    else:
+        context["assessment"] = samples.ASSESSMENT
+    lab.boot()
+    expected = prompts.worker(run, "<sample Worker memory>", samples.CHECKOUTS)
+    result = preview(lab, mode, **position_args, **capture)
+    assert result["messages"][0]["content"] == expected
+    assert result["templates"][mode] == "project"
+    assert private_finding not in str(result)
+
+    current = saved(lab)
+    draft = deepcopy(current["config"])
+    draft["prompt_templates"][mode] = "Draft evidence changed."
+    edited = preview(lab, mode, scope="draft", revision=current["revision"], config=draft, **position_args)
+    assert "Draft evidence changed." in edited["messages"][0]["content"]
+    assert edited["templates"][mode] == "project"
+    assert show(lab, mode, **position_args) == expected
+    assert preview(lab, mode, **position_args, **capture) == result
+    assert saved(lab) == current
+
+
+@pytest.mark.parametrize("external,code", [(False, "external"), (True, "signed_report")])
+def test_report_retry_preview_uses_the_field_from_validation(tmp_path, external, code):
+    from .fake import ISSUE
+    from .test_manager import intake
+    from .test_reports import REPORT, comment
+
+    lab = Lab(tmp_path)
+    if external:
+        card = intake(lab)
+        comment(lab, REPORT, "example[bot]", "Unsigned sample report.", 1)
+        links = {"task": ISSUE, "report": REPORT}
+    else:
+        card = lab.create()
+        lab.engine.dispatch()
+        links = {"task": "work:X", "report": "work:report"}
+    lab.act("Developer", "report", links=links)
+    run = lab.active("Developer")
+    fault = run["context"]["feedback"]["fault"]
+    assert fault["code"] == code
+    expected = protocol.correction(run["context"]["prompt_templates"], run["context"]["contract"], fault)
+    result = preview(lab, "retry", correction=code, **captured(lab, card))
+    assert expected in lab.trace[-1]["prompt"]
+    assert expected in result["messages"][0]["content"]
+    assert result["templates"]["reply_" + code] == "project"

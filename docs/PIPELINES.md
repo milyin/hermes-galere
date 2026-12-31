@@ -1,12 +1,13 @@
 # Configure the team and pipelines
 
-Open **Workflow**. All five tabs edit [one Git file](CONFIGURATION.md#edit-and-save) for this project.
+Open **Workflow** to edit [one Git file](CONFIGURATION.md#edit-and-save) and preview the instructions it supplies.
 
 - **Team** defines named agents, their models and overall goals.
 - **Operations** defines reusable Worker instructions and the choices each Worker can return. It also lists the inputs and outcomes of built-in checks and waits.
 - **Pipelines** places operations in order and decides what happens after each outcome. The same operation can lead to different destinations in different pipelines.
 - **Schedules** defines [recurring work](SCHEDULES.md#set-a-schedule).
-- **workflow.yaml** shows the file behind the other four tabs. Use it to compare, copy or [merge an updated template](CONFIGURATION.md#merge-a-template-update).
+- **Instructions** previews the draft or saved instructions for a simulated turn.
+- **workflow.yaml** shows the editable workflow file. Use it to compare, copy or [merge an updated template](CONFIGURATION.md#merge-a-template-update).
 
 Open **Cards** to follow a particular task. **Stats → Runs and skips** shows what actually ran.
 
