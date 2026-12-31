@@ -384,9 +384,18 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
         native.command("plugins", "install", origin, "--enable", *flags, timeout=180)
         assert git(package, "rev-parse", "HEAD") == commit, "Wrong Git revision on disk"
 
+    prompt_resources = [
+        path.relative_to(source)
+        for directory in ("galere/prompts", "galere/templates")
+        for path in (source / directory).rglob("*")
+        if path.is_file()
+    ]
+
     def verify_disk():
         assert git(package, "rev-parse", "HEAD") == target, "Wrong Git revision on disk"
         native.command("plugins", "doctor", "galere", "--ci")
+        for resource in sorted(prompt_resources):
+            assert (package / resource).read_bytes() == (source / resource).read_bytes(), resource
         return json.loads((package / "dashboard/manifest.json").read_text())["build"]
 
     if case != "fresh":

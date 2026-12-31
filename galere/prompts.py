@@ -154,7 +154,9 @@ def worker(run, memory, directories, *, git_history=None):
         sample = render("example_link")
         example["links"] = protocol.example_links(run, preferred, sample)
         if "recovery" in ctx and steps.publication(cfg, preferred) == "delivery":
-            example["delivery_heads"] = {example["links"].get("delivery", sample): "<tested commit SHA>"}
+            example["delivery_heads"] = {
+                example["links"].get("delivery", sample): prompt_templates.recovery_example_head(fragments)
+            }
         for field in required:
             if field.startswith("links."):
                 example["links"].setdefault(field[6:], sample)

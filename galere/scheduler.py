@@ -999,7 +999,9 @@ class Scheduler:
                     context["recovery"] = recovery.get("observations", {})
             if card.get("quiet_host"):
                 context["quiet_host"] = card["quiet_host"]["limits"]
-                if not context["feedback"]:
+                # Old cards can predate the separate Worker feedback field.
+                # Current cards never promote the displayed diagnostic into an instruction.
+                if "prompt_templates" not in snap and not context["feedback"]:
                     context["feedback"] = {"findings": card["reason"]}
             if (
                 library.has(state, "review")

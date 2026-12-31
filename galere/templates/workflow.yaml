@@ -1,4 +1,4 @@
-version: 9
+version: 10
 
 # Role prompts set goals across all assignments. App identities belong in project.yaml.
 workers:
@@ -981,3 +981,7 @@ prompt_templates:
     Use confirm to request a fresh operator scope reply.
   github_renew_review: |-
     Call confirm with renew_review=true and wait for fresh acceptance.
+
+  # Recovery reply example
+  recovery_example_head: |-
+    <tested commit SHA>

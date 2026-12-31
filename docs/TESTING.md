@@ -156,6 +156,58 @@ Run `python -m pytest -q tests/test_dispatch.py tests/test_delivery.py tests/tes
 
 Run `python -m tests.queues_browser --chrome /path/to/chrome` and `python -m tests.queues_browser --firefox` to check dispatch, queue order, project filtering and shared pause and resume. At desktop and phone widths the walk follows **Merging** from Projects and Overview. It checks that four PRs on three cards count as three for the owner and zero for a project sharing the branch. It checks the filtered repositories, focus after dismissal, an edit through the log and navigation to the owner’s pipeline. It changes a branch and removes one of two repositories while cards wait on prerequisites, then checks the counts and visible PRs from both entry points. The gallery captures the resulting project rows in `merge-destinations.png`.
 
+## Model instructions
+
+Keep Galère-authored instructions in the workflow or installation prompt resources. A Reviewer correction, a tool description and a command-limit follow-up are all model instructions. Preserve message roles, result schemas and execution restrictions in code. Put only facts in slots, such as a PR URL, a failed field, or a Worker's saved continuation. Classify an error from the Run log before choosing the correction shown to a model.
+
+| Model entry | Instruction resources and verification |
+| --- | --- |
+| Codex and Copilot Workers, schedules, planning and dialogue | Workflow roles, operations, choice text and conditional fragments pass through `prompts.worker` and the harness. Adapter tests exercise the native protocol and scripted CLI sessions. The simulator captures sent text and compares representative conditions with the safe preview. |
+| Retry, evidence changes, conflict, quiet-host resumption and delivery recovery | The reservation keeps the project fragments. Typed feedback selects instructions. Named links and outside findings are runtime data. Older reservations use archived resources for fields they never captured. Document and dispatch tests cover restart, review, recovery and corrected replies. |
+| Scheduled and interactive Hermes Staff, Forum mentions, tool help and refusals | Project Managers use captured Manager fragments for project turns. Installation Staff and shared tool descriptions use the installation resource. Interactive chat reads the applicable saved settings. Forum and preview tests check the context hook, registered schema, tool replies and resource overrides. |
+| Repair reassessment and YAML proposals | Installation resources are captured at reservation. Draft YAML and repair evidence arrive in slots. The proposal path restricts tools. Repair tests inspect isolated copies. The installation job compares installed resources after updates. |
+| Ollama project and standalone turns | HTTP and CPU backends use the same rendered messages. The project workflow controls the system, shell tool and follow-up. Standalone tasks capture the installation system text. Adapter tests inspect actual requests, history, tool results, the last command and the final follow-up. |
+| Editor defaults | Team and the operation editor read the saved or draft workflow. A legacy workflow uses the catalog's archived defaults. The document and pipeline browser walks exercise both editors and instruction source navigation. |
+
+### Add a conditional instruction
+
+1. Decide who controls the text.
+   For a project turn, declare a key and its slots in `galere/prompt_templates.py` and add the wording to `galere/templates/workflow.yaml`.
+   Add a workflow format for a changed key set and preserve the historical schemas.
+   For an installation turn, use the appropriate versioned resource in `galere/prompts/` and its editor scope.
+   Keep any historical fallback in a packaged versioned file.
+2. Select the key where the condition is known and render it from the reservation.
+   Pass runtime facts through declared slots.
+   Exercise the condition and a nearby case where it is inactive.
+   When a retry or reopened turn supplies evidence, test a new and a changed finding as data and check that a diagnostic cannot become a directive.
+3. Add a safe example to the Instructions view if the condition needs a selector.
+   Compare the preview against the dispatched content for the same facts.
+   Change the draft and verify that the saved preview is unchanged.
+   Save the draft, restart, and confirm the next card or reservation uses the edit.
+   A started card or reserved turn must still use its capture.
+   For installation text, repeat with multiple projects and an independent installation edit.
+4. For a format change, open and sync an existing project and restore a backup before explicitly adopting the new template.
+   Check that the entire saved template set, local edits and memory survive.
+   Verify a pending run before and after adoption.
+   Rebuild the bundle and run the live installation and upgrade check.
+
+### Review a route change
+
+Run `python -m tests.prompt_boundaries` and `python -m pytest -q tests/test_prompt_boundaries.py`. The first reports a file, line and route when executable composition or delivery changes. The second runs positive and negative fixtures, including split strings, interpolation, hidden fallbacks, a validation exception routed through feedback and a new Ollama message after the initial turn.
+
+The check compares the executable structure of named Python boundaries and small editor default expressions. It also checks recognized model entry and classified feedback expressions across the package, including new occurrences outside the named functions. At the direct composers, literals are limited to structural identifiers and delimiters. A template wording edit does not affect the route inventory. A legitimate change to which template is selected, or a change to an enforced schema inside a checked boundary, requires review of the affected source and a matching payload test. Generate the inventory after verifying the affected route.
+
+```sh
+python - <<'PY'
+import json
+from tests.prompt_boundaries import REVIEWED, reviewed
+
+REVIEWED.write_text(json.dumps(reviewed(), indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+PY
+```
+
+The inventory is a review tripwire for known paths and recognized entry shapes. It cannot infer arbitrary Python or JavaScript data flow, identify every new adapter API or classify externally supplied material. Include new model entry points in the check and in a payload test. Run the simulator and hosted upgrade checks to verify the resource scope and the installed behavior.
+
 ## Operator tasks and accessibility
 
 The [usability plan](USABILITY.md) records the first-run problems, review criteria and expected outcomes. Run the browser tasks after building `ui`. These checks use a local browser. They never install a browser or access a real account. Use the following commands with an installed Chromium binary.
