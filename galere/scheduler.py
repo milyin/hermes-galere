@@ -1162,6 +1162,8 @@ class Scheduler:
                     stacks[result.key] = result.verify(self.store, self.apps, self.github)
                 elif result is sample:
                     sample.measure(self.store)
+                    # PR heads can change while sampling CPU load.
+                    stacks.clear()
                 else:
                     return result
 
@@ -1228,7 +1230,8 @@ class Scheduler:
             for card, message, override in candidates:
                 if tx.one("SELECT id FROM cleanup WHERE card=?", card["id"]):
                     continue
-                if not override:
+                quiet = card.get("quiet_host") if not message else None
+                if not override and (not quiet or sample.at is not None):
                     prerequisites = [
                         rows[key]
                         for key in card["dependencies"]
@@ -1297,7 +1300,7 @@ class Scheduler:
                     continue
                 if reason:
                     return None
-                if not message and (wait := card.get("quiet_host")):
+                if quiet:
                     # Two resumed benchmarks would immediately compete, even
                     # across projects. An evidence check uses no Worker slot.
                     if tx.one("""
@@ -1312,12 +1315,12 @@ class Scheduler:
                     if sample.at is None:
                         return sample
                     # Discard stale observations after slow launches or lock contention.
-                    if not wait["after"] <= sample.at <= tx.at <= sample.at + 10:
+                    if not quiet["after"] <= sample.at <= tx.at <= sample.at + 10:
                         continue
-                    allowed, reading = sample.check(wait["limits"])
+                    allowed, reading = sample.check(quiet["limits"])
                     if not allowed:
-                        if wait.get("reading") != reading:
-                            tx.set_option("quiet-host-" + card["id"], dict(wait, reading=reading))
+                        if quiet.get("reading") != reading:
+                            tx.set_option("quiet-host-" + card["id"], dict(quiet, reading=reading))
                         continue
                     sample.consumed = True
                     cards.change(tx, card, phase=flow.phase(snap))

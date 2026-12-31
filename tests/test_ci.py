@@ -520,22 +520,26 @@ def exhaust_ci(lab, run):
     return result
 
 
+def quiet_stack(lab, run, second, api):
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert stack_scan(lab)[CHILD] == "intake"
+    api.checks[SECOND] = [action(conclusion=None, repo=SECOND, head=second.head)]
+    result, _ = run()
+    assert result["result"] == "ci_pending"
+    lab.engine.dispatch()
+    original = lab.reply(lab.active("Developer")["request"], "blocked", quiet_host=QUIET)
+    lab.engine.reconcile()
+    lab.t += 31
+    return original
+
+
 @pytest.mark.parametrize("mode", ["first", "quiet", "legacy"])
 def test_ci_read_block_releases_reviewed_stack_only(tmp_path, monkeypatch, mode):
     lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
     initial_tips = (first.tip(), second.tip())
     if mode == "quiet":
-        lab.forge.open(CHILD)
-        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
-        assert stack_scan(lab)[CHILD] == "intake"
-        # A pending run lets the benchmark start before the CI grant becomes unreadable.
-        api.checks[SECOND] = [action(conclusion=None, repo=SECOND, head=second.head)]
-        result, _ = run()
-        assert result["result"] == "ci_pending"
-        lab.engine.dispatch()
-        original = lab.reply(lab.active("Developer")["request"], "blocked", quiet_host=QUIET)
-        lab.engine.reconcile()
-        lab.t += 31
+        original = quiet_stack(lab, run, second, api)
 
     api.checks[SECOND] = Unavailable("no permission")
     blocked = exhaust_ci(lab, run)
@@ -575,6 +579,53 @@ def test_ci_read_block_releases_reviewed_stack_only(tmp_path, monkeypatch, mode)
     assert result["result"] == "ready", detail
     assert lab.forge.writes == [REPO, SECOND]
     assert sources(lab)[CLIENT]["waiting"] == [parent]
+
+
+@pytest.mark.parametrize("change", ["head", "sample_expires"])
+def test_ci_stack_rechecks_after_quiet_sample(tmp_path, monkeypatch, change):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    original = quiet_stack(lab, run, second, api)
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    api.checks[SECOND] = Unavailable("no permission")
+    exhaust_ci(lab, run)
+    lab.boot()
+    stack_scan(lab)
+    pull = lab.forge.pulls[OTHER]
+    read_pull = lab.forge.pull
+    sampled = False
+
+    def idle():
+        nonlocal sampled
+        sampled = True
+        if change == "head":
+            pull["head"]["sha"] = "b" * 40
+        return [0] * 8
+
+    def slow_pull(url, **options):
+        if sampled and url == OTHER:
+            lab.t += 11
+        return read_pull(url, **options)
+
+    with monkeypatch.context() as during_sample:
+        fake_load(during_sample, idle)
+        if change == "sample_expires":
+            during_sample.setattr(lab.forge, "pull", slow_pull)
+        lab.engine.dispatch()
+    assert sampled and not lab.pending
+    assert sources(lab)[CHILD]["phase"] == "quiet_host"
+    assert sources(lab)[CLIENT]["waiting"] == [parent]
+
+    pull["head"]["sha"] = second.head
+    stack_scan(lab)
+    lab.boot()
+    fake_load(monkeypatch, lambda: [0] * 8)
+    lab.engine.dispatch()
+    resumed = lab.active("Developer")
+    assert resumed["session"] == original["session"] and resumed["id"] != original["id"]
+    lab.engine.dispatch()
+    assert list(lab.pending) == [resumed["request"]] and not lab.forge.writes
+    assert (first.tip(), second.tip()) == (first.base, second.base)
 
 
 @pytest.mark.parametrize(
