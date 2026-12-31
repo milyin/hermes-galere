@@ -1880,7 +1880,17 @@ def test_reordered_worker_block_does_not_retry_again(tmp_path):
         assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 1
 
 
-def test_alternating_worker_blockers_remain_consumed_across_reboots(tmp_path):
+@pytest.mark.parametrize(
+    "retries,repeated",
+    [
+        pytest.param(("first", "second"), "first", id="alternating"),
+        pytest.param(("first", "second"), "both", id="join-consumed"),
+        pytest.param(("both",), "first", id="split-first"),
+        pytest.param(("both",), "second", id="split-second"),
+        pytest.param(("first", "both"), "second", id="join-with-new"),
+    ],
+)
+def test_worker_retry_consumes_each_prerequisite_across_reboots(tmp_path, retries, repeated):
     lab = Lab(tmp_path)
     lab.forge.open()
     card = lab.tool("intake", issue=ISSUE)
@@ -1889,29 +1899,31 @@ def test_alternating_worker_blockers_remain_consumed_across_reboots(tmp_path):
     for url in (PAST, CLIENT):
         lab.forge.open(url, label="legacy")
         lab.forge.issues[url].update(state="closed", state_reason="completed")
-    lines = [f"Blocked by {url}" for url in (PAST, CLIENT)]
-    lab.forge.issues[ISSUE]["body"] = "\n".join(lines)
+    first, second = [f"Blocked by {url}" for url in (PAST, CLIENT)]
+    reasons = dict(first=first, second=second, both=first + "\n" + second)
+    lab.forge.issues[ISSUE]["body"] = reasons["both"]
 
     def scan(reason, expected):
-        lab.act("Developer", "blocked", reason=reason)
+        lab.act("Developer", "blocked", reason=reasons[reason])
         lab.boot()
         replay = Replay(lab)
         assert apply(lab, replay, preview=True) == apply(lab, replay) == {ISSUE: expected}
         lab.engine.tick()
 
-    for line in lines:
-        scan(line, "retry_worker")
+    for reason in retries:
+        scan(reason, "retry_worker")
         assert lab.active("Developer")["session"] == original["session"]
 
-    scan(lines[0], "inconsistent")
+    scan(repeated, "inconsistent")
     assert not lab.pending
     assert sources(lab)[ISSUE]["phase"] == "blocked"
     with lab.store.transaction(read=True) as tx:
-        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 2
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == len(retries)
 
-    lab.operator("card.restart", card=card)
-    workspace.clean(lab.store)
-    lab.engine.tick()
-    assert lab.board()[card]["generation"] == 2
-    scan(lines[0], "retry_worker")
-    assert lab.active("Developer")["session"] != original["session"]
+    if repeated == "both":
+        lab.operator("card.restart", card=card)
+        workspace.clean(lab.store)
+        lab.engine.tick()
+        assert lab.board()[card]["generation"] == 2
+        scan("both", "retry_worker")
+        assert lab.active("Developer")["session"] != original["session"]

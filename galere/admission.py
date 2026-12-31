@@ -314,19 +314,22 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     ):
         # A later signed list may remove the very dependency named in this Worker reply.
         # Remember the matching block while it waits, never a general permission to retry.
-        raw = roadmap.fingerprint(row["generation"], row["node"], row["reason"])
+        scope = (row["generation"], row["node"])
+        raw = roadmap.fingerprint(*scope, row["reason"])
         edges = intake_requirements.worker_edges(reader.cfg, row["reason"])
         if prior.get("pending") == raw or intake_requirements.worker_block(edges, declared, issue):
             blockers = sorted({(url, merge) for _, url, merge in edges})
-            marker = roadmap.fingerprint(row["generation"], row["node"], blockers)
-            if marker in consumed or raw in consumed:
+            markers = [roadmap.fingerprint(*scope, [blocker]) for blocker in blockers]
+            remaining = [marker for marker in markers if marker not in consumed]
+            # Older receipts can also hold the raw reason or a fingerprint of the whole group.
+            if not remaining or raw in consumed or roadmap.fingerprint(*scope, blockers) in consumed:
                 problem = problem or dict(
                     action="inconsistent", reason="The Worker repeated an already released blocker"
                 )
             else:
                 state["pending"] = raw
                 if not problem and not reopening and _ready(reader.cfg, row, desired, tracked, checks):
-                    retry = marker
+                    retry = remaining
         elif any(url in row["reason"] for url in declared):
             problem = problem or dict(action="inconsistent", reason="Check the complete Worker block")
     return dict(
@@ -539,7 +542,7 @@ def reconcile(manager, scan, *, preview=False):
                     state.pop("pending")
                     consumed = state.get("retried", {}).get("markers", [])
                     state["retried"] = dict(
-                        generation=board[card]["generation"], markers=[*consumed, plans[url]["retry"]]
+                        generation=board[card]["generation"], markers=[*consumed, *plans[url]["retry"]]
                     )
                     tx.set_option(intake_requirements.key(card), state)
                     results[url] = dict(action="retry_worker")
