@@ -67,7 +67,7 @@ Workers are named coding agents. Galère starts the Worker’s chosen harness an
 
 ### Blocking findings during delivery review
 
-The operator or the assigned Architect can flag a finding in a conversation comment on the task or one of its current PRs. Put `Blocking finding <full PR URL> <full head SHA>` on its own line and explain the impact and reproduction. The Architect signs the comment with their attribution. Use one declaration line per affected head.
+The operator, an Architect-role Worker, or a Worker assigned to a planning schedule can flag a finding in a conversation comment on the task or one of its current PRs. Put `Blocking finding <full PR URL> <full head SHA>` on its own line and explain the impact and reproduction. The Worker posts with their configured repository App and signs with their turn attribution. Use one declaration line per affected head, outside any quotes, code examples or collapsible logs.
 
 Before accepting, the Reviewer reads the latest finding and records its disposition in the signed review of the affected PR. Put `Finding addressed <finding permalink> — <explanation>` on its own line. If the finding requires a change, decline and link to it. Galère checks the signed disposition, including whether it was published after the latest edit, before requesting the operator's decision. A declaration against a previous head expires when the head changes. Ordinary discussion and quoted declarations stay available for the Reviewer to read. The operator still makes the final decision.
 

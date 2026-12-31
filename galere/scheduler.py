@@ -522,6 +522,7 @@ class _CheckTransition:
     retained: dict | None = None
     problems: list | None = None
     drafts: tuple | None = None
+    blocking_findings: list | None = None
 
     @classmethod
     def request(cls, tx, row, review, destination, checked, links=None):
@@ -628,11 +629,11 @@ def _rejected(tx, row, run, reply):
     )
 
 
-def _retry(tx, row, run, reason, fault, *, approval_changed=False):
+def _retry(tx, row, run, reason, fault, *, approval_changed=False, blocking_findings=None):
     # Keep prior findings across failures, replacing only the correction for this attempt.
     feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
-    if fault.get("code") == "blocking_review_findings":
-        feedback["findings"] = reason
+    if blocking_findings:
+        feedback["blocking_findings"] = blocking_findings
         feedback.pop("fault")
     if approval_changed:
         feedback["approval_changed"] = True
@@ -683,11 +684,12 @@ def _restore_review(tx, row, review):
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
 
 
-def reopen_review_for_findings(tx, row, reason):
+def reopen_review_for_findings(tx, row, reason, findings):
     review = _last_review(tx, row)
     if review and review["metrics"].get("review_evidence"):
         _restore_review(tx, row, review)
-        cards.change(tx, row, failures=0, reason=reason, feedback={"findings": reason})
+        feedback = dict(protocol.turn_feedback(review["context"]), blocking_findings=findings)
+        cards.change(tx, row, failures=0, reason=reason, feedback=feedback)
 
 
 def request_scope_review(tx, row):
@@ -807,6 +809,7 @@ def checked_transition(store, apps, apply, *, github=None):
                     manager.check_review_findings(source, receipts)
                 except BlockingReviewFindings as exc:
                     checked.error, checked.code = str(exc), "blocking_review_findings"
+                    checked.blocking_findings = exc.findings
                     checked.drafts = None
                 except Error:
                     # Leave the completion in place. Retry live evidence on the next tick.
@@ -847,7 +850,15 @@ def before_approval(tx, store, row, destination, checked, reason=""):
     _restore_review(tx, row, review)
     fault = {"field": "/status", "category": "evidence", "code": checked.code}
     failure(tx, store, review, {"raw": "", "metrics": {}}, fault, reason)
-    _retry(tx, row, review, reason, fault, approval_changed=approval_changed)
+    _retry(
+        tx,
+        row,
+        review,
+        reason,
+        fault,
+        approval_changed=approval_changed,
+        blocking_findings=checked.blocking_findings,
+    )
     return False
 
 
@@ -1840,7 +1851,10 @@ class Scheduler:
                     if not fault:
                         code = "lost" if lost_reply else "interrupted"
                         fault = {"field": "/", "category": "execution", "code": code}
-                    _retry(tx, row, correction or run, reason, fault)
+                    findings = (
+                        checked.blocking_findings if fault["code"] == "blocking_review_findings" else None
+                    )
+                    _retry(tx, row, correction or run, reason, fault, blocking_findings=findings)
             if reason and state != "cancelled":
                 state = "failed"
             # A cancelled check or lost retry can complete without a supervisor.

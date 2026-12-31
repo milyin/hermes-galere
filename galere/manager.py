@@ -49,12 +49,9 @@ class StaleVerification(Error):
 
 class BlockingReviewFindings(InvalidAgreement):
     def __init__(self, findings):
+        self.findings = [{"delivery": pull, "finding": finding} for pull, finding in findings]
         links = "\n".join(f"- {finding} ({pull})" for pull, finding in findings)
-        super().__init__(
-            "Review the current blocking findings and explain their disposition on each affected PR. "
-            "To accept the head, add `Finding addressed <finding permalink> — <explanation>` "
-            f"to a new signed review for that head.\n{links}"
-        )
+        super().__init__(f"Unanswered blocking findings on the current deliveries.\n{links}")
 
 
 def missing_scope(proof):
@@ -373,7 +370,7 @@ class Manager:
             with self.store.transaction("GitHubManager") as tx:
                 current = self.pending_decision(tx, row, ci=True)
                 if current["phase"] == "approval":
-                    scheduler.reopen_review_for_findings(tx, current, str(exc))
+                    scheduler.reopen_review_for_findings(tx, current, str(exc), exc.findings)
             return False
         return True
 
@@ -384,8 +381,14 @@ class Manager:
             issue = self.gh.issue(source, verify_counts=True)
         if pulls is None:
             pulls = {url: self.gh.pull(url, verify_counts=True) for url in receipts}
-        if findings := publications.open_review_findings(self.cfg, issue, pulls, receipts):
+        if findings := self.review_findings(issue, pulls, receipts):
             raise BlockingReviewFindings(findings)
+
+    def review_findings(self, issue, pulls, receipts):
+        # A Manager or queue run only carries the project subset needed for its own grant.
+        with self.store.transaction(read=True) as tx:
+            config = tx.project(self.project)["config"]
+        return publications.open_review_findings(config, issue, pulls, receipts)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:

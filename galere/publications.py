@@ -5,6 +5,7 @@ identities inferred from the text. Keep the original discussions for judgment.
 """
 
 import re
+from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
 
@@ -23,13 +24,29 @@ BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
 FINDING = re.compile(r"Blocking finding (\S+) ([0-9a-f]{40})", re.I)
 DISPOSITION = re.compile(r"Finding addressed (\S+) — (\S.*)")
-ARCHITECT = re.compile(r"Architect \S+\+\w+, [^,]+, [^,]+, [^,]+")
+FINDING_SIGNATURE = re.compile(r"(\S+) \S+\+\w+, [^,]+, [^,]+, [^,]+")
 
 
-def _lines(item):
+class _Details(HTMLParser):
+    """Track collapsible logs even when Markdown splits them into several blocks."""
+
+    depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "details":
+            self.depth += 1
+
+    def handle_endtag(self, tag):
+        if tag == "details" and self.depth:
+            self.depth -= 1
+
+
+def _lines(item, *, skip_html=False):
     """Keep exact source text for signatures and links, using CommonMark for block boundaries."""
     body = (item.get("body") or "").replace("\r\n", "\n").replace("\r", "\n")
     examples = set()
+    details = _Details() if skip_html else None
+    log_start = None
     for token in BLOCKS.parse(body):
         if token.level >= BLOCKS.options["maxNesting"] - 1:
             # Beyond the parser's nesting limit we cannot establish visibility.
@@ -37,17 +54,28 @@ def _lines(item):
         if token.type in {"blockquote_open", "fence", "code_block"}:
             examples.update(range(*token.map))
         elif token.type == "html_block" and token.map[0] not in examples:
-            # Raw HTML has its own visibility rules, even for apparent fences.
-            return None
+            if details is None:
+                # Raw HTML has its own visibility rules, even for apparent fences.
+                return None
+            start, end = token.map
+            examples.update(range(start, end))
+            details.feed(token.content)
+            if details.depth and log_start is None:
+                log_start = start
+            elif not details.depth and log_start is not None:
+                examples.update(range(log_start, end))
+                log_start = None
 
     lines = []
     for index, line in enumerate(body.split("\n")):
         line = line.rstrip()
-        if index in examples:
+        if index in examples or (log_start is not None and index >= log_start):
             # A hidden block must not join two fragments of a declaration.
             lines.append("#")
         elif HTML.search(INLINE_CODE.sub("", line)):
-            return None
+            if not skip_html:
+                return None
+            lines.append("#")
         elif line:
             lines.append(line)
     return lines
@@ -242,23 +270,30 @@ def open_review_findings(cfg, issue, pulls, receipts):
                 and note.get("state") not in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}
                 and actor(note) != cfg["operator"].casefold()
             ):
-                for line in _lines(note) or []:
+                for line in _lines(note, skip_html=True) or []:
                     if match := DISPOSITION.fullmatch(line):
                         dispositions[url, match[1].casefold()] = edited(note)
     pending = set()
+    operator = cfg["operator"].casefold()
+    planners = {name for name, worker in cfg.get("workers", {}).items() if worker.get("role") == "Architect"}
+    planners.update(job["agent"] for job in cfg.get("schedules", {}).values() if job["assignment"] == "plan")
     for discussion in (issue, *pulls.values()):
         source = discussion["html_url"]
         repo = reference(cfg, source)[0]
-        app = selected_app(cfg, repo, "Architect")["slug"].casefold() + "[bot]"
+        authors = {name: selected_app(cfg, repo, name)["slug"].casefold() + "[bot]" for name in planners}
         conversation = re.compile(re.escape(source) + r"#issuecomment-[1-9][0-9]*", re.I)
         for note in discussion["comments_log"]:
             link = note["html_url"]
             author = actor(note)
-            if author not in {cfg["operator"].casefold(), app} or not conversation.fullmatch(link):
+            if not conversation.fullmatch(link) or (author != operator and author not in authors.values()):
                 continue
-            lines = _lines(note)
-            if not lines or (author == app and not ARCHITECT.fullmatch(lines[-1])):
+            lines = _lines(note, skip_html=True)
+            if not lines:
                 continue
+            if author != operator:
+                signature = FINDING_SIGNATURE.fullmatch(lines[-1])
+                if not signature or authors.get(signature[1]) != author:
+                    continue
             for line in lines:
                 match = FINDING.fullmatch(line)
                 url = heads.get((match[1].casefold(), match[2].lower())) if match else None

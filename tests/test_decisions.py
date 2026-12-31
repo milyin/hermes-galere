@@ -2,7 +2,7 @@
 
 import pytest
 
-from galere import decisions, roadmap, views
+from galere import decisions, prompt_templates, prompts, roadmap, views
 from galere.github import InvalidAgreement, Unavailable, digest
 from galere.store import Error
 
@@ -10,9 +10,10 @@ from . import test_planning, test_reports
 from .fake import HEAD, ISSUE, PR, Lab, item
 from .queue_fixture import REPO, Repo
 from .test_approval_conflicts import review
+from .test_cards import change
 from .test_intake import Replay
 from .test_manager import deliver, intake, operator_comment
-from .test_steps import transitions
+from .test_steps import defaults, transitions
 
 
 def suggestion(lab, card, target=ISSUE):
@@ -61,24 +62,26 @@ def test_promoted_draft_keeps_evidence_for_automatic_confirmation(tmp_path):
         replay.manager.preflight(row, retained_drafts=True)
 
 
-def draft_review(lab, *urls):
-    card = intake(lab)
-    refs = {"task": ISSUE}
+def draft_review(lab, *urls, source=ISSUE):
+    lab.forge.open(source)
+    card = lab.tool("intake", issue=source)
+    lab.engine.tick()
+    refs = {"task": source}
     for i, url in enumerate(urls, 1):
-        lab.forge.publish(lab.active("Developer"), url=url)
+        lab.forge.publish(lab.active("Developer"), url=url, issue=source)
         lab.forge.pulls[url]["draft"] = True
         refs["delivery" if i == 1 else f"delivery-{i}"] = url
     lab.act("Developer", links=refs)
     return card
 
 
-def post_finding(lab, source, url, *, head=HEAD, prefix="", author="example[bot]"):
-    discussion = lab.forge.issues[source] if source == ISSUE else lab.forge.pulls[source]
+def post_finding(lab, source, url, *, head=HEAD, prefix="", author="example[bot]", log="", signature=None):
+    discussion = lab.forge.issues.get(source) or lab.forge.pulls[source]
     note = item(
         author,
         source + "#issuecomment-99",
-        f"{prefix}Blocking finding {url} {head}\n\nSteps to reproduce the unexpected dispatch.\n\n"
-        "Architect 0.9.0+12345678, codex, test, high",
+        f"{prefix}Blocking finding {url} {head}\n\nSteps to reproduce the unexpected dispatch.\n\n{log}"
+        + (signature or "Architect 0.9.0+12345678, codex, test, high"),
         created_at="2026-03-01T09:15:00Z",
     )
     discussion["comments_log"].append(note)
@@ -100,16 +103,21 @@ def approval_notice(lab):
 
 
 @pytest.mark.parametrize("source", [ISSUE, PR])
-def test_blocking_finding_on_task_or_peer_holds_all_drafts(tmp_path, source):
+@pytest.mark.parametrize(
+    "log", ["", "<details>\n<summary>Output</summary>\nUnexpected launch\n</details>\n\n"]
+)
+def test_blocking_finding_on_task_or_peer_holds_all_drafts(tmp_path, source, log):
     lab = Lab(tmp_path)
     second = PR + "1"
     card = draft_review(lab, PR, second)
-    finding = post_finding(lab, source, second)
+    finding = post_finding(lab, source, second, log=log)
     sign_review(lab, PR, finding)  # Only the review of the affected head can address it.
     sign_review(lab, second)
     lab.act("Reviewer", "accept")
     retry = lab.active("Reviewer")
-    assert finding["html_url"] in retry["context"]["feedback"]["findings"]
+    assert retry["context"]["feedback"]["blocking_findings"] == [
+        {"delivery": second, "finding": finding["html_url"]}
+    ]
     lab.boot()
     for _ in range(2):
         lab.reconcile_sources()
@@ -130,7 +138,9 @@ def test_blocking_finding_on_task_or_peer_holds_all_drafts(tmp_path, source):
     assert sum(r.get("worker") == "Reviewer" and r["operation"] == "worker.request" for r in lab.trace) == 2
 
 
-@pytest.mark.parametrize("case", ["ordinary", "quoted", "other-head", "unsigned", "answered"])
+@pytest.mark.parametrize(
+    "case", ["ordinary", "quoted", "fenced", "collapsed-example", "other-head", "unsigned", "answered"]
+)
 def test_review_does_not_repeat_for_unrelated_or_answered_discussion(tmp_path, case):
     lab = Lab(tmp_path)
     card = draft_review(lab, PR)
@@ -143,6 +153,14 @@ def test_review_does_not_repeat_for_unrelated_or_answered_discussion(tmp_path, c
     )
     if case == "ordinary":
         note["body"] = "Check the test guide for examples of a blocking finding."
+    elif case in {"fenced", "collapsed-example"}:
+        declaration, _, signature = note["body"].split("\n\n")
+        example = (
+            f"```\n{declaration}\n```"
+            if case == "fenced"
+            else (f"<details>\n<summary>Output</summary>\n\n{declaration}\n\n</details>")
+        )
+        note["body"] = f"{example}\n\n{signature}"
     elif case == "unsigned":
         note["user"]["login"] = "outside-contributor"
     sign_review(lab, PR, *([note] if case == "answered" else []))
@@ -210,7 +228,7 @@ def test_edited_finding_invalidates_disposition_and_reopens_review_once(tmp_path
     scan = replay.scan()
     assert decisions.preview(scan) == {ISSUE: "judgment"}
     assert decisions.apply(replay.manager, scan, ISSUE) == "judgment"
-    with pytest.raises(InvalidAgreement, match="current blocking findings"):
+    with pytest.raises(InvalidAgreement, match="Unanswered blocking findings"):
         lab.tool("confirm", card=card)
     lab.boot()
     lab.reconcile_sources()
@@ -218,12 +236,93 @@ def test_edited_finding_invalidates_disposition_and_reopens_review_once(tmp_path
     assert not approval_notice(lab) and not lab.board()[card]["acceptance"]
     lab.engine.tick(timers=False)
     assert lab.forge.pulls[PR]["draft"]
-    assert finding["html_url"] in lab.active("Reviewer")["context"]["feedback"]["findings"]
+    assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [
+        {"delivery": PR, "finding": finding["html_url"]}
+    ]
     sign_review(lab, PR, finding, at="2026-03-01T09:40:00Z")
     lab.act("Reviewer", "accept")
     lab.reconcile_sources()
     assert approval_notice(lab) and not lab.board()[card]["acceptance"]
     assert sum(r.get("worker") == "Reviewer" and r["operation"] == "worker.request" for r in lab.trace) == 2
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("reopen", [False, True])
+def test_finding_feedback_uses_captured_project_wording(tmp_path, legacy, reopen):
+    cfg = defaults()
+    if legacy:
+        cfg["prompt_templates"] = {key: cfg["prompt_templates"][key] for key in prompt_templates.WORKFLOWS[3]}
+    cfg["steps"]["review"]["choices"]["accept"]["prompt"] = "Explain the local review decision."
+    cfg["prompt_templates"]["feedback"] = "Saved review context\n{{reason}}"
+    lab = Lab(tmp_path, **cfg)
+    draft_review(lab, PR)
+    initial = prompts.worker(lab.active("Reviewer"), "", [])
+    assert "Explain the local review decision." in initial
+    assert "Finding addressed" not in initial
+    finding = post_finding(lab, ISSUE, PR)
+    sign_review(lab, PR, *([finding] if reopen else []))
+
+    def edit(config):
+        config["steps"]["review"]["choices"]["accept"]["prompt"] = "Explain the new review decision."
+        config["prompt_templates"]["feedback"] = "New review context\n{{reason}}"
+
+    change(lab, edit)
+    lab.act("Reviewer", "accept")
+    if reopen:
+        finding["updated_at"] = "2026-03-01T09:35:00Z"
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+    run = lab.active("Reviewer")
+    assert run["context"]["feedback"]["blocking_findings"] == [
+        {"delivery": PR, "finding": finding["html_url"]}
+    ]
+    prompt = prompts.worker(run, "", [])
+    assert "Explain the local review decision." in prompt and "Saved review context" in prompt
+    assert "Explain the new review decision." not in prompt and "New review context" not in prompt
+    assert "Review the current blocking findings" not in prompt and "Finding addressed" not in prompt
+    assert finding["html_url"] in prompt
+    sign_review(lab, PR, finding, at="2026-03-01T09:40:00Z")
+    lab.act("Reviewer", "accept")
+    assert approval_notice(lab)
+
+    second, source = PR + "1", ISSUE + "1"
+    draft_review(lab, second, source=source)
+    finding = post_finding(lab, source, second)
+    sign_review(lab, second)
+    lab.act("Reviewer", "accept")
+    prompt = prompts.worker(lab.active("Reviewer"), "", [])
+    assert "Explain the new review decision." in prompt and "New review context" in prompt
+    assert "Saved review context" not in prompt and finding["html_url"] in prompt
+
+
+@pytest.mark.parametrize("matching_app", [True, False])
+def test_named_planning_worker_finding_uses_its_repository_app(tmp_path, matching_app):
+    cfg = defaults()
+    cfg["apps"]["planner"] = dict(id=2, installation=2, slug="planner")
+    cfg["workers"]["ReleasePlanner"] = dict(cfg["workers"]["Architect"])
+    cfg["resources"][0]["identities"]["ReleasePlanner"] = "planner"
+    cfg["schedules"] = {"plan": dict(agent="ReleasePlanner", assignment="plan", cron="0 8 * * *")}
+    lab = Lab(tmp_path, **{**cfg, "slots": 2})
+    draft_review(lab, PR)
+    lab.engine.now(lab.project, "plan")
+    planner = lab.active("ReleasePlanner")
+    assert "For a blocking finding on a delivery under review" in prompts.worker(planner, "", [])
+    finding = post_finding(
+        lab,
+        ISSUE,
+        PR,
+        author=planner["config"]["identity"][REPO] if matching_app else "example[bot]",
+        signature=prompts.signature(planner),
+    )
+    lab.act("ReleasePlanner", reason="Checked the planned delivery.")
+    sign_review(lab, PR)
+    lab.act("Reviewer", "accept")
+    assert lab.forge.pulls[PR]["draft"] is matching_app
+    assert approval_notice(lab) is not matching_app
+    if matching_app:
+        assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [
+            {"delivery": PR, "finding": finding["html_url"]}
+        ]
 
 
 def test_confirm_exact_receipts_once_without_model_or_publication(tmp_path):
