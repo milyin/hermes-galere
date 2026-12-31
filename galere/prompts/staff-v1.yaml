@@ -368,6 +368,6 @@ project_waiting_pipeline: |-
 project_waiting_decision: |-
   Keep the decision or reassign cards awaiting revision before removing it.
 project_waiting_step: |-
-  Keep the starting step or reassign the waiting card before removing the step.
+  Use a pipeline that supports the selected step, or choose an eligible starting position for the card before saving the workflow.
 project_waiting_input: |-
   Keep the pipeline input type or reassign the waiting cards.

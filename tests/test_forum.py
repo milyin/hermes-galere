@@ -1302,3 +1302,74 @@ def test_waiting_pipeline_save_uses_reserved_guidance_and_rolls_back(tmp_path, m
     )
     assert result["ok"] and result["result"] == history.revision() != config["revision"]
     assert lab.board()[card]["pipeline"] == "build" and not lab.board()[card]["snapshot"]
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_waiting_step_save_reports_saved_and_proposed_positions(tmp_path, monkeypatch, role):
+    from galere.projects import History
+
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer", "blocked")
+
+    def add_pipeline(cfg):
+        pipeline = deepcopy(cfg["pipelines"]["develop"])
+        pipeline["states"]["audit"] = pipeline["states"].pop("review")
+        pipeline["states"]["develop"]["on"]["ready"]["to"] = "audit"
+        cfg["pipelines"]["updated"] = pipeline
+        cfg["default_pipeline"] = "updated"
+
+    change(lab, add_pipeline)
+    lab.operator("card.restart", card=card, pipeline="updated", step="audit")
+    saved_card = lab.board()[card]
+    history = History(lab.store, lab.project)
+    files = history.files()
+    configuration = lab.tool("configuration")
+    scope = lab.project if role == "ProjectManager" else ""
+    profile = member(lab, role, scope).profile
+
+    switch_default = deepcopy(configuration["config"])
+    switch_default["default_pipeline"] = "develop"
+    remove_step = deepcopy(configuration["config"])
+    updated = remove_step["pipelines"]["updated"]["states"]
+    updated["review"] = updated.pop("audit")
+    updated["develop"]["on"]["ready"]["to"] = "review"
+    rename_pipeline = deepcopy(remove_step)
+    rename_pipeline["pipelines"]["renamed"] = rename_pipeline["pipelines"].pop("updated")
+    rename_pipeline["default_pipeline"] = "renamed"
+
+    def check(error, advice):
+        for pipeline, draft, options in (
+            ("develop", switch_default, {}),
+            ("updated", remove_step, {}),
+            ("renamed", rename_pipeline, {"rename_pipeline": {"from": "updated", "to": "renamed"}}),
+        ):
+            reply = error(
+                "configure", project=lab.project, revision=configuration["revision"], config=draft, **options
+            )
+            assert reply == (
+                f"Card {saved_card['name']} is waiting at updated / audit. "
+                f"The proposed pipeline {pipeline} cannot start it at audit. {advice}"
+            )
+            assert history.revision() == configuration["revision"] and history.files() == files
+            assert history.git("status", "--short") == ""
+            assert lab.tool("configuration") == configuration
+            assert lab.board()[card] == saved_card
+
+    check(
+        registered_error(lab, profile),
+        "Use a pipeline that supports the selected step, or choose an eligible starting position "
+        "for the card before saving the workflow.",
+    )
+    install_overrides(lab, project_waiting_step="Reserved starting-position advice")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    run = lab.active(role)["id"]
+    install_overrides(lab, project_waiting_step="Current starting-position advice")
+    lab.boot()
+    error = registered_error(lab, member(lab, role, scope).profile)
+    monkeypatch.setenv("GALERE_STAFF_RUN", run)
+    check(error, "Reserved starting-position advice")
+    monkeypatch.delenv("GALERE_STAFF_RUN")
+    check(error, "Current starting-position advice")

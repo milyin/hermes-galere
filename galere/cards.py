@@ -169,7 +169,13 @@ def reselect(tx, project, cfg):
         name = row["pipeline"] if manual else default_pipeline(cfg, kind)
         target = selected.get("target")
         if target and name in cfg["pipelines"] and target not in flow.starting_steps(cfg, name):
-            raise FollowUp("project_waiting_step", f"Pipeline {name} has a card waiting at step {target}.")
+            saved_pipeline = selected.get("active", row["pipeline"])
+            saved_step = selected.get("state", target)
+            raise FollowUp(
+                "project_waiting_step",
+                f"Card {row['name']} is waiting at {saved_pipeline} / {saved_step}. "
+                f"The proposed pipeline {name} cannot start it at {target}.",
+            )
         fields = queued(cfg, name, manual=manual, target=target, revise=selected.get("revise"))
         if selected and fields["selection"]["input"] != kind:
             raise FollowUp(
