@@ -53,8 +53,8 @@ def renew(lab, manager, card):
     return note
 
 
-@pytest.mark.parametrize("outage", [False, True])
-def test_renewed_queue_review_restores_readiness_but_still_requires_scope(tmp_path, monkeypatch, outage):
+@pytest.mark.parametrize("delay", [None, "outage", "withdrawal"])
+def test_renewed_queue_review_restores_readiness_but_still_requires_scope(tmp_path, monkeypatch, delay):
     lab = Lab(tmp_path, resources=RESOURCES)
     card, _ = old_approval(lab, "queue")
     for pull in lab.forge.pulls.values():
@@ -65,18 +65,46 @@ def test_renewed_queue_review_restores_readiness_but_still_requires_scope(tmp_pa
     for url, pull in lab.forge.pulls.items():
         assert pull["draft"]
         lab.forge.report(review, url, pull["head"]["sha"])
+        pull["comments_log"][-1]["created_at"] = "2026-03-01T09:30:00Z"
 
     def unavailable(*args, **kwargs):
         raise Error("Unavailable")
 
     with monkeypatch.context() as patch:
-        if outage:
+        if delay:
             patch.setattr(lab.forge, "set_draft", unavailable)
         lab.act("Reviewer", "accept")
-    if outage:
+    if delay:
         assert all(p["draft"] for p in lab.forge.pulls.values())
+        if delay == "withdrawal":
+            pull = lab.forge.pulls[OTHER]
+            head = pull["head"]["sha"]
+            signed = pull["comments_log"][-1]
+            reviewer = signed["user"]["login"]
+            signature = review["config"]["signature"]
+            pull["comments_log"].append(
+                item(
+                    reviewer,
+                    OTHER + "#issuecomment-99",
+                    f"Changes requested. I withdraw my acceptance.\n{head}\n{signature}",
+                    created_at="2026-03-01T11:00:00Z",
+                )
+            )
         lab.boot()
         lab.reconcile_sources()
+        if delay == "withdrawal":
+            assert all(p["draft"] for p in lab.forge.pulls.values())
+            pull["reviews"].append(
+                item(
+                    reviewer,
+                    OTHER + f"#pullrequestreview-{len(pull['reviews']) + 1}",
+                    signature,
+                    state="APPROVED",
+                    commit_id=head,
+                    submitted_at="2026-03-01T12:00:00Z",
+                )
+            )
+            lab.reconcile_sources()
     assert all(not p["draft"] for p in lab.forge.pulls.values())
     row = lab.board()[card]
     assert row["phase"] == "blocked"

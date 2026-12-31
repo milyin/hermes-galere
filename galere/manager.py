@@ -303,53 +303,71 @@ class Manager:
     def refresh_pulls(self, row, pulls, check=lambda: None):
         """Only promote drafts the Developer published, after committing the decision."""
         if any(p and p.get("draft") for p in pulls.values()):
-            with self.store.transaction(read=True) as tx:
-                self.pending_decision(tx, row, ci=True)
-                latest = cards.latest_publication(tx, row["id"], row["generation"])
-                delivery = self.delivery_run(tx, row["id"], row["generation"])
-                recovery = tx.option("delivery-recovery-" + row["id"])
-            receipt = delivery.get("metrics", {})
-            heads = receipt.get("delivery_heads", {})
-            # Direct delivery normally permits promotion. Recovery always needs
-            # independent review of the Developer's exact attested set first.
-            expected = latest.get("reviewed_heads", latest.get("delivery_heads"))
-            reviewed = not recovery or latest.get("reviewed_heads") == recovery.get("heads") == heads
-            if reviewed and heads == expected and heads.keys() == pulls.keys():
-                # Older receipts recorded heads but no draft list. Only a fresh
-                # review of that exact set can restore their eligibility.
-                candidates = receipt.get("drafts", heads if "reviewed_heads" in latest else ())
-                for url in candidates:
-                    pull = pulls.get(url)
-                    if not (pull and pull.get("draft") and self.published_by_bot(delivery, url, pull)):
-                        continue
-                    check()
-                    try:
-                        # Recheck the whole set before each visible change, including peers.
-                        fresh = {u: self.gh.pull_record(u) for u in pulls}
-                        if any(
-                            (p["state"] != "open" and not (self._awaiting_scope(row) and p.get("merged")))
-                            or p["head"]["sha"] != heads[u]
-                            or not linked(p.get("body"), row["source"])
-                            for u, p in fresh.items()
-                        ):
-                            break
-                        with self.store.transaction(read=True) as tx:
-                            self.pending_decision(tx, row, ci=True)
-                        pulls.update(fresh)
-                        if (
-                            fresh[url]["state"] == "open"
-                            and fresh[url].get("draft")
-                            and self.published_by_bot(delivery, url, fresh[url])
-                        ):
-                            pulls[url] = self.gh.set_draft(url, fresh[url], draft=False)
-                    except Error:
-                        # A draft remains visible and cannot be approved. A later scan
-                        # reconciles a lost response by reading GitHub again.
-                        break
+            self._ready_drafts(row, pulls, check)
         results = ci.inspect(self.gh, self.cfg, pulls)
         with self.store.transaction("GitHubManager") as tx:
             self.pending_decision(tx, row, ci=True)
             tx.set_option("ci-" + row["id"], results)
+
+    def _ready_drafts(self, row, pulls, check):
+        card, generation = row["id"], row["generation"]
+        with self.store.transaction(read=True) as tx:
+            self.pending_decision(tx, row, ci=True)
+            latest = cards.latest_publication(tx, card, generation)
+            delivery = self.delivery_run(tx, card, generation)
+            recovery = tx.option("delivery-recovery-" + card)
+        receipt = delivery.get("metrics", {})
+        heads = receipt.get("delivery_heads", {})
+        reviewed = latest.get("published") == "review"
+        expected = latest.get("reviewed_heads" if reviewed else "delivery_heads")
+        if heads != expected or heads.keys() != pulls.keys():
+            return
+        if recovery and (not reviewed or recovery.get("heads") != heads):
+            return
+        reviews = latest.get("review_evidence", {}) if reviewed else {}
+        if reviewed and {url: record.get("head") for url, record in reviews.items()} != heads:
+            return
+        # Older delivery receipts recorded heads but no draft list. Only a fresh
+        # review of that exact set can restore their eligibility.
+        candidates = receipt.get("drafts", heads if reviewed else ())
+        reviewers = self._authors(row, "Reviewer") if reviewed else []
+        for url in candidates:
+            pull = pulls.get(url)
+            if not (pull and pull.get("draft") and self.published_by_bot(delivery, url, pull)):
+                continue
+            check()
+            try:
+                # Read every peer again, including PRs already promoted in an earlier write.
+                fresh = {
+                    u: self.gh.pull(u, verify_counts=True) if reviewed else self.gh.pull_record(u)
+                    for u in pulls
+                }
+                for u, p in fresh.items():
+                    if (
+                        (p["state"] != "open" and not (self._awaiting_scope(row) and p.get("merged")))
+                        or p["head"]["sha"] != heads[u]
+                        or not linked(p.get("body"), row["source"])
+                    ):
+                        return
+                    if reviewed:
+                        self._verify_signed_review(
+                            reviewers, u, p, p["comments_log"] + p["reviews"], reviews[u]
+                        )
+                with self.store.transaction(read=True) as tx:
+                    self.pending_decision(tx, row, ci=True)
+                    if cards.latest_publication(tx, card, generation) != latest:
+                        return
+                pulls.update(fresh)
+                pull = fresh[url]
+                if (
+                    pull["state"] == "open"
+                    and pull.get("draft")
+                    and self.published_by_bot(delivery, url, pull)
+                ):
+                    pulls[url] = self.gh.set_draft(url, pull, draft=False)
+            except Error:
+                # Retry from live evidence, including when a readiness response was lost.
+                return
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:

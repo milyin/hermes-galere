@@ -23,7 +23,7 @@ from galere.service import Service
 from galere.store import Error, Store, encode
 
 from .copilot_provider import install, share_package
-from .fake import HEAD, ISSUE, PR, Lab, project
+from .fake import HEAD, ISSUE, PR, Lab, item, project
 from .local_model import codex_home, endpoint
 from .queue_fixture import REPO, Repo
 from .test_codex import repo
@@ -442,7 +442,8 @@ def test_deferred_recovery_cannot_attest_to_a_later_push(tmp_path, monkeypatch, 
     assert lab.tool("confirm", card=card)["pulls"][PR]["head"] == PUSH
 
 
-def test_draft_correction_preserves_recovery_until_independent_review(tmp_path, monkeypatch):
+@pytest.mark.parametrize("later", [None, "missing", "withdrawal"])
+def test_draft_correction_preserves_recovery_until_independent_review(tmp_path, monkeypatch, later):
     lab = Lab(tmp_path)
     card = rejected_rework(lab, monkeypatch)
     pull = lab.forge.pulls[PR]
@@ -461,7 +462,36 @@ def test_draft_correction_preserves_recovery_until_independent_review(tmp_path, 
     lab.reconcile_sources()
     assert pull["draft"] and lab.active("Reviewer")["context"]["fresh_review"]
     lab.forge.report(lab.active("Reviewer"), head=PUSH)
-    lab.act("Reviewer", "accept")
+    notes = pull["comments_log"]
+    accepted = notes[-1]
+    accepted["created_at"] = "2026-03-01T09:30:00Z"
+
+    def unavailable(*args, **kwargs):
+        raise Unavailable("Readiness update unavailable")
+
+    with monkeypatch.context() as patch:
+        if later:
+            patch.setattr(lab.forge, "set_draft", unavailable)
+        lab.act("Reviewer", "accept")
+    if later:
+        assert pull["draft"]
+        if later == "missing":
+            notes.remove(accepted)
+        else:
+            signature = accepted["body"].splitlines()[-1]
+            notes.append(
+                item(
+                    accepted["user"]["login"],
+                    PR + "#issuecomment-99",
+                    f"Changes requested. I withdraw my acceptance.\n{PUSH}\n{signature}",
+                    created_at="2026-03-01T11:00:00Z",
+                )
+            )
+        lab.boot()
+        lab.reconcile_sources()
+        lab.reconcile_sources()
+        assert pull["draft"] and not lab.board()[card]["acceptance"]
+        return
     assert not pull["draft"] and lab.board()[card]["phase"] == "approval"
     lab.forge.approve(head=PUSH)
     replay = delivery_replay(lab)
