@@ -1,11 +1,12 @@
 """Approval cards, readiness and merge enforcement against simulated GitHub and real Git."""
 
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from galere import documents
-from galere.github import GitHub, Unavailable
+from galere import documents, permission_notices, runtime
+from galere.github import GitHub, GitHubResponseError, Unavailable
 from galere.store import Error, encode
 
 from .fake import HEAD, ISSUE, PR, Lab
@@ -485,6 +486,85 @@ def test_pending_and_unavailable_are_not_failures(tmp_path, monkeypatch):
     api.checks[REPO] = [action(head=repo.head)]
     result, detail = run()
     assert result["result"] == "ready", detail
+
+
+def test_update_audits_approved_delivery_before_spending_merge_retry(tmp_path, monkeypatch):
+    repo, second = Repo(tmp_path / "repo"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, second=second)
+    unrelated = lab.create(title="Unrelated task")
+    lab.operator("settings", settings={"retries": 0})
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True})
+    checks = Actions(lab.forge)
+    checks.checks[REPO] = GitHubResponseError(403, "GET", "/check-runs")
+    checks.checks[SECOND] = [action(repo=SECOND, head=second.head)]
+    grants = dict(issues="write", contents="write", pull_requests="write", checks="read", statuses="read")
+    permission_notices.check(
+        lab.store,
+        SimpleNamespace(repository_permissions=lambda *args, **kwargs: grants),
+        "a" * 16,
+    )
+    lab.engine.permission_build = runtime.activation.LOADED_BUILD
+    now = [0]
+    attempts = []
+    launches = []
+
+    class Audit:
+        def repository_permissions(self, app, name, *, deadline):
+            attempts.append(name)
+            if name == SECOND and len(attempts) == 1:
+                now[0] = deadline
+                raise Unavailable("simulated timeout")
+            return (
+                grants
+                if name == SECOND or lab.t >= 660
+                else {k: v for k, v in grants.items() if k not in {"checks", "statuses"}}
+            )
+
+    def start(reservation):
+        if reservation["kind"] == "merge":
+            launches.append(reservation)
+        else:
+            start_worker(reservation)
+
+    start_worker = lab.start
+    monkeypatch.setattr(lab, "start", start)
+    monkeypatch.setattr(runtime.reassessment, "observe", lambda store: True)
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime, "_quotas", lambda store: {})
+    monkeypatch.setattr(runtime, "Apps", Audit)
+    monkeypatch.setattr(permission_notices, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    runtime.pulse(lab.store)
+    assert attempts == [SECOND] and not launches
+    assert lab.active("Developer")["card"] == unrelated
+    assert not lab.board()[card]["failures"] and not lab.forge.writes
+
+    lab.t = 60
+    runtime.pulse(lab.store)
+    assert attempts == [SECOND, REPO] and not launches
+    assert not lab.board()[card]["failures"] and lab.board()[card]["acceptance"]
+    [warning] = [n for n in lab.service.read("overview", {})["notices"] if n["kind"] == "GitHub permissions"]
+    assert warning["title"].endswith(f"checks (read), commit statuses (read) on {REPO}.")
+    queue = next(q for q in lab.service.read("merge.queues", {})["queues"] if q["name"] == REPO)
+    [item] = queue["items"]
+    assert item["run"] is None and item["position"] is None
+    assert f"example needs CI permissions on {REPO} · GitHub access → Verify access" in item["reasons"]
+
+    lab.t = 660
+    checks.checks[REPO] = [action(head=repo.head, conclusion=None)]
+    runtime.pulse(lab.store)
+    result, detail = run(launches.pop())
+    assert result["result"] == "ci_pending" and not lab.forge.writes, detail
+    assert not lab.board()[card]["failures"]
+    assert not [n for n in lab.service.read("overview", {})["notices"] if n["kind"] == "GitHub permissions"]
+
+    lab.t += 60
+    checks.checks[REPO] = [action(head=repo.head)]
+    runtime.pulse(lab.store)
+    result, detail = run(launches.pop())
+    assert result["result"] == "ready" and set(lab.forge.writes) == {REPO, SECOND}, detail
 
 
 @pytest.mark.parametrize("target,expected", [("statuses", "decline"), ("check_suites", "ci_pending")])

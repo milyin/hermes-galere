@@ -184,7 +184,9 @@ class Processes:
 
 
 def engine(store):
-    return Scheduler(store, Processes(store), memory=Projects(store).remember)
+    return Scheduler(
+        store, Processes(store), memory=Projects(store).remember, permission_build=activation.LOADED_BUILD
+    )
 
 
 def _staff_output(child, payload, store, run, log, check):
@@ -807,9 +809,9 @@ def pulse(store):
                 diagnostics.step("Deliver outstanding Forum mentions")
                 scheduler.deliver_forum()
                 scheduler.review_repairs()
+                permission_notices.check(store, Apps(), activation.LOADED_BUILD)
                 diagnostics.step("Dispatch eligible work and prune old logs")
                 scheduler.dispatch()
-                permission_notices.check(store, Apps(), activation.LOADED_BUILD)
                 if not pace_codex:
                     # Avoid delaying starts for optional network telemetry.
                     diagnostics.step("Record machine and quota readings")

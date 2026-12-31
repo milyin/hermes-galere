@@ -45,6 +45,13 @@ from .usability import browser, hold_reply
 
 def permission_warning(w, folder):
     home = w.home
+    keyboard = w.page.keyboard
+
+    def focus_with_keyboard(button):
+        button.focus()
+        keyboard.press("Shift+Tab")
+        tab_to(keyboard, button)
+
     home.secret = json.dumps({1: github_key()[1]})
     project = home.create(name="Portside", apps={"default": {"id": 1, "installation": 2, "slug": "example"}})
     home.service.projects.pause(project, False)
@@ -67,8 +74,28 @@ def permission_warning(w, folder):
     home.now += permission_notices.RETRY_SECONDS
     permission_notices.check(home.store, home.service.apps, activation.LOADED_BUILD)
     w.click("All projects")
-    w.click("Refresh")
     expect(w.button("Open GitHub access")).to_have_count(0)
+    w.page.clock.install()
+    for view, fallback in (("Projects", "Filter"), ("Overview", "Timeline →")):
+        w.nav(view)
+        for move_focus in (False, True):
+            build = f"{home.now:016x}"
+            home.permissions.pop("checks")
+            home.permissions.pop("statuses")
+            permission_notices.check(home.store, home.service.apps, build)
+            w.click("Refresh")
+            warning = w.button("Open GitHub access")
+            focus_with_keyboard(warning)
+            target = w.button(fallback)
+            if move_focus:
+                target = w.button("Refresh")
+                focus_with_keyboard(target)
+            home.permissions.update(checks="read", statuses="read")
+            home.now += permission_notices.RETRY_SECONDS
+            permission_notices.check(home.store, home.service.apps, build)
+            w.page.clock.fast_forward(5000)
+            expect(warning).to_have_count(0)
+            visible_focus(target)
     assert not w.failures
 
 

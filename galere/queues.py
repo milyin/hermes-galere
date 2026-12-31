@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import cards, forum
+from . import cards, forum, permission_notices
 from .config import selected_app
 from .github import LINK
 from .store import Error, encode
@@ -102,12 +102,14 @@ def check_blocked(tx):
             )
 
 
-def _entries(tx):
+def _entries(tx, *, permission_build=None):
     # Sort within each project by the same inherited priority used by Cards.
     # Among projects sharing a branch, compare admission times, never priorities.
     heads = defaultdict(list)
+    audit = tx.option(permission_notices.OPTION, {})
+    build = permission_build or audit.get("build")
     for project in tx.all(
-        """SELECT id,paused FROM projects WHERE removed IS NULL AND id IN (
+        """SELECT id,paused,config FROM projects WHERE removed IS NULL AND id IN (
             SELECT project FROM cards WHERE acceptance IS NOT NULL AND deleted IS NULL
             AND phase IN ('delivery','blocked','stalled','invalid'))"""
     ):
@@ -142,6 +144,12 @@ def _entries(tx):
                 reasons.append(row["reason"])
             if row["failures"] and not row["stop"] and row["changed"] + 30 > tx.at:
                 reasons.append(row["reason"] + " · Retry after 30 seconds")
+            if build and not reasons and not row["run"]:
+                reasons.extend(
+                    permission_notices.merge_waits(
+                        project["id"], project["config"], row["acceptance"], build, audit.get("scopes", {})
+                    )
+                )
             admitted = tx.one(
                 """SELECT at, seq FROM events WHERE card=? AND kind='card.accept'
                    ORDER BY seq DESC LIMIT 1""",
@@ -176,7 +184,7 @@ def _entries(tx):
             del heads[project]
 
 
-def next_card(tx, project):
+def next_card(tx, project, *, permission_build=None):
     """Called under BEGIN IMMEDIATE, in the same transaction as reservation."""
     if not tx.one(
         """SELECT 1 FROM cards WHERE project=? AND phase='delivery'
@@ -187,7 +195,7 @@ def next_card(tx, project):
     occupied = set()
     for run in tx.all("SELECT context FROM runs WHERE handled=0 AND kind='merge'"):
         occupied.update(run["context"]["destinations"])
-    for row in _entries(tx):
+    for row in _entries(tx, permission_build=permission_build):
         if row["reasons"] and not row["run"]:
             continue
         keys = set(row["targets"].values())
