@@ -806,7 +806,9 @@ def checked_transition(store, apps, apply, *, github=None):
                 pass
             if not checked.conflict and receipts:
                 try:
-                    manager.check_review_findings(source, receipts)
+                    row = manager.card(card)
+                    if row["generation"] == generation and row["source"] == source:
+                        manager.check_review_findings(row, receipts)
                 except BlockingReviewFindings as exc:
                     checked.error, checked.code = str(exc), "blocking_review_findings"
                     checked.blocking_findings = exc.findings

@@ -110,6 +110,54 @@ def finding_data(delivery, finding):
     return {"delivery": delivery, "finding": link, "disposition_prefix": f"Finding addressed {link} — "}
 
 
+@pytest.mark.parametrize("change_to_first", [None, "finding", "receipt", "deleted"])
+def test_sequential_blocking_findings_keep_live_dispositions(tmp_path, change_to_first):
+    lab = Lab(tmp_path)
+    card = draft_review(lab, PR)
+    first = post_finding(lab, ISSUE, PR)
+    sign_review(lab, PR, first)
+    notes = lab.forge.pulls[PR]["comments_log"]
+    first_review = notes[-1]
+    lab.act("Reviewer", "accept")
+    assert approval_notice(lab) and not lab.forge.pulls[PR]["draft"]
+
+    second = post_finding(lab, PR, PR)
+    second["created_at"] = "2026-03-01T09:35:00Z"
+    lab.boot()
+    lab.reconcile_sources()
+    lab.engine.tick(timers=False)
+    assert lab.forge.pulls[PR]["draft"] and not approval_notice(lab)
+    assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [finding_data(PR, second)]
+
+    if change_to_first == "finding":
+        first["updated_at"] = "2026-03-01T09:38:00Z"
+    elif change_to_first == "receipt":
+        first_review["body"] = first_review["body"].replace("leaves", "keeps")
+    elif change_to_first == "deleted":
+        notes.remove(first_review)
+    sign_review(lab, PR, second, at="2026-03-01T09:40:00Z")
+    lab.act("Reviewer", "accept")
+    if change_to_first:
+        assert lab.forge.pulls[PR]["draft"] and not approval_notice(lab)
+        assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [finding_data(PR, first)]
+        # The second disposition is independently authenticated even though A held this attempt.
+        sign_review(lab, PR, first, at="2026-03-01T09:45:00Z")
+        lab.act("Reviewer", "accept")
+
+    lab.boot()
+    lab.reconcile_sources()
+    lab.reconcile_sources()
+    assert approval_notice(lab) and not lab.forge.pulls[PR]["draft"]
+    assert not lab.board()[card]["acceptance"]
+    assert not any(run["worker"] == "Reviewer" for run in lab.pending.values())
+    lab.forge.approve()
+    replay = delivery_replay(lab)
+    scan = replay.scan()
+    assert decisions.preview(scan) == {ISSUE: "confirm"}
+    assert decisions.apply(replay.manager, scan, ISSUE) == "confirm"
+    replay.manager.preflight(lab.board()[card])
+
+
 @pytest.mark.parametrize("source", [ISSUE, PR])
 @pytest.mark.parametrize(
     "log", ["", "<details>\n<summary>Output</summary>\nUnexpected launch\n</details>\n\n"]

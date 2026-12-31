@@ -372,7 +372,7 @@ class Manager:
 
     def _refresh_review_findings(self, row, latest):
         try:
-            self.check_review_findings(row["source"], latest.get("review_evidence", {}))
+            self.check_review_findings(row, latest.get("review_evidence", {}))
         except BlockingReviewFindings as exc:
             with self.store.transaction("GitHubManager") as tx:
                 current = self.pending_decision(tx, row, ci=True)
@@ -381,17 +381,17 @@ class Manager:
             return False
         return True
 
-    def check_review_findings(self, source, receipts, *, issue=None, pulls=None):
+    def check_review_findings(self, row, receipts, *, issue=None, pulls=None):
         if not receipts:
             return
         if issue is None:
-            issue = self.gh.issue(source, verify_counts=True)
+            issue = self.gh.issue(row["source"], verify_counts=True)
         if pulls is None:
             pulls = {url: self.gh.pull(url, verify_counts=True) for url in receipts}
-        if findings := self.review_findings(issue, pulls, receipts):
+        if findings := self.review_findings(row, issue, pulls, receipts):
             raise BlockingReviewFindings(findings)
 
-    def review_findings(self, issue, pulls, receipts):
+    def review_findings(self, row, issue, pulls, receipts):
         # A Manager or queue run only carries the project subset needed for its own grant.
         signatures = {
             body.rstrip().splitlines()[-1]
@@ -399,19 +399,31 @@ class Manager:
             for note in discussion["comments_log"]
             if publications.FINDING.search(body := note.get("body") or "")
         }
+        if not signatures:
+            return []
         with self.store.transaction(read=True) as tx:
             config = tx.project(self.project)["config"]
-            authors = []
-            if signatures:
-                authors = tx.all(
-                    """SELECT config,start,finish FROM runs WHERE project=? AND kind='worker'
-                       AND purpose!='dialogue' AND json_extract(config,'$.signature') IN (SELECT value FROM json_each(?))
-                       AND (json_extract(config,'$.role')='Architect' OR
-                            json_extract(config,'$.assignment')='plan')""",
-                    self.project,
-                    encode(sorted(signatures)),
-                )
-        return publications.open_review_findings(config, issue, pulls, receipts, authors)
+            authors = tx.all(
+                """SELECT config,start,finish FROM runs WHERE project=? AND kind='worker'
+                   AND purpose!='dialogue' AND json_extract(config,'$.signature') IN (SELECT value FROM json_each(?))
+                   AND (json_extract(config,'$.role')='Architect' OR
+                        json_extract(config,'$.assignment')='plan')""",
+                self.project,
+                encode(sorted(signatures)),
+            )
+            # A reply blocked here still verified the Reviewer's signed receipt. Each
+            # disposition stands on its own even if another finding held the delivery.
+            reviews = tx.all(
+                """SELECT config,metrics FROM runs WHERE card=? AND generation=? AND kind='worker'
+                   AND purpose!='dialogue' AND json_extract(metrics,'$.published')='review'
+                   AND ((state='finished' AND result!='held') OR (state='failed'
+                        AND json_extract(metrics,'$.validation.code')='blocking_review_findings'))""",
+                row["id"],
+                row["generation"],
+            )
+            baseline = tx.option("restart-publications-" + row["id"], {})
+        excluded = set(baseline["existing"]) if baseline.get("generation") == row["generation"] else set()
+        return publications.open_review_findings(config, issue, pulls, receipts, authors, reviews, excluded)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -1312,7 +1324,7 @@ class Manager:
             }
         if pulls:
             self.check_review_findings(
-                row["source"],
+                row,
                 {url: p for url, p in accepted["pulls"].items() if "review" in p},
                 issue=issue,
                 pulls=pulls,
@@ -1451,7 +1463,7 @@ class Manager:
                 self._supplement_record(row, url, pull, record)
             self._verify_delivery(row, url, pull, record, decision, direct, reviewer=review)
         self.check_review_findings(
-            row["source"],
+            row,
             {url: p for url, p in row["acceptance"]["pulls"].items() if "review" in p},
             issue=issue,
             pulls=pulls,

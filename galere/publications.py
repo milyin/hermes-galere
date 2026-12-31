@@ -5,6 +5,7 @@ identities inferred from the text. Keep the original discussions for judgment.
 """
 
 import re
+from collections import defaultdict
 from datetime import datetime
 from html.parser import HTMLParser
 
@@ -272,27 +273,49 @@ def _published_by(note, repo, signature, runs):
     )
 
 
-def open_review_findings(cfg, issue, pulls, receipts, publishing_runs):
-    """Find explicit blockers for reviewed deliveries whose pinned receipt lacks a disposition."""
+def _review_dispositions(cfg, pulls, receipts, review_runs, excluded):
+    """Read dispositions from intact receipts for each current delivery revision."""
+    dispositions = {}
+    for url, receipt in receipts.items():
+        head = receipt["head"]
+        if (pull := pulls.get(url)) is None or pull["head"]["sha"] != head:
+            continue
+        pinned = defaultdict(list)
+        pinned[receipt["review"]].append((receipt["review_digest"], None))
+        for run in review_runs:
+            prior = run["metrics"].get("review_evidence", {}).get(url)
+            if prior and prior["head"] == head and prior["review"] not in excluded:
+                pinned[prior["review"]].append((prior["review_digest"], run["config"]))
+        repo = reference(cfg, url, "pull")[0]["name"]
+        for note in pull["comments_log"] + pull["reviews"]:
+            if (
+                not (candidates := pinned.get(note["html_url"]))
+                or note.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}
+                or actor(note) == cfg["operator"].casefold()
+                or note.get("commit_id") not in (None, head)
+            ):
+                continue
+            observed = digest(note)
+            if not any(
+                observed == key and (signer is None or signed_by(note, signer, repo))
+                for key, signer in candidates
+            ):
+                continue
+            for line in _lines(note, skip_html=True) or []:
+                if match := DISPOSITION_LINE.fullmatch(line):
+                    key = (url, match[1].casefold())
+                    dispositions[key] = max(dispositions.get(key, ""), edited(note))
+    return dispositions
+
+
+def open_review_findings(cfg, issue, pulls, receipts, publishing_runs, review_runs, excluded):
+    """Find explicit blockers for reviewed deliveries whose pinned receipts lack a disposition."""
     heads = {
         (url.casefold(), pull["head"]["sha"].lower()): url for url, pull in pulls.items() if url in receipts
     }
     if not heads:
         return []
-    dispositions = {}
-    for url, receipt in receipts.items():
-        if (pull := pulls.get(url)) is None or pull["head"]["sha"] != receipt["head"]:
-            continue
-        for note in pull["comments_log"] + pull["reviews"]:
-            if (
-                note["html_url"] == receipt["review"]
-                and digest(note) == receipt["review_digest"]
-                and note.get("state") not in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}
-                and actor(note) != cfg["operator"].casefold()
-            ):
-                for line in _lines(note, skip_html=True) or []:
-                    if match := DISPOSITION_LINE.fullmatch(line):
-                        dispositions[url, match[1].casefold()] = edited(note)
+    dispositions = _review_dispositions(cfg, pulls, receipts, review_runs, excluded)
     pending = set()
     operator = cfg["operator"].casefold()
     planners = {name for name, worker in cfg.get("workers", {}).items() if worker.get("role") == "Architect"}
