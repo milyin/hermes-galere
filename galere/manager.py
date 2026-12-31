@@ -953,6 +953,7 @@ class Manager:
                 head=pull["head"]["sha"],
                 review=note["html_url"],
                 review_digest=digest(note),
+                review_at=edited(note),
                 author=actor(pull),
                 pushed_at=pushed,
                 task_revision=task_revision,
@@ -1010,7 +1011,7 @@ class Manager:
             self._verify_signed_review(
                 self._authors(row, "Reviewer"), repo, new_publications(notes, existing), record
             )
-            proof.update(review=record["review"], review_digest=record["review_digest"])
+            proof.update(publications.review_publication(record))
         elif (
             comment
             or (existing is not None and not direct)
@@ -1304,8 +1305,7 @@ class Manager:
                 ):
                     raise InvalidAgreement("The reviewed delivery changed.")
                 proof.update(
-                    review=receipt["review"],
-                    review_digest=receipt["review_digest"],
+                    publications.review_publication(receipt),
                     developer=self.developer_reference(row, pull, receipt["developer"]),
                 )
             if conflict := conflicts.check(self, row["id"], url, pull):
@@ -1484,7 +1484,7 @@ class Manager:
             receipt = result.get("review_evidence", {}).get(url)
             if not receipt or receipt["head"] != record["head"]:
                 raise Error("Missing independent review evidence. Call confirm with renew_review=true.")
-            record.update(review=receipt["review"], review_digest=receipt["review_digest"])
+            record.update(publications.review_publication(receipt))
 
     def close(self, data):
         with self.store.transaction(read=True) as tx:

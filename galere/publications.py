@@ -273,6 +273,11 @@ def _published_by(note, repo, signature, runs):
     )
 
 
+def review_publication(record):
+    """Keep the authenticated time with the permalink and digest when copying review evidence."""
+    return {key: record[key] for key in ("review", "review_digest", "review_at") if key in record}
+
+
 def _review_dispositions(cfg, pulls, receipts, review_runs, excluded):
     """Read dispositions from intact receipts for each current delivery revision."""
     dispositions = {}
@@ -281,11 +286,11 @@ def _review_dispositions(cfg, pulls, receipts, review_runs, excluded):
         if (pull := pulls.get(url)) is None or pull["head"]["sha"] != head:
             continue
         pinned = defaultdict(list)
-        pinned[receipt["review"]].append((receipt["review_digest"], None))
+        pinned[receipt["review"]].append((receipt, None))
         for run in review_runs:
             prior = run["metrics"].get("review_evidence", {}).get(url)
             if prior and prior["head"] == head and prior["review"] not in excluded:
-                pinned[prior["review"]].append((prior["review_digest"], run["config"]))
+                pinned[prior["review"]].append((prior, run["config"]))
         repo = reference(cfg, url, "pull")[0]["name"]
         for note in pull["comments_log"] + pull["reviews"]:
             if (
@@ -296,15 +301,21 @@ def _review_dispositions(cfg, pulls, receipts, review_runs, excluded):
             ):
                 continue
             observed = digest(note)
-            if not any(
-                observed == key and (signer is None or signed_by(note, signer, repo))
-                for key, signer in candidates
-            ):
+            # Legacy receipts have no saved timestamp. Creation or submission is
+            # the conservative bound. A live edit cannot renew the same bytes.
+            original = note.get("submitted_at") or note.get("created_at") or ""
+            times = [
+                record.get("review_at", original)
+                for record, signer in candidates
+                if observed == record["review_digest"] and (signer is None or signed_by(note, signer, repo))
+            ]
+            if not times:
                 continue
+            authenticated = min(times)
             for line in _lines(note, skip_html=True) or []:
                 if match := DISPOSITION_LINE.fullmatch(line):
                     key = (url, match[1].casefold())
-                    dispositions[key] = max(dispositions.get(key, ""), edited(note))
+                    dispositions[key] = max(dispositions.get(key, ""), authenticated)
     return dispositions
 
 

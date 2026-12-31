@@ -110,7 +110,9 @@ def finding_data(delivery, finding):
     return {"delivery": delivery, "finding": link, "disposition_prefix": f"Finding addressed {link} — "}
 
 
-@pytest.mark.parametrize("change_to_first", [None, "finding", "receipt", "deleted"])
+@pytest.mark.parametrize(
+    "change_to_first", [None, "finding", "receipt", "deleted", "restored", "restored-legacy"]
+)
 def test_sequential_blocking_findings_keep_live_dispositions(tmp_path, change_to_first):
     lab = Lab(tmp_path)
     card = draft_review(lab, PR)
@@ -118,8 +120,19 @@ def test_sequential_blocking_findings_keep_live_dispositions(tmp_path, change_to
     sign_review(lab, PR, first)
     notes = lab.forge.pulls[PR]["comments_log"]
     first_review = notes[-1]
+    if change_to_first is None:
+        # A disposition already present at authentication can come from an edit.
+        first_review.update(created_at="2026-03-01T09:10:00Z", updated_at="2026-03-01T09:30:00Z")
     lab.act("Reviewer", "accept")
     assert approval_notice(lab) and not lab.forge.pulls[PR]["draft"]
+    if change_to_first == "restored-legacy":
+        # Older installations recorded the digest but no authenticated timestamp.
+        with lab.store.transaction() as tx:
+            tx.execute(
+                "UPDATE runs SET metrics=json_remove(metrics,?) WHERE card=?",
+                f'$.review_evidence."{PR}".review_at',
+                card,
+            )
 
     second = post_finding(lab, PR, PR)
     second["created_at"] = "2026-03-01T09:35:00Z"
@@ -129,13 +142,18 @@ def test_sequential_blocking_findings_keep_live_dispositions(tmp_path, change_to
     assert lab.forge.pulls[PR]["draft"] and not approval_notice(lab)
     assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [finding_data(PR, second)]
 
-    if change_to_first == "finding":
+    if change_to_first in {"finding", "restored", "restored-legacy"}:
+        first["body"] = first["body"].replace("unexpected dispatch", "unexpected dispatch after restart")
         first["updated_at"] = "2026-03-01T09:38:00Z"
-    elif change_to_first == "receipt":
+    if change_to_first == "receipt":
         first_review["body"] = first_review["body"].replace("leaves", "keeps")
     elif change_to_first == "deleted":
         notes.remove(first_review)
-    sign_review(lab, PR, second, at="2026-03-01T09:40:00Z")
+    elif change_to_first in {"restored", "restored-legacy"}:
+        original = first_review["body"]
+        first_review.update(body=original + "\n", updated_at="2026-03-01T09:39:00Z")
+        first_review.update(body=original, updated_at="2026-03-01T09:40:00Z")
+    sign_review(lab, PR, second, at="2026-03-01T09:41:00Z")
     lab.act("Reviewer", "accept")
     if change_to_first:
         assert lab.forge.pulls[PR]["draft"] and not approval_notice(lab)
@@ -156,6 +174,48 @@ def test_sequential_blocking_findings_keep_live_dispositions(tmp_path, change_to
     assert decisions.preview(scan) == {ISSUE: "confirm"}
     assert decisions.apply(replay.manager, scan, ISSUE) == "confirm"
     replay.manager.preflight(lab.board()[card])
+    if change_to_first is None:
+        assert lab.board()[card]["acceptance"]["pulls"][PR]["review_at"] == "2026-03-01T09:41:00Z"
+        first["body"] = first["body"].replace("unexpected dispatch", "unexpected dispatch after restart")
+        first["updated_at"] = "2026-03-01T10:05:00Z"
+        first_review["updated_at"] = "2026-03-01T10:10:00Z"
+        with pytest.raises(InvalidAgreement, match="Unanswered blocking findings"):
+            delivery_replay(lab).manager.preflight(lab.board()[card])
+
+
+def test_reselecting_a_restored_review_does_not_refresh_its_disposition(tmp_path):
+    lab = Lab(tmp_path)
+    draft_review(lab, PR)
+    finding = post_finding(lab, ISSUE, PR)
+    sign_review(lab, PR, finding)
+    review = lab.forge.pulls[PR]["comments_log"][-1]
+    lab.act("Reviewer", "accept")
+    assert approval_notice(lab)
+
+    finding["updated_at"] = "2026-03-01T09:38:00Z"
+    lab.reconcile_sources()
+    lab.engine.tick(timers=False)
+    reviewer = lab.active("Reviewer")
+    review["updated_at"] = "2026-03-01T09:40:00Z"
+    lab.act("Reviewer", "accept")
+    assert lab.forge.pulls[PR]["draft"] and not approval_notice(lab)
+    retry = lab.active("Reviewer")
+    assert retry["request"] != reviewer["request"]
+    assert retry["context"]["feedback"]["blocking_findings"] == [finding_data(PR, finding)]
+
+
+def test_live_edit_cannot_refresh_an_authenticated_pending_receipt(tmp_path):
+    lab = Lab(tmp_path)
+    draft_review(lab, PR)
+    finding = post_finding(lab, ISSUE, PR)
+    sign_review(lab, PR, finding)
+    review = lab.forge.pulls[PR]["comments_log"][-1]
+    request = lab.active("Reviewer")["request"]
+    lab.reply(request, "accept")
+    finding["updated_at"] = "2026-03-01T09:38:00Z"
+    review["updated_at"] = "2026-03-01T09:40:00Z"
+    assert lab.engine.collect(request)
+    assert lab.forge.pulls[PR]["draft"] and not approval_notice(lab)
 
 
 @pytest.mark.parametrize("source", [ISSUE, PR])
