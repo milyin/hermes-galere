@@ -65,7 +65,7 @@ def restart_pipeline(row, cfg, *, reopened=False):
 def queued(cfg, name, *, manual=False, target=None, position=None, revise=None):
     """Project a live queue position without copying the graph or its instructions."""
     if name not in cfg["pipelines"]:
-        raise Error(f"Pipeline {name} has waiting cards. Reassign them or rename it in Pipelines.")
+        raise FollowUp("project_waiting_pipeline", f"Pipeline {name} has waiting cards.")
     spec = cfg["pipelines"][name]
     pos = position or dict(
         active=name, state=target or spec["entry"], pipelines=cfg["pipelines"], steps=cfg["steps"]
@@ -74,7 +74,9 @@ def queued(cfg, name, *, manual=False, target=None, position=None, revise=None):
         # Keep the decision's revision route live until dispatch, including
         # handoffs, without changing the card's pipeline for future restarts.
         if spec["states"].get(revise, {}).get("wait") != "delivery":
-            raise Error(f"Reassign cards awaiting revision before removing decision {name} / {revise}.")
+            raise FollowUp(
+                "project_waiting_decision", f"Cards awaiting revision depend on decision {name} / {revise}."
+            )
         pos = flow.destination({**pos, "state": revise}, "revise")
     selection = {"input": spec.get("input", "task"), "active": pos["active"], "state": pos["state"]}
     selection["manual"] = manual
@@ -167,10 +169,12 @@ def reselect(tx, project, cfg):
         name = row["pipeline"] if manual else default_pipeline(cfg, kind)
         target = selected.get("target")
         if target and name in cfg["pipelines"] and target not in flow.starting_steps(cfg, name):
-            raise Error(f"Reassign the waiting card {row['title']} before removing its chosen step {target}.")
+            raise FollowUp("project_waiting_step", f"Pipeline {name} has a card waiting at step {target}.")
         fields = queued(cfg, name, manual=manual, target=target, revise=selected.get("revise"))
         if selected and fields["selection"]["input"] != kind:
-            raise Error(f"Keep the input type of {name} or reassign its waiting cards.")
+            raise FollowUp(
+                "project_waiting_input", f"The input type changed for pipeline {name} with waiting cards."
+            )
         if row["phase"] in {"invalid", "stalled", "blocked"}:
             fields.pop("phase")
         if any(row[key] != value for key, value in fields.items()):

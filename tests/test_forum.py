@@ -2,6 +2,7 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from unittest.mock import Mock
 
 import pytest
@@ -1132,6 +1133,60 @@ def test_shared_yaml_refusals_use_saved_guidance_and_preserve_safe_facts(tmp_pat
     revision = history.revision()
     workflow = saved["workflow"]
     settings = dict(project=lab.project, revision=revision)
+    malformed = []
+    for field in ("workers", "staff", "operations", "pipelines", "schedules"):
+        draft = documents._yaml().load(workflow)
+        draft[field] = []
+        malformed.append(
+            (dict(saved, workflow=documents._dump(draft)), "workflow.yaml", field, "Expected a mapping.")
+        )
+    for name, field, value, fact in (
+        ("workflow", "workers", {"draft_worker": []}, "Expected a mapping for each Worker."),
+        (
+            "workflow",
+            "workers",
+            {"draft_worker": {"app": "draft_alias"}},
+            "App assignments belong in project.yaml.",
+        ),
+        (
+            "workflow",
+            "pipelines",
+            {"draft_pipeline": {}},
+            "Expected pipeline definitions with a states mapping.",
+        ),
+        (
+            "workflow",
+            "pipelines",
+            {"draft_pipeline": {"states": {"draft_step": []}}},
+            "Expected a mapping for each position.",
+        ),
+        (
+            "workflow",
+            "pipelines",
+            {"draft_pipeline": {"states": {"draft_step": {"step": "draft_operation"}}}},
+            "Unsupported position key.",
+        ),
+        ("project", "worker_apps", [], "Expected a mapping."),
+        (
+            "project",
+            "worker_apps",
+            {"draft_worker": "draft_alias"},
+            "An entry refers to an undefined Worker.",
+        ),
+    ):
+        draft = documents._yaml().load(saved[name])
+        draft[field] = value
+        malformed.append((dict(saved, **{name: documents._dump(draft)}), name + ".yaml", field, fact))
+    for text, prefix, fact in (
+        ("[]\n", "Expected a mapping", "Expected a mapping at the document root."),
+        ("%YAML 1.1\n---\nversion: 9\n", "Expected YAML", "Expected YAML 1.2."),
+        (
+            workflow + "draft_anchor: &draft_value true\n",
+            "Line ",
+            "YAML anchors, aliases or tags are unsupported.",
+        ),
+    ):
+        malformed.append((dict(saved, workflow=text), "workflow.yaml", prefix, fact))
 
     def rejected(key, fact, **draft):
         reply = error("configure", **settings, **draft)
@@ -1180,6 +1235,12 @@ def test_shared_yaml_refusals_use_saved_guidance_and_preserve_safe_facts(tmp_pat
             files=saved,
             rename_pipelines={"develop": "build"},
         )
+        for files, label, field, fact in malformed:
+            response = error("configure", **settings, files=files)
+            assert response.startswith(f"{label} · {field}") and response.endswith(fact)
+            assert "draft_" not in response
+            if role == "RepairService":
+                assert error("documents", op="validate", **settings, files=files) == response
         for name, slot in (("staff_mention", "topic"), ("quiet_host", "example")):
             draft = dict(saved, workflow=workflow.replace("{{" + slot + "}}", "missing"))
             message = error("configure", **settings, files=draft)
@@ -1197,3 +1258,47 @@ def test_shared_yaml_refusals_use_saved_guidance_and_preserve_safe_facts(tmp_pat
         exact = json.loads(handler(dict(action="configure", data=dict(settings, files=saved))))
         assert exact == {"ok": True, "result": revision}
         assert history.revision() == revision and history.files() == saved
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_waiting_pipeline_save_uses_reserved_guidance_and_rolls_back(tmp_path, monkeypatch, role):
+    from galere.projects import History
+
+    lab = Lab(tmp_path)
+    card = lab.create(pipeline="develop")
+    scope = lab.project if role == "ProjectManager" else ""
+    member(lab, role, scope)
+    install_overrides(lab, project_waiting_pipeline="Reserved waiting-card advice")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    run = lab.active(role)["id"]
+    install_overrides(lab, project_waiting_pipeline="Current waiting-card advice")
+    lab.boot()
+    profile = member(lab, role, scope).profile
+    error = registered_error(lab, profile)
+    handler = registered_handler(lab, profile)
+    history = History(lab.store, lab.project)
+    saved = history.files()
+    config = lab.tool("configuration")
+    draft = deepcopy(config["config"])
+    draft["pipelines"]["build"] = draft["pipelines"].pop("develop")
+    draft["default_pipeline"] = "build"
+    settings = dict(project=lab.project, revision=config["revision"], config=draft)
+    monkeypatch.setenv("GALERE_STAFF_RUN", run)
+    for wording in ("Reserved", "Current"):
+        assert (
+            error("configure", **settings)
+            == f"Pipeline develop has waiting cards. {wording} waiting-card advice"
+        )
+        assert history.revision() == config["revision"] and history.files() == saved
+        assert history.git("status", "--short") == ""
+        assert lab.tool("configuration") == config
+        assert lab.board()[card]["pipeline"] == "develop" and not lab.board()[card]["snapshot"]
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    result = json.loads(
+        handler(
+            dict(action="configure", data=dict(settings, rename_pipeline={"from": "develop", "to": "build"}))
+        )
+    )
+    assert result["ok"] and result["result"] == history.revision() != config["revision"]
+    assert lab.board()[card]["pipeline"] == "build" and not lab.board()[card]["snapshot"]

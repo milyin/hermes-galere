@@ -91,10 +91,16 @@ class _Composer(Composer):
         self.depth += 1
         self.count += 1
         if self.depth > 40 or self.count > 150000:
-            raise Error("Reduce YAML nesting or the number of fields.")
+            limit = "40 levels of nesting" if self.depth > 40 else "150,000 YAML nodes"
+            raise ValidationFailure(
+                f"Line {event.start_mark.line + 1} · Exceeded {limit}.",
+                "Reduce YAML nesting or the number of fields.",
+            )
         if getattr(event, "anchor", None) is not None or getattr(event, "tag", None) is not None:
-            raise Error(
-                f"Line {event.start_mark.line + 1} · Use plain values without anchors, aliases or tags."
+            line = f"Line {event.start_mark.line + 1} · "
+            raise ValidationFailure(
+                line + "YAML anchors, aliases or tags are unsupported.",
+                line + "Use plain values without anchors, aliases or tags.",
             )
         result = super().compose_node(parent, index)
         self.depth -= 1
@@ -113,7 +119,9 @@ def _yaml():
 def _tree(value):
     if isinstance(value, dict):
         if not all(isinstance(k, str) for k in value):
-            raise Error("Use text keys. Put numeric or boolean names in quotes.")
+            raise ValidationFailure(
+                "YAML mapping keys must be text.", "Use text keys. Put numeric or boolean names in quotes."
+            )
         return {str(k): _tree(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_tree(v) for v in value]
@@ -123,7 +131,10 @@ def _tree(value):
         return value
     if isinstance(value, int):
         return int(value)
-    raise Error("Use text, integers, true, false or null. Quote dates and decimal values used as text.")
+    raise ValidationFailure(
+        "Unsupported YAML value type.",
+        "Use text, integers, true, false or null. Quote dates and decimal values used as text.",
+    )
 
 
 def prompt_resource(path):
@@ -192,9 +203,11 @@ def _load(name, text):
         yaml = _yaml()
         obj = yaml.load(text)
         if yaml.version and tuple(yaml.version) != (1, 2):
-            raise Error("Use YAML 1.2.")
+            raise ValidationFailure("Expected YAML 1.2.", "Use YAML 1.2.")
         if not isinstance(obj, dict):
-            raise Error("Start with a mapping of settings.")
+            raise ValidationFailure(
+                "Expected a mapping at the document root.", "Start with a mapping of settings."
+            )
         _check_version(name, obj)
         for key in obj:
             if key != "version" and key not in GROUPS[name]:
@@ -203,6 +216,8 @@ def _load(name, text):
         return obj, _tree(obj)
     except prompt_templates.FollowUp:
         raise
+    except ValidationFailure as exc:
+        raise ValidationFailure(f"{label} · {exc.fact}", f"{label} · {exc}") from None
     except Error as exc:
         raise ValidationFailure(f"{label} · Invalid YAML structure.", f"{label} · {exc}") from None
     except (
@@ -235,16 +250,33 @@ def defaults(name):
     return deepcopy(_values(name, installed(name)))
 
 
+def _structure(file, field, fact, explanation):
+    return ValidationFailure(f"{file}.yaml · {field} · {fact}", f"{file}.yaml · {explanation}")
+
+
 def _positions(pipelines, keys):
     if not isinstance(pipelines, dict):
-        raise Error("workflow.yaml · Supply named pipelines.")
+        raise _structure("workflow", "pipelines", "Expected a mapping.", "Supply named pipelines.")
+    internal_keys = set(keys.values()) - keys.keys()
     for name, spec in pipelines.items():
         if not isinstance(spec, dict) or not isinstance(spec.get("states"), dict):
-            raise Error(f"workflow.yaml · Supply positions under pipelines.{name}.states.")
+            raise _structure(
+                "workflow",
+                "pipelines",
+                "Expected pipeline definitions with a states mapping.",
+                f"Supply positions under pipelines.{name}.states.",
+            )
         for key, node in spec["states"].items():
-            if not isinstance(node, dict) or not set(node).isdisjoint(set(keys.values()) - set(keys)):
-                raise Error(f"workflow.yaml · Check {name} / {key}. Use operation, check or wait.")
-            spec["states"][key] = {keys.get(k, k): v for k, v in node.items()}
+            if isinstance(node, dict) and internal_keys.isdisjoint(node):
+                spec["states"][key] = {keys.get(k, k): v for k, v in node.items()}
+                continue
+            explanation = f"Check {name} / {key}. Use operation, check or wait."
+            fact = (
+                "Unsupported position key."
+                if isinstance(node, dict)
+                else "Expected a mapping for each position."
+            )
+            raise _structure("workflow", "pipelines.*.states", fact, explanation)
 
 
 def runtime(project, workflow):
@@ -254,13 +286,21 @@ def runtime(project, workflow):
     w.pop("version", None)
     for k in ("workers", "staff", "operations", "pipelines", "schedules"):
         if not isinstance(w.get(k), dict):
-            raise Error(f"workflow.yaml · Define {k} as a mapping.")
+            raise _structure("workflow", k, "Expected a mapping.", f"Define {k} as a mapping.")
     apps = p.pop("worker_apps", {})
-    if not isinstance(apps, dict) or apps.keys() - w["workers"].keys():
-        raise Error("project.yaml · Assign App aliases to existing Workers in worker_apps.")
+    app_help = "Assign App aliases to existing Workers in worker_apps."
+    if not isinstance(apps, dict):
+        raise _structure("project", "worker_apps", "Expected a mapping.", app_help)
+    if apps.keys() - w["workers"].keys():
+        raise _structure("project", "worker_apps", "An entry refers to an undefined Worker.", app_help)
+    worker_help = "Give each Worker a definition. Set App aliases in project.yaml."
     for name, worker in w["workers"].items():
-        if not isinstance(worker, dict) or "app" in worker:
-            raise Error("workflow.yaml · Give each Worker a definition. Set App aliases in project.yaml.")
+        if not isinstance(worker, dict):
+            raise _structure("workflow", "workers", "Expected a mapping for each Worker.", worker_help)
+        if "app" in worker:
+            raise _structure(
+                "workflow", "workers.*.app", "App assignments belong in project.yaml.", worker_help
+            )
         if name in apps:
             worker["app"] = apps[name]
     w["steps"] = w.pop("operations")
@@ -360,6 +400,8 @@ def _validate(roots, values):
             {k: _location(roots, k, v) for k, v in exc.fields.items()},
             facts={_field_path(roots, k) or k: v for k, v in exc.facts.items()},
         ) from None
+    except ValidationFailure:
+        raise
     except Error as exc:
         raise ValidationFailure(
             "Invalid project or workflow structure.", _location(roots, "config", str(exc))

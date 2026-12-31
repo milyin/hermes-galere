@@ -286,7 +286,9 @@ Use `repair_field` for an invalid repair title or evidence field, `repair_state_
 
 If a draft lacks its version, the validator reports the declaration matching its template keys. For example, a format 6 workflow with its original 104 keys needs `version: 6`. A workflow without a template section uses format 1. When the keys do not identify a format, the validator leaves the choice open. Edit `repair_version` and `repair_templates` for the two next steps. Validation never upgrades or saves a draft.
 
-Staff see the affected setting and validation fact, for example “workers.Developer.model · The model version has consecutive dots.” Operator screens keep their editing instructions. A rejected credential is never echoed.
+Staff see the affected setting and validation fact, for example “workflow.yaml · operations · Expected a mapping.” Operator screens keep their editing instructions. A rejected credential is never echoed.
+
+Removing a pipeline with waiting cards rejects the save and keeps the previous workflow. Edit `project_waiting_pipeline` for the retry advice. To rename the pipeline and move its waiting cards together, use the visual editor or pass the matching `rename_pipeline` mapping to `configure`.
 
 A failed automatic installation retains the candidate and its evidence. Edit `repair_rebuild` for build verification failures, `repair_release` for a release check in progress and `repair_changed` for a changed plugin. Galère also supplies `repair_retry_install` for a fresh installation attempt or `repair_retry_replacement` for a replacement. Keep `{{replaces}}` once in the latter so the tool identifies the original repair.
 

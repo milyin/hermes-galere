@@ -363,3 +363,11 @@ project_rename_pipeline: |-
   Submit one removed and one added pipeline with matching from and to values. Use rename_pipelines for a mapping.
 project_rename_pipelines: |-
   Rename each removed pipeline to a distinct new name and preserve its input.
+project_waiting_pipeline: |-
+  Reassign the waiting cards or rename the pipeline in Pipelines. With configure, supply the matching rename_pipeline or rename_pipelines mapping.
+project_waiting_decision: |-
+  Keep the decision or reassign cards awaiting revision before removing it.
+project_waiting_step: |-
+  Keep the starting step or reassign the waiting card before removing the step.
+project_waiting_input: |-
+  Keep the pipeline input type or reassign the waiting cards.
