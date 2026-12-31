@@ -33,7 +33,7 @@ _WORK_STOP = re.compile(
 )
 
 _INLINE_TAG = re.compile(r"<(/?)([a-z][a-z0-9-]*)\b", re.I)
-_INLINE_FORMAT = re.compile(r"</?(?:b|del|em|i|kbd|mark|s|small|strong|sub|sup)\s*>", re.I)
+_INLINE_FORMAT = re.compile(r"</?(?:b|del|em|i|kbd|mark|s|small|span|strong|sub|sup)\s*>", re.I)
 _INLINE_BREAK = re.compile(r"<br\s*/?>", re.I)
 _VOID_TAGS = {
     "area",
@@ -80,10 +80,15 @@ def _lines(item):
     return lines
 
 
-def _inline_text(children):
+def _inline_text(children, *, link_destinations):
     parts = []
     hidden_tag, depth = "", 0
+    in_link = False
     for child in children:
+        if in_link:
+            if child.type == "link_close":
+                in_link = False
+            continue
         if child.type == "html_inline":
             content = child.content
             tag = _INLINE_TAG.match(content)
@@ -98,7 +103,11 @@ def _inline_text(children):
                 if tag and not tag[1] and tag[2].casefold() not in _VOID_TAGS:
                     hidden_tag, depth = tag[2].casefold(), 1
         elif not depth:
-            if child.type == "text":
+            if link_destinations and child.type == "link_open":
+                # A declaration names the linked publication even if its label looks like a URL.
+                parts.append(child.attrGet("href") or "\ufffc")
+                in_link = True
+            elif child.type == "text":
                 parts.append(child.content)
             elif child.type in {"softbreak", "hardbreak"}:
                 parts.append("\n")
@@ -107,7 +116,7 @@ def _inline_text(children):
     return "".join(parts)
 
 
-def visible_text_blocks(body):
+def visible_text_blocks(body, *, link_destinations=False):
     """Read ordinary Markdown text without interpreting quoted or opaque content."""
     quoted = 0
     for block in MARKDOWN.parse(body):
@@ -116,7 +125,7 @@ def visible_text_blocks(body):
         elif block.type == "blockquote_close":
             quoted -= 1
         elif not quoted and block.type == "inline":
-            yield _inline_text(block.children)
+            yield _inline_text(block.children, link_destinations=link_destinations)
 
 
 def operator_stop(record, operator):

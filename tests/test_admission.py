@@ -2030,6 +2030,9 @@ def test_operator_stop_prevents_admission_dispatch_until_resolved(tmp_path, exis
         ("tracked_pr", False),
         ("external_issue", False),
         ("external_pr", False),
+        ("tracked_added_pr", False),
+        ("tracked_original_pr", False),
+        ("external_markdown_pr", False),
     ],
 )
 def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existing, location, merge):
@@ -2039,12 +2042,21 @@ def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existin
         land(lab, prerequisite)
         lab.tool("close", card=prerequisite)
         url, pr = ISSUE, PR
+        if location in {"tracked_added_pr", "tracked_original_pr"}:
+            lab.forge.pulls[OTHER] = item("external", OTHER, f"Refs {url}", state="open", merged=False)
+            if location == "tracked_added_pr":
+                pr = OTHER
+                lab.forge.issues[url]["body"] = f"Deliveries: {PR}, {OTHER}"
+            else:
+                lab.forge.issues[url]["body"] = f"Deliveries: {OTHER}"
     else:
         external(lab)
         for pull in lab.forge.pulls.values():
             pull.update(state="closed", merged=True)
         prerequisite = url = PAST
         pr = OTHER
+        if location == "external_markdown_pr":
+            lab.forge.issues[url]["body"] = f"Deliveries: [{DELIVERY}]({pr})"
     lab.forge.open(CHILD)
     lab.forge.issues[CHILD]["body"] = f"Blocked by {url}" + (". Wait for merge." if merge else "")
     if existing:
@@ -2060,7 +2072,11 @@ def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existin
             "Hold all work. Do not start the dependent task until I give new instructions.",
         )
     )
-    assert checked_action(lab) == "inconsistent"
+    stopped = Replay(lab)
+    assert checked_action(lab, stopped) == "inconsistent"
+    if location == "external_markdown_pr":
+        displayed = DELIVERY.removeprefix("https://github.com/").replace("/pull/", "/issues/")
+        assert stopped.reads[displayed + "/comments", 1] == 0
     if child := sources(lab).get(CHILD):
         assert child["waiting"] == [prerequisite]
     lab.boot()
@@ -2078,7 +2094,7 @@ def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existin
     assert checked_action(lab) == "inconsistent"
 
     comments.clear()
-    if location == "external_pr" and not merge:
+    if location.startswith("external") and location.endswith("pr") and not merge:
         # The explicit list identifies discussions, without changing the release rule.
         record.update(state="open", merged=False)
     assert checked_action(lab) in {"refresh", "intake"}
@@ -2175,6 +2191,8 @@ def test_external_after_review_ignores_incidental_delivery_links(tmp_path):
         "Hold all work. See <kbd>Esc</kbd>.",
         "Updated instructions<br />Hold <strong>all</strong> work.",
         "Hold all work. See <span hidden>this example</span>.",
+        "Hold <span>all work</span>.",
+        "<span>Hold all work.</span>",
     ],
 )
 def test_visible_work_stop_survives_inline_html(tmp_path, body):

@@ -112,15 +112,16 @@ def closure_problem(issue):
     return None
 
 
-def require_completed_discussions(manager, url, pulls=None):
+def require_completed_discussions(manager, url, pulls=(), *, include_listed=False):
     """Recheck the source and known delivery discussions before release."""
     issue = manager.gh.issue(url, verify_counts=True)
     if issue["state"] != "closed" or closure_problem(issue):
         raise Unavailable("The prerequisite completion changed while reading its discussion")
     if stop := publications.operator_stop(issue, manager.operator):
         raise Error("Resolve the prerequisite work stop at " + stop)
-    if pulls is None:
-        pulls = intake_requirements.listed_deliveries(manager, issue)
+    if include_listed:
+        # This is a stop check. Read current declarations alongside any accepted set.
+        pulls = dict.fromkeys((*pulls, *intake_requirements.listed_deliveries(manager, issue)))
     discussions = {}
     for link in pulls:
         discussion = manager.gh.pull(link, verify_counts=True)
@@ -151,7 +152,7 @@ def observe(manager, url, merge, pulls, heads):
         return problem
     targets = {repo["name"]: repo["branch"]}
     if not merge:
-        require_completed_discussions(manager, url)
+        require_completed_discussions(manager, url, include_listed=True)
         return dict(verified=True, targets=targets, status="Completed on GitHub")
     return observe_merges(manager, url, dict.fromkeys(pulls), heads, targets)
 

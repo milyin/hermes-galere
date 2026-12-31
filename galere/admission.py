@@ -173,7 +173,9 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                                     action=check.get("problem", "inconsistent"), reason=check["status"]
                                 )
                         else:
-                            issue_dependencies.require_completed_discussions(reader, source, accepted)
+                            issue_dependencies.require_completed_discussions(
+                                reader, source, accepted, include_listed=True
+                            )
                     except (Error, KeyError, TypeError) as exc:
                         detail = intake._problem(exc)
                         unresolved.append(parent["id"])

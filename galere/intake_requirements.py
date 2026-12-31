@@ -200,7 +200,7 @@ def _delivery_list(manager, issue, *, optional):
                 continue
             lines = (
                 line
-                for block in publications.visible_text_blocks(item.get("body") or "")
+                for block in publications.visible_text_blocks(item.get("body") or "", link_destinations=True)
                 for line in block.splitlines()
             )
         else:
