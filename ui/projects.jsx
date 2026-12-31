@@ -167,15 +167,15 @@ export function Projects() {
           />
         ) : <Empty>No projects match these filters.</Empty>}
       </Panel>
-      {state.notices.length > 0 && <Decisions />}
+      {state.notices.length > 0 && <Decisions onFocus={onListFocus} />}
     </>
   )
 }
 
-export function Decisions({ scoped = false }) {
+export function Decisions({ scoped = false, onFocus }) {
   const { state, project, select, open } = useApp()
   return (
-    <Panel name="Needs your decision" sub="Across all projects">
+    <Panel name="Needs your decision" sub="Across all projects" onFocus={onFocus}>
       {state.notices.map((n) => {
         const other = state.projects.find((x) => x.id === n.project)
         return (

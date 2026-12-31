@@ -1,4 +1,4 @@
-const GALERE_BUILD = "d1a16de45501a576";
+const GALERE_BUILD = "6b3352920509a31b";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -437,8 +437,8 @@ function ImportKey({ appId, onSaved, imported = false }) {
 function Heading({ name, note, children }) {
   return /* @__PURE__ */ React.createElement("div", { className: "gl-heading" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", null, name), note && /* @__PURE__ */ React.createElement("p", null, note)), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, children));
 }
-function Panel({ name, action, children, sub }) {
-  return /* @__PURE__ */ React.createElement("section", { className: "gl-panel" }, name && /* @__PURE__ */ React.createElement("div", { className: "gl-panel-title" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", null, name), sub && /* @__PURE__ */ React.createElement("p", null, sub)), action), children);
+function Panel({ name, action, children, sub, onFocus }) {
+  return /* @__PURE__ */ React.createElement("section", { className: "gl-panel", onFocus }, name && /* @__PURE__ */ React.createElement("div", { className: "gl-panel-title" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", null, name), sub && /* @__PURE__ */ React.createElement("p", null, sub)), action), children);
 }
 function Empty({ children }) {
   return /* @__PURE__ */ React.createElement("div", { className: "gl-empty" }, children);
@@ -2134,11 +2134,11 @@ function Projects() {
       columns,
       activate: visit
     }
-  ) : /* @__PURE__ */ React6.createElement(Empty, null, "No projects match these filters.")), state.notices.length > 0 && /* @__PURE__ */ React6.createElement(Decisions, null));
+  ) : /* @__PURE__ */ React6.createElement(Empty, null, "No projects match these filters.")), state.notices.length > 0 && /* @__PURE__ */ React6.createElement(Decisions, { onFocus: onListFocus }));
 }
-function Decisions({ scoped = false }) {
+function Decisions({ scoped = false, onFocus }) {
   const { state, project, select, open } = useApp();
-  return /* @__PURE__ */ React6.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
+  return /* @__PURE__ */ React6.createElement(Panel, { name: "Needs your decision", sub: "Across all projects", onFocus }, state.notices.map((n) => {
     const other = state.projects.find((x) => x.id === n.project);
     return /* @__PURE__ */ React6.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React6.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React6.createElement("span", { className: "gl-eyebrow" }, projectName(state, n.project), " \xB7 ", n.kind, n.card_name && " \xB7 " + n.card_name, n.decision_read != null && (n.decision_read ? " \xB7 Read" : " \xB7 Unread")), /* @__PURE__ */ React6.createElement("h4", null, n.title), /* @__PURE__ */ React6.createElement(DeliveryChecks, { results: n.ci, compact: true }), n.kind === "proposal" && /* @__PURE__ */ React6.createElement("p", null, "Reply on the issue to approve the plan, ask a question or suggest changes."), /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React6.createElement(Link, { url: n.url }, n.kind === "proposal" ? "Read proposal and reply" : n.kind === "approval" ? "Review result" : "Open source"), n.card && /* @__PURE__ */ React6.createElement(
       "button",
@@ -3433,6 +3433,8 @@ function Objectives() {
 }
 function Overview() {
   const { state, project, open, go } = useApp();
+  const timeline = useRef6();
+  const onDecisionFocus = useFocusFallback(timeline);
   const cards = state.cards;
   const forum = state.project_forum;
   const showForum = (topic) => go("Forum", {
@@ -3450,11 +3452,19 @@ function Overview() {
       action: /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => showForum() }, "View in Forum \xB7 ", forum.open + forum.closed_unread)
     },
     /* @__PURE__ */ React9.createElement(Topics, { rows: forum.rows, compact: true, choose: showForum })
-  ), /* @__PURE__ */ React9.createElement(Objectives, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React9.createElement(Decisions, { scoped: true }), /* @__PURE__ */ React9.createElement(
+  ), /* @__PURE__ */ React9.createElement(Objectives, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React9.createElement(Decisions, { scoped: true, onFocus: onDecisionFocus }), /* @__PURE__ */ React9.createElement(
     Panel,
     {
       name: "In progress",
-      action: /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => go("Stats", { project: project.id }) }, "Timeline \u2192")
+      action: /* @__PURE__ */ React9.createElement(
+        "button",
+        {
+          ref: timeline,
+          className: "gl-text-btn",
+          onClick: () => go("Stats", { project: project.id })
+        },
+        "Timeline \u2192"
+      )
     },
     /* @__PURE__ */ React9.createElement(Runs, { runs: active }),
     background.map((op) => /* @__PURE__ */ React9.createElement("div", { className: "gl-line", key: op.id }, /* @__PURE__ */ React9.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React9.createElement("strong", null, operationName(op.action, op.role)), /* @__PURE__ */ React9.createElement("p", null, op.steps.at(-1)?.name, " \xB7 ", age(state.now - op.start))), /* @__PURE__ */ React9.createElement(LogLink, { action: op.action, trace: op.trace }))),

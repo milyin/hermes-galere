@@ -612,6 +612,8 @@ function Objectives() {
 }
 export function Overview() {
   const { state, project, open, go } = useApp()
+  const timeline = useRef()
+  const onDecisionFocus = useFocusFallback(timeline)
   const cards = state.cards
   const forum = state.project_forum
   const showForum = (topic) =>
@@ -651,11 +653,15 @@ export function Overview() {
       )}
       <Objectives />
       <div className="gl-two">
-        <Decisions scoped />
+        <Decisions scoped onFocus={onDecisionFocus} />
         <Panel
           name="In progress"
           action={
-            <button className="gl-text-btn" onClick={() => go('Stats', { project: project.id })}>
+            <button
+              ref={timeline}
+              className="gl-text-btn"
+              onClick={() => go('Stats', { project: project.id })}
+            >
               Timeline →
             </button>
           }
