@@ -519,28 +519,35 @@ class Manager:
         return self._find_signed(self._authors(row, role), role, repo, items)
 
     @staticmethod
-    def _find_signed(authors, role, repo, items):
+    def _find_signed(authors, role, repo, items, *, head=None):
         for item in sorted(items, key=edited, reverse=True):
             if item.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}:
+                continue
+            commit = item.get("commit_id")
+            if head and (commit != head if commit else head not in (item.get("body") or "")):
                 continue
             if any(signed_by(item, cfg, repo) for cfg in authors):
                 return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
 
-    def _find_review(self, authors, url, pull, notes):
-        """Use GitHub's review commit or the signed comment's designated head line."""
+    def _signed_reviews(self, authors, url, pull, notes):
+        """Read signed review publications newest first."""
         if (pull.get("html_url") or "").casefold() != url.casefold():
             raise InvalidAgreement("The reviewed delivery changed.")
         repo = reference(self.cfg, url, "pull")[0]["name"]
-        # Do not fall back to an older matching review when the latest signed
-        # publication identifies a different revision. GitHub lists oldest first.
         for note in sorted(reversed(notes), key=edited, reverse=True):
-            author = next((cfg for cfg in authors if signed_by(note, cfg, repo)), None)
-            if author:
-                try:
-                    return publications.review_reference(self.cfg, pull, note, author)
-                except Error:
+            for author in authors:
+                if signed_by(note, author, repo):
+                    yield note, author
                     break
+
+    def _find_review(self, authors, url, pull, notes):
+        """Require the latest signed review publication to identify the current commit."""
+        for note, author in self._signed_reviews(authors, url, pull, notes):
+            try:
+                return note, publications.review_reference(self.cfg, pull, note, author)
+            except Error:
+                break
         raise InvalidAgreement("A signed Reviewer publication for this deliverable is missing")
 
     def developer_reference(self, row, pull, expected=None):
@@ -878,7 +885,7 @@ class Manager:
                 notes = pull["comments_log"] + pull["reviews"]
                 if restarted:
                     self._prior_delivery(restarted, url, pull, links, existing)
-                reviews[url] = self._find_review(
+                note, review = self._find_review(
                     [run["config"]], url, pull, new_publications(notes, existing)
                 )
             except InvalidAgreement as exc:
@@ -886,9 +893,8 @@ class Manager:
             scope = delivery.get("delivery_scopes", {}).get(url, {})
             description = roadmap.scope_revision(pull)
             pushed = None
-            review = reviews[url]
+            reviews[url] = review
             if run["context"].get("conflict"):
-                note = next(n for n in notes if n["html_url"] == review["review"])
                 pushed = self.gh.head_pushed_at(pull)
                 signed = note.get("submitted_at") or note.get("created_at")
                 if pushed != (original or {}).get("pushes", {}).get(url) or (
@@ -1348,12 +1354,26 @@ class Manager:
             for n in independent
             if n.get("html_url") == record["review"] and digest(n) == record["review_digest"]
         ]
-        if self._find_review(authors, url, pull, signed)["head"] != record["head"]:
+        saved, proof = self._find_review(authors, url, pull, signed)
+        if proof["head"] != record["head"]:
             raise InvalidAgreement("The independently reviewed revision changed.")
-        if not historical:
-            # A newer signed withdrawal or review of a different head can invalidate
-            # the saved assessment even while the original publication remains intact.
-            self._find_review(authors, url, pull, independent)
+        if historical:
+            return
+
+        for note, reviewer in self._signed_reviews(authors, url, pull, independent):
+            if note == saved:
+                return
+            try:
+                current = publications.review_reference(self.cfg, pull, note, reviewer)
+            except Error:
+                break
+            if note.get("state") == "APPROVED" and note["body"].strip() == reviewer["signature"]:
+                return
+            # Repeating the accepted text adds no decision. Keep looking for
+            # intervening feedback that needs a fresh accepted review.
+            if actor(note) != actor(saved) or current["review_digest"] != proof["review_digest"]:
+                break
+        raise InvalidAgreement("Check the newer signed Reviewer feedback before continuing.")
 
     def preflight(self, row, *, review=None, retained_drafts=False):
         """Return the exact live PRs covered by the current operator agreement."""

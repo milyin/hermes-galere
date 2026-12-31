@@ -11,7 +11,7 @@ from .fake import HEAD, ISSUE, PR, Lab, item
 from .queue_fixture import REPO, Repo
 from .test_approval_conflicts import review
 from .test_intake import Replay
-from .test_manager import deliver, intake, operator_comment
+from .test_manager import A, B, deliver, intake, operator_comment
 from .test_steps import transitions
 
 
@@ -316,6 +316,65 @@ def test_delegated_reviewer_and_withdrawal_before_queue_execution(tmp_path, monk
         item("operator", PR + "#discussion_r21", "Hold until tomorrow")
     )
     assert_queue_stops(lab, card, run, replay, monkeypatch)
+
+
+@pytest.mark.parametrize(
+    "kind", ["comment", "formal_comment", "approval_with_feedback", "approval", "repeat"]
+)
+@pytest.mark.parametrize("stage", ["decision", "preflight"])
+def test_same_head_later_reviewer_feedback_requires_judgment(tmp_path, kind, stage):
+    lab = Lab(
+        tmp_path,
+        apps=dict(default=A, review=B),
+        resources=[dict(type="github_repository", name=REPO, identities={"Reviewer": "review"})],
+    )
+    card = deliver(lab)
+    pull = lab.forge.pulls[PR]
+    saved = pull["comments_log"][0]
+    saved["created_at"] = "2026-03-01T09:30:00Z"
+    signature = saved["body"].splitlines()[-1]
+    reviewer = saved["user"]["login"]
+    assert reviewer == "review[bot]"
+    lab.forge.approve()
+    replay = delivery_replay(lab)
+    if stage == "preflight":
+        assert route(replay) == "confirm"
+
+    text = "Changes requested. I withdraw my acceptance."
+    later = "2026-03-01T11:00:00Z"
+    if kind in {"comment", "repeat"}:
+        body = text + "\n" + saved["body"] if kind == "comment" else saved["body"]
+        pull["comments_log"].append(item(reviewer, PR + "#issuecomment-2", body, created_at=later))
+    else:
+        body = signature if kind == "approval" else text + "\n" + signature
+        state = "COMMENTED" if kind == "formal_comment" else "APPROVED"
+        pull["reviews"].append(
+            item(reviewer, PR + "#pullrequestreview-2", body, state=state, commit_id=HEAD, submitted_at=later)
+        )
+
+    lab.boot()
+    replay = delivery_replay(lab)
+    # The fixture normally timestamps all formal reviews at 10:00.
+    if kind not in {"comment", "repeat"}:
+        pull["reviews"][-1]["submitted_at"] = later
+    allowed = kind in {"repeat", "approval"}
+    if stage == "decision":
+        assert decisions.preview(replay.scan()) == {ISSUE: "confirm" if allowed else "judgment"}
+        if allowed:
+            assert route(replay) == "confirm"
+        else:
+            assert route(replay) == "judgment"
+            with pytest.raises(InvalidAgreement, match="newer signed Reviewer feedback"):
+                replay.manager.confirm(dict(card=card))
+            assert not lab.board()[card]["acceptance"]
+            return
+    row = lab.board()[card]
+    assert row["acceptance"]["pulls"][PR]["review"] == saved["html_url"]
+    if allowed:
+        replay.manager.preflight(row)
+    else:
+        with pytest.raises(InvalidAgreement, match="newer signed Reviewer feedback"):
+            replay.manager.preflight(row)
 
 
 def assert_queue_stops(lab, card, run, replay, monkeypatch):

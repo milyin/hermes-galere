@@ -158,7 +158,7 @@ Publish draft A, push B and review B with a comment that mentions A in a compari
 
 Return a blocked Worker reason with and without the issue list’s leading bullet. Keep the rest of the line identical. After both deliveries land, the same session resumes once. An extra request for credentials keeps the Worker blocked.
 
-Keep the original signed review and add a newer signed change request, withdrawal or assessment of a different head. The existing child waits after reboot and a newly discovered child stays out of intake. A new review of the current head permits dispatch. A formal approval of that head also preserves eligibility.
+Keep the original signed review and add a newer change request, withdrawal or assessment of a different head. Include the current SHA in the withdrawal comment or submit it as a formal comment on that commit. The existing child waits after reboot, a newly discovered child stays out of intake and queue preflight stops. Reposting the identical earlier comment leaves intervening feedback unresolved. A fresh Reviewer acceptance or a signed formal approval without additional instructions restores eligibility.
 
 After the Worker resumes, repeat the same prerequisite reply with a different bullet or line order. Preview and application both identify a repeated blocker, with one retry event and no second dispatch. The complete-reason check still holds work when the reply includes a separate request.
 

@@ -10,7 +10,7 @@ from . import test_planning
 from .fake import HEAD, ISSUE, PR, Lab, item, project
 from .test_cards import change
 from .test_intake import RESOURCES, SECOND, Replay
-from .test_manager import DELIVERY, OTHER, PAST, A, B, deliver, land
+from .test_manager import DELIVERY, OTHER, PAST, A, B, deliver, land, start_review_again
 
 CHILD = ISSUE + "2"
 CLIENT = ISSUE + "3"
@@ -1743,7 +1743,10 @@ def test_manual_graph_change_invalidates_scan(tmp_path):
 
 
 @pytest.mark.parametrize("existing", [False, True])
-@pytest.mark.parametrize("later", ["changes", "withdrawal", "other_head", "approval"])
+@pytest.mark.parametrize(
+    "later",
+    ["changes", "withdrawal", "comment_with_head", "formal_comment", "other_head", "repeat", "approval"],
+)
 def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
     lab = Lab(
         tmp_path,
@@ -1762,20 +1765,27 @@ def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
     reviewer = saved["user"]["login"]
     assert reviewer == "review[bot]"
     newer = "2026-03-01T11:00:00Z"
-    if later in {"changes", "approval"}:
-        state = "APPROVED" if later == "approval" else "CHANGES_REQUESTED"
+    withdrawal = "Changes requested. I withdraw my acceptance."
+    if later in {"changes", "formal_comment", "approval"}:
+        state = {"approval": "APPROVED", "changes": "CHANGES_REQUESTED", "formal_comment": "COMMENTED"}[later]
+        body = withdrawal + "\n" + signature if later == "formal_comment" else signature
         pull["reviews"].append(
             item(
                 reviewer,
                 PR + "#pullrequestreview-1",
-                signature,
+                body,
                 state=state,
                 commit_id=HEAD,
                 submitted_at=newer,
             )
         )
     else:
-        body = "I withdraw my assessment." if later == "withdrawal" else "b" * 40
+        body = {
+            "withdrawal": withdrawal,
+            "comment_with_head": withdrawal + "\n" + HEAD,
+            "other_head": "b" * 40,
+            "repeat": HEAD,
+        }[later]
         notes.append(item(reviewer, PR + "#issuecomment-2", body + "\n" + signature, created_at=newer))
     if not existing:
         lab.forge.open(CHILD)
@@ -1783,14 +1793,30 @@ def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
     action = checked_action(lab)
     lab.boot()
     lab.engine.tick()
-    if later != "approval":
+    if later not in {"approval", "repeat"}:
         assert action == "inconsistent"
         assert not lab.pending
         if existing:
             assert sources(lab)[CHILD]["waiting"] == [parent]
         else:
             assert CHILD not in sources(lab)
-        notes.append(item(reviewer, PR + "#issuecomment-3", saved["body"], created_at="2026-03-01T11:30:00Z"))
+        if later == "comment_with_head":
+            notes.append(
+                item(reviewer, PR + "#issuecomment-3", saved["body"], created_at="2026-03-01T11:15:00Z")
+            )
+            assert checked_action(lab) == "inconsistent"
+            lab.engine.tick()
+            assert not lab.pending
+            review = start_review_again(lab, parent)
+            lab.forge.report(review)
+            notes[-1]["body"] = "The requested checks passed.\n" + notes[-1]["body"]
+            notes[-1]["created_at"] = "2026-03-01T11:30:00Z"
+            lab.reply(review["request"], "accept", links=dict(task=ISSUE, delivery=PR))
+            lab.engine.reconcile()
+        else:
+            notes.append(
+                item(reviewer, PR + "#issuecomment-3", saved["body"], created_at="2026-03-01T11:30:00Z")
+            )
         assert checked_action(lab) == ("refresh" if existing else "intake")
         lab.engine.tick()
     assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]

@@ -242,14 +242,9 @@ def _source(manager, case, row, heads):
 def _explicit_publications(manager, row, pull, receipt):
     """Only explicit declarations can bypass Manager interpretation of prose."""
     reviewers = manager._authors(row, "Reviewer")
-    if not reviewers:
-        return None
     notes = pull["comments_log"] + pull["reviews"]
-    review = next((n for n in notes if n["html_url"] == receipt["review"]), None)
-    if not review:
-        return None
     try:
-        publications.review_reference(manager.cfg, pull, review, reviewers[0])
+        manager._verify_signed_review(reviewers, pull["html_url"], pull, notes, receipt)
         return manager.developer_reference(row, pull)
     except Error:
         return None
