@@ -20,16 +20,18 @@ import {
 } from './pipeline-draft.mjs'
 import { Designer } from './pipeline-fields'
 import { Library, NewStep } from './pipeline-library'
+import { InstructionPreview } from './instruction-preview'
 import { StepList } from './pipeline-steps'
 
 // The whole page is a single Git edit. A handoff can refer to an unsaved copy
 // and a new step may be used in several pipelines before it is committed.
-const tabs = ['Team', 'Operations', 'Pipelines', 'Schedules', 'workflow.yaml']
+const tabs = ['Team', 'Operations', 'Pipelines', 'Schedules', 'Instructions', 'workflow.yaml']
 const pages = {
   Team: 'team',
   Operations: 'steps',
   Pipelines: 'pipeline',
   Schedules: 'schedules',
+  Instructions: 'instructions',
   'workflow.yaml': 'yaml',
 }
 function identities(cfg) {
@@ -74,6 +76,7 @@ function UpdateNotice({ editor, open }) {
 export function Workflow() {
   const {
     project,
+    go,
     state: { catalog, cards },
     destination,
     pipelineSelection,
@@ -81,6 +84,12 @@ export function Workflow() {
   } = useApp()
   const [view, choose] = useState(() => {
     const last = pipelineSelection.current.get(project.id)
+    if (destination?.instructionSource) {
+      const { group, key } = destination.instructionSource
+      if (group === 'Operations') return { page: 'steps', kind: 'step', id: key }
+      if (group === 'Schedules') return { page: 'schedules', instruction: { group, key } }
+      return { page: 'team', instruction: { group, key } }
+    }
     if (destination?.pipeline) return { pipe: destination.pipeline }
     if (destination !== 'workflow.yaml' && Object.hasOwn(pages, destination)) return { page: pages[destination] }
     return last || { page: 'team' }
@@ -214,9 +223,27 @@ export function Workflow() {
     )
   }
   const canAdd = Object.keys(d.pipelines).length < 64
+  const draftConfig = (library || page === 'instructions') && materialize(d, cfg).config
+  const openInstructionSource = (group, key) => {
+    if (group === 'Operations') {
+      const entry = Object.keys(d.steps).find((id) => display(d.steps[id]) === key)
+      show({ page: 'steps', kind: 'step', id: entry }, '.gl-definition textarea')
+    } else if (group === 'Schedules') {
+      show({ page: 'schedules', instruction: { group, key } })
+    } else if (group === 'Project settings') {
+      go('Project', 'General')
+    } else if (group === 'installation') {
+      go('Settings', { instruction: key })
+    } else {
+      show({ page: 'team', instruction: { group, key } })
+    }
+  }
   const model = {
     d,
     cfg,
+    draftConfig,
+    openInstructionSource,
+    stale: editor.stale,
     revision,
     catalog,
     pipe,
@@ -277,9 +304,16 @@ export function Workflow() {
           {editor.raw ? (
             <YamlEditor editor={editor} />
           ) : page === 'team' ? (
-            <Team workflow={workflow} />
+            <Team workflow={workflow} instruction={view.instruction} />
+          ) : page === 'instructions' ? (
+            <Panel name="Review instructions" sub="Choose a workflow version and a simulated turn to see the instructions in the order Galère sends them.">
+              <div className="gl-pad">
+                <InstructionPreview draft={draftConfig} draftRevision={revision} stale={editor.stale}
+                  open={openInstructionSource} />
+              </div>
+            </Panel>
           ) : page === 'schedules' ? (
-            <Schedules workflow={workflow} />
+            <Schedules workflow={workflow} instruction={view.instruction} />
           ) : (
             <>
               <Heading

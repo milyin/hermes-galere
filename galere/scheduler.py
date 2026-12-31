@@ -937,9 +937,7 @@ class Scheduler:
                     if key not in ("Technician", "RepairService", "forum")
                 }
                 if review:
-                    agent["cron_prompt"] = prompt_templates.installed(
-                        texts, "repair_review", repair=review, read_id=review, replaces=review
-                    )
+                    agent["cron_prompt"] = prompts.repair_review(texts, review)
         if local:
             context["installation_templates"] = prompt_templates.local_instructions(self.store.root)
         if project:

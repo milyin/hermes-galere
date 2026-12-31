@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { Button, Doc, Input, Problem, Tag, useApp, copy } from './common'
+import { InstructionPreview } from './instruction-preview'
 import { useDesigner } from './pipeline-fields'
 import {
-  definitionOf,
   display,
   entries,
   fresh,
@@ -223,52 +223,18 @@ function Builtin({ id, kind, refs }) {
 }
 
 function Preview({ id }) {
-  const { d, cfg } = useDesigner()
-  const { read, project } = useApp()
-  const [preview, set] = useState()
+  const { d, cfg, draftConfig, revision, stale, openInstructionSource } = useDesigner()
   const problem = stepError(d, cfg, id)
-  const payload = problem
-    ? null
-    : {
-        project: project.id,
-        definition: definitionOf(d.steps[id]),
-        worker_config: cfg.workers[d.steps[id].worker],
-        prompt_templates: cfg.prompt_templates ?? null,
-      }
-  const fingerprint = JSON.stringify([payload, cfg.workers[d.steps[id].worker]?.prompt])
-  useEffect(() => {
-    if (!payload) return
-    let cancelled = false
-    const handle = setTimeout(() => {
-      read('preview', payload)
-        .then((info) => {
-          if (!cancelled) set({ fingerprint, prompt: info.instructions })
-        })
-        .catch((e) => {
-          if (!cancelled) set({ fingerprint, error: e.message })
-        })
-    }, 200)
-    return () => {
-      cancelled = true
-      clearTimeout(handle)
-    }
-  }, [fingerprint])
-  return (
-    <section className="gl-preview gl-stack" aria-label="Prompt preview">
-      <p>
-        This draft assumes eligible choices wait for resolution. Check the actual routes in Pipelines.{' '}
-        Galère adds project instructions, card links and the reply format at run time.
-      </p>
-      {problem ? (
-        <Problem>{problem.message}</Problem>
-      ) : preview?.fingerprint !== fingerprint ? (
-        <p role="status">Rendering the prompt…</p>
-      ) : preview.error ? (
-        <Problem>{preview.error}</Problem>
-      ) : (
-        <pre tabIndex={0}>{preview.prompt}</pre>
-      )}
-    </section>
+  return problem ? (
+    <Problem>{problem.message}</Problem>
+  ) : (
+    <InstructionPreview
+      operation={display(d.steps[id])}
+      draft={draftConfig}
+      draftRevision={revision}
+      stale={stale}
+      open={openInstructionSource}
+    />
   )
 }
 

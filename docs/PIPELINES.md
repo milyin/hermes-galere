@@ -165,6 +165,10 @@ The example allows at most one busy logical CPU across the host, equivalent to 1
 
 This option is available on Worker choices that require only `reason`, have no publication check and lead to **Wait for resolution**. Keep operator questions and missing prerequisites separate. Scheduled jobs and merge queues have their own rules.
 
+## Review a complete prompt
+
+Choose **Workflow → Instructions** to inspect a draft or the saved workflow. Select a Worker position for its actual reply choices and conditional instructions. For an already-started card, open **Pipeline → Review captured instructions**. [Review instructions before a run](CONFIGURATION.md#review-instructions-before-a-run) covers Staff turns, Ollama tools and how to find each prompt source.
+
 ## Test a reply
 
 Choose **Test reply** beside a Worker in the diagram, then choose a **Sample choice**. Inspect the example and choose **Check reply**. For the testing step above, use this reply at `develop`.

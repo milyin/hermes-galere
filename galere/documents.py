@@ -138,9 +138,17 @@ def _tree(value):
 
 
 def prompt_resource(path):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeError:
+        raise Error(f"{path.name} · Invalid Staff prompt YAML.") from None
+    return parse_prompt_resource(text, path.name)
+
+
+def parse_prompt_resource(text, name):
     """Apply the workflow size, secret, duplicate, anchor and tag checks to Staff resources."""
     try:
-        text = checked(path.read_text(encoding="utf-8"))
+        text = checked(text)
         result = _yaml().load(text)
         if not isinstance(result, dict):
             raise Error("Supply a mapping of named Staff prompts.")
@@ -150,7 +158,7 @@ def prompt_resource(path):
             checked(value)
         return values
     except Error as exc:
-        raise Error(f"{path.name} · {exc}") from None
+        raise Error(f"{name} · {exc}") from None
     except (
         YAMLError,
         ValueError,
@@ -161,7 +169,7 @@ def prompt_resource(path):
         OverflowError,
         AssertionError,
     ):
-        raise Error(f"{path.name} · Invalid Staff prompt YAML.") from None
+        raise Error(f"{name} · Invalid Staff prompt YAML.") from None
 
 
 def _check_version(name, obj):

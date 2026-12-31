@@ -31,6 +31,7 @@ import { projectOptions } from './lists'
 import { Cron, Team, validName } from './configuration'
 import { useDocument, SaveBar } from './document-draft'
 import { YamlEditor } from './yaml-editor'
+import { InstallationInstructions } from './instruction-preview'
 import { Updates } from './updates'
 import { Prerequisites, ProjectChecks, projectReady } from './prerequisites'
 import {
@@ -65,7 +66,7 @@ const globalTabs = ['System', 'Services', 'GitHub', 'Repairs', 'Updates', 'Devel
 export function Settings() {
   const { state, selection, destination, guard, defaultProfile } = useApp()
   const [section, show] = useState(
-    destination?.repair ? 'Repairs' : globalTabs.includes(destination) ? destination : 'System',
+    destination?.repair ? 'Repairs' : destination?.instruction ? 'Services' : globalTabs.includes(destination) ? destination : 'System',
   )
   const scope =
     section === 'Repairs' && !defaultProfile
@@ -88,7 +89,12 @@ export function Settings() {
           <Limits />
         </>
       )}
-      {section === 'Services' && <Team installation />}
+      {section === 'Services' && (
+        <>
+          <Team installation />
+          {defaultProfile && <InstallationInstructions destination={destination?.instruction} />}
+        </>
+      )}
       {section === 'GitHub' && <GitHubSettings />}
       {section === 'Repairs' && (
         <>

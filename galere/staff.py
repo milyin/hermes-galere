@@ -111,18 +111,8 @@ def resolve():
     return Service(store), staff
 
 
-def register_tool(ctx, resolver=resolve):
-    def handler(args, **kwargs):
-        return handle(args, resolver)
-
-    # Hermes registers a static schema per process. Keep registration available
-    # even when an installation is being set up or its database is unavailable.
-    try:
-        service, profile = resolver()
-        texts = _tools(service.store, profile) if profile else prompt_templates.installation()
-    except (OSError, Error, sqlite3.Error):
-        texts = prompt_templates.installation()
-    schema = {
+def tool_schema(texts):
+    return {
         "name": "galere_staff",
         "description": installed(texts, "tool_description"),
         "parameters": {
@@ -134,8 +124,21 @@ def register_tool(ctx, resolver=resolve):
             "required": ["action"],
         },
     }
+
+
+def register_tool(ctx, resolver=resolve):
+    def handler(args, **kwargs):
+        return handle(args, resolver)
+
+    # Hermes registers a static schema per process. Keep registration available
+    # even when an installation is being set up or its database is unavailable.
+    try:
+        service, profile = resolver()
+        texts = _tools(service.store, profile) if profile else prompt_templates.installation()
+    except (OSError, Error, sqlite3.Error):
+        texts = prompt_templates.installation()
     ctx.register_tool(
-        name="galere_staff", toolset="galere", schema=schema, handler=handler, check_fn=available
+        name="galere_staff", toolset="galere", schema=tool_schema(texts), handler=handler, check_fn=available
     )
 
 
@@ -180,19 +183,31 @@ def _help(store, profile, actions, *, review=None):
         if reserved is not None
         else prompt_templates.interactive(store.root)[0]
     )
-    if profile["project"]:
-        managers = _manager_texts(store, profile, reserved)
+    managers = _manager_texts(store, profile, reserved) if profile["project"] else None
+    return action_help(role, actions, texts, managers=managers, repair=review and review["repair"])
+
+
+def action_help(role, actions, texts, *, managers=None, repair=None):
     result = {}
     for action in actions:
         if action in COMMON:
             result[action] = installed(texts, help_key(action))
-        elif review and action == "repairs":
-            result[action] = installed(texts, "repair_read", repair=review["repair"])
-        elif profile["project"]:
+        elif repair and action == "repairs":
+            result[action] = installed(texts, "repair_read", repair=repair)
+        elif managers is not None:
             result[action] = prompt_templates.render(managers, help_key(action, role))
         else:
             result[action] = installed(texts, help_key(action, role))
     return result
+
+
+def first_read(role, *, topic=None, repair=None):
+    if repair:
+        return {"action": "repairs", "data": {"id": repair}}
+    if topic:
+        return {"action": "forum.read", "data": topic}
+    action = {"GitHubManager": "cards", "ProjectManager": "configuration"}.get(role, "health")
+    return {"action": action}
 
 
 def execute(service, staff, action, data):
@@ -259,7 +274,7 @@ def _execute(service, staff, action, data):
                     [k for k in allowed if k in reassessment.REVIEW_ACTIONS],
                     review=review,
                 ),
-                "first_read": {"action": "repairs", "data": {"id": review["repair"]}},
+                "first_read": first_read(role, repair=review["repair"]),
             }
         # A mention is a targeted request, even for roles that normally start
         # with a card list or a review of installation health.
@@ -275,15 +290,7 @@ def _execute(service, staff, action, data):
             "role": role,
             "project": project,
             "actions": _help(service.store, staff, allowed),
-            "first_read": (
-                {"action": "forum.read", "data": request}
-                if request
-                else {
-                    "action": {"GitHubManager": "cards", "ProjectManager": "configuration"}.get(
-                        role, "health"
-                    )
-                }
-            ),
+            "first_read": first_read(role, topic=request),
         }
     if action == "documents":
         return service.read("documents", data)

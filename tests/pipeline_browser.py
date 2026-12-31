@@ -69,7 +69,9 @@ def scenarios(w):
     # operator changing their mind before publishing anything.
     w.audit("inline-diagram")
     tabs = w.root.get_by_role("tablist", name="Workflow").get_by_role("tab")
-    expect(tabs).to_have_text(["Team", "Operations", "Pipelines", "Schedules", "workflow.yaml"])
+    expect(tabs).to_have_text(
+        ["Team", "Operations", "Pipelines", "Schedules", "Instructions", "workflow.yaml"]
+    )
     expect(w.root.get_by_role("button", name="Edit pipeline develop")).to_have_count(0)
     w.click("Open pipeline report from develop")
     w.contains("From develop / develop · report")
@@ -391,6 +393,11 @@ def scenarios(w):
     w.contains("needs_benchmark → ship / measure")
     w.root.locator(".gl-map .current summary").click()
     w.contains("Run benchmarks and publish evidence.")
+    w.root.get_by_text("Review captured instructions", exact=True).click()
+    expect(w.root.get_by_label("User instructions", exact=True)).to_contain_text(
+        "Run benchmarks and publish evidence."
+    )
+    w.root.get_by_text("Review captured instructions", exact=True).click()
     w.audit("captured-pipeline")
     w.click("Open project pipeline · ship")
     expect(w.button("Rename pipeline ship")).to_be_visible()
@@ -762,6 +769,74 @@ def exercise_discussion_and_goal(w, manager, forge):
     w.audit("renamed-decisions")
 
 
+def instructions(w):
+    home = w.home
+    first = home.create(name="Preview project")
+    second = home.create(name="Another preview project", instructions="Project two policy.")
+    w.click("Refresh")
+    w.root.locator(".gl-project-selector").select_option(first)
+    w.nav("Instructions")
+    displayed = w.root.get_by_label("User instructions", exact=True)
+    expect(displayed).to_contain_text("sample-request")
+    w.field("Worker position").select_option("develop / review")
+    w.field("Turn example").select_option("conflict")
+    expect(displayed).to_contain_text("keep_approval")
+    w.root.get_by_text("Instruction sources", exact=True).focus()
+    w.page.keyboard.press("Enter")
+    w.click("conflict_review")
+    expect(w.field("Conditional prompt")).to_be_focused()
+    old = w.field("Conditional prompt").input_value()
+    w.field("Conditional prompt").fill("Draft conflict note. " + old)
+    w.nav("Instructions")
+    w.field("Worker position").select_option("develop / review")
+    w.field("Turn example").select_option("conflict")
+    expect(displayed).to_contain_text("Draft conflict note.")
+    w.field("Instruction version").select_option("saved")
+    expect(displayed).to_contain_text("keep_approval")
+    expect(displayed).not_to_contain_text("Draft conflict note.")
+    w.field("Turn example").select_option("retry")
+    expect(displayed).to_contain_text("Choose accept, decline, blocked.")
+    w.field("Reply correction").select_option("json")
+    expect(displayed).to_contain_text("Invalid JSON response.")
+    w.page.set_viewport_size({"width": 390, "height": 720})
+    w.audit("instruction-preview-phone")
+    tab_through(w)
+    w.page.set_viewport_size({"width": 1280, "height": 900})
+
+    with home.store.transaction(read=True) as tx:
+        saved = tx.project(first)
+    saved["config"]["prompt_templates"]["conflict_review"] = "New saved conflict note. " + old
+    home.service.projects.save(first, saved["config"], saved["revision"])
+    w.click("Refresh")
+    w.field("Instruction version").select_option("draft")
+    w.contains("Project settings changed")
+    w.field("Instruction version").select_option("saved")
+    w.field("Turn example").select_option("conflict")
+    expect(displayed).to_contain_text("New saved conflict note.")
+    w.root.locator(".gl-project-selector").select_option(second)
+    w.click("Discard changes")
+    w.nav("Instructions")
+    expect(displayed).to_contain_text("Project two policy.")
+    expect(displayed).not_to_contain_text("New saved conflict note.")
+
+    w.nav("Services")
+    w.field("Installation template").select_option("repair_review")
+    previous = w.field("Installation prompt").input_value()
+    w.field("Installation prompt").fill("Installation repair note. " + previous)
+    w.click("Save instruction")
+    w.field("Turn example").select_option("repair")
+    expect(displayed).to_contain_text("Installation repair note.")
+    w.root.get_by_text("Tool help and first read", exact=True).click()
+    expect(w.root.get_by_text("sample-repair", exact=False).last).to_be_visible()
+    w.audit("installation-instruction-preview")
+    w.click("Restore packaged default")
+    w.field("Turn example").select_option("repair")
+    expect(displayed).to_contain_text("sample-repair")
+    expect(displayed).not_to_contain_text("Installation repair note.")
+    assert not home.pending
+
+
 if __name__ == "__main__":
     run_browser_tasks(scenarios, __doc__)
+    run_browser_tasks(instructions, "Preview saved, draft and installation instructions.")
     run_browser_tasks(merge_queues, "Inspect approved deliveries and control their shared queues.")

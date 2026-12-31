@@ -39,6 +39,10 @@ An external launcher owns any extra directories it creates. Remove only its know
 
 For the [Staff reasoning round trip](../tests/staff_reasoning.py), activate the Hermes Python environment with its CLI on PATH and run `python -m tests.staff_reasoning`. It uses a temporary home and the real Hermes resolver and configuration commands. It saves and reloads scalar and mapping values for profile-wide reasoning and per-model overrides. It also checks disabled reasoning across model switches and eligibility for `persistent` without a model request. The provider switch cases compare eligibility before and after saving with a retained endpoint, a retained API mode and the default route. Each case then saves another role’s prompt.
 
+### Instruction previews
+
+Run `python -m pytest -q tests/test_instruction_preview.py tests/test_ollama.py` and `python -m tests.pipeline_browser --firefox`. The preview tests compare displayed messages with real dispatch renderers using identical synthetic inputs. They cover Worker branches, scheduled planning, Staff chat and scheduled messages, Forum mentions, scoped repair help, YAML proposals, standalone tasks and both backends of a multi-turn Ollama run. The browser walkthrough edits a draft, compares saved wording, exercises staleness and project switching, and reviews an installation edit by keyboard at a narrow width. The gallery shows a conflict review rendered from the draft with editable source references.
+
 ### Local Ollama Workers
 
 `python -m pytest -q tests/test_ollama.py` exercises the HTTP contract, model selection, scheduling, checkout, cancellation, credential redaction and opt-in shell access. Most cases run offline. The integration case uses real local inference and expects the model to identify a failing test.

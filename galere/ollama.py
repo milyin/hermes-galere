@@ -189,14 +189,24 @@ def _choices(run):
     return choices
 
 
-def _requires_publication(store, run):
-    """Only decline automatically when the sole non-writing route waits for resolution."""
+PUBLICATION_REQUIRED = (
+    "This step needs publication. Assign a Worker with write access. This Ollama Worker is read-only."
+)
+
+
+def only_blocked_without_publication(run):
+    """Can this read-only Worker do anything other than return blocked with a reason?"""
     if not run["card"] or run["purpose"] == "dialogue" or run["config"].get("ollama_shell"):
         return False
     contract = run["context"]["contract"]
     if len(contract) < 2 or _choices(run) != ["blocked"]:
         return False
-    if set(contract["blocked"].get("require", [])) - {"reason"}:
+    return not (set(contract["blocked"].get("require", [])) - {"reason"})
+
+
+def _requires_publication(store, run):
+    """Wait for an operator only when the non-writing route waits for resolution."""
+    if not only_blocked_without_publication(run):
         return False
     from . import pipelines
 
@@ -366,10 +376,7 @@ def _execute(store, run, workspace, log, check, timeout, metrics, on_abort):
     log.write("progress", f"Using {model} · local Ollama ({backend})")
     metrics["backend"] = backend
     if _requires_publication(store, run):
-        reason = (
-            "This step needs publication. Assign a Worker with write access. This Ollama Worker is read-only."
-        )
-        raw = encode(dict(request=run["request"], status="blocked", reason=reason))
+        raw = encode(dict(request=run["request"], status="blocked", reason=PUBLICATION_REQUIRED))
         protocol.decode(raw, run)
         log.write("progress", "Galère stopped before inference because the Worker cannot publish.")
         log.write("result", raw)
