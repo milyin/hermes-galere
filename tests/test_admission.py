@@ -2029,6 +2029,7 @@ def test_operator_stop_prevents_admission_dispatch_until_resolved(tmp_path, exis
         ("external_pr", True),
         ("tracked_pr", False),
         ("external_issue", False),
+        ("external_pr", False),
     ],
 )
 def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existing, location, merge):
@@ -2077,6 +2078,9 @@ def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existin
     assert checked_action(lab) == "inconsistent"
 
     comments.clear()
+    if location == "external_pr" and not merge:
+        # The explicit list identifies discussions, without changing the release rule.
+        record.update(state="open", merged=False)
     assert checked_action(lab) in {"refresh", "intake"}
     lab.boot()
     lab.engine.tick()
@@ -2129,6 +2133,10 @@ def test_work_control_implementation_titles_remain_eligible(tmp_path, title):
         ("operator", "> Hold all work."),
         ("operator", "```text\nHold all work.\n```"),
         ("operator", "<!-- template -->\n\n```text\nHold all work.\n```"),
+        ("operator", "For context, <code>Hold all work.</code>."),
+        ("operator", "<span hidden>Hold all work.</span>"),
+        ("operator", "Example <span hidden><span>Hold all work.</span><br>Do not start work.</span>."),
+        ("operator", "See <kbd>Esc</kbd>."),
     ],
 )
 def test_reviewed_stack_needs_no_operator_approval_or_stop_in_examples(tmp_path, author, body):
@@ -2142,3 +2150,40 @@ def test_reviewed_stack_needs_no_operator_approval_or_stop_in_examples(tmp_path,
     lab.engine.tick()
     assert sources(lab)[CHILD]["dependencies"] == [parent]
     assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+def test_external_after_review_ignores_incidental_delivery_links(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.issues[PAST]["body"] = f"For context, see {OTHER}."
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {PAST}"
+    replay = Replay(lab)
+    path = "demo/consumer/issues/42/comments"
+    replay.fail[path, 1] = 503
+    assert checked_action(lab, replay) == "intake"
+    assert replay.reads[path, 1] == 0
+    lab.boot()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Hold all work.<br>Do not start the dependent task until I give new instructions.",
+        "Hold all work. See <kbd>Esc</kbd>.",
+        "Updated instructions<br />Hold <strong>all</strong> work.",
+        "Hold all work. See <span hidden>this example</span>.",
+    ],
+)
+def test_visible_work_stop_survives_inline_html(tmp_path, body):
+    lab = Lab(tmp_path)
+    deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    lab.forge.issues[CHILD]["comments_log"].append(item("operator", CHILD + "#issuecomment-99", body))
+    assert checked_action(lab) == "inconsistent"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending

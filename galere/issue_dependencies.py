@@ -112,13 +112,15 @@ def closure_problem(issue):
     return None
 
 
-def require_completed_discussions(manager, url, pulls=()):
+def require_completed_discussions(manager, url, pulls=None):
     """Recheck the source and known delivery discussions before release."""
     issue = manager.gh.issue(url, verify_counts=True)
     if issue["state"] != "closed" or closure_problem(issue):
         raise Unavailable("The prerequisite completion changed while reading its discussion")
     if stop := publications.operator_stop(issue, manager.operator):
         raise Error("Resolve the prerequisite work stop at " + stop)
+    if pulls is None:
+        pulls = intake_requirements.listed_deliveries(manager, issue)
     discussions = {}
     for link in pulls:
         discussion = manager.gh.pull(link, verify_counts=True)

@@ -32,6 +32,26 @@ _WORK_STOP = re.compile(
     re.I | re.M,
 )
 
+_INLINE_TAG = re.compile(r"<(/?)([a-z][a-z0-9-]*)\b", re.I)
+_INLINE_FORMAT = re.compile(r"</?(?:b|del|em|i|kbd|mark|s|small|strong|sub|sup)\s*>", re.I)
+_INLINE_BREAK = re.compile(r"<br\s*/?>", re.I)
+_VOID_TAGS = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
+
 
 def _lines(item):
     """Keep exact source text for signatures and links, using CommonMark for block boundaries."""
@@ -60,31 +80,43 @@ def _lines(item):
     return lines
 
 
-def _work_stop(body):
-    """Match commands in visible Markdown, including list items."""
-    quoted = 0
-    for block in MARKDOWN.parse(body):
-        if block.type == "blockquote_open":
-            quoted += 1
-        elif block.type == "blockquote_close":
-            quoted -= 1
-        if quoted or block.type != "inline":
-            continue
-        parts = []
-        for child in block.children:
+def _inline_text(children):
+    parts = []
+    hidden_tag, depth = "", 0
+    for child in children:
+        if child.type == "html_inline":
+            content = child.content
+            tag = _INLINE_TAG.match(content)
+            if depth:
+                if tag and tag[2].casefold() == hidden_tag:
+                    depth += -1 if tag[1] else 1
+            elif _INLINE_BREAK.fullmatch(content):
+                parts.append("\n")
+            elif not (content.startswith("<!--") or _INLINE_FORMAT.fullmatch(content)):
+                # Opaque tags must not hide surrounding prose or expose their own contents.
+                parts.append("\ufffc")
+                if tag and not tag[1] and tag[2].casefold() not in _VOID_TAGS:
+                    hidden_tag, depth = tag[2].casefold(), 1
+        elif not depth:
             if child.type == "text":
                 parts.append(child.content)
             elif child.type in {"softbreak", "hardbreak"}:
                 parts.append("\n")
             elif child.type in {"code_inline", "image"}:
                 parts.append("\ufffc")
-            elif child.type == "html_inline" and not child.content.startswith("<!--"):
-                # Raw HTML has its own visibility rules.
-                break
-        else:
-            if _WORK_STOP.search("".join(parts)):
-                return True
-    return False
+    return "".join(parts)
+
+
+def visible_text_blocks(body):
+    """Read ordinary Markdown text without interpreting quoted or opaque content."""
+    quoted = 0
+    for block in MARKDOWN.parse(body):
+        if block.type == "blockquote_open":
+            quoted += 1
+        elif block.type == "blockquote_close":
+            quoted -= 1
+        elif not quoted and block.type == "inline":
+            yield _inline_text(block.children)
 
 
 def operator_stop(record, operator):
@@ -95,8 +127,9 @@ def operator_stop(record, operator):
     if _HOLD_TITLE.match(title) or (actor(record) == operator and _STOP_TITLE.fullmatch(title)):
         return record["html_url"]
     for item in [record, *record.get("comments_log", ()), *record.get("reviews", ())]:
-        if actor(item) == operator and item.get("state") != "PENDING" and _work_stop(item.get("body") or ""):
-            return item["html_url"]
+        if actor(item) == operator and item.get("state") != "PENDING":
+            if any(_WORK_STOP.search(block) for block in visible_text_blocks(item.get("body") or "")):
+                return item["html_url"]
     return None
 
 

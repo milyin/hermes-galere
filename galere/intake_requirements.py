@@ -177,13 +177,9 @@ def restart(tx, row):
         tx.set_option(name, state)
 
 
-def deliveries(manager, url, pulls, *, automatic):
-    """A Manager selection can stand alone, but cannot contradict a current operator list."""
-    issue = manager.gh.issue(url)
-    if issue["state"] != "closed" or issue.get("state_reason") != "completed":
-        raise Error("Check completion of " + url)
-    if "comments" in issue and issue["comments"] != len(issue["comments_log"]):
-        raise Unavailable("The prerequisite discussion changed")
+def _delivery_list(manager, issue, *, optional):
+    """Read explicit operator lists and collect incidental mentions only for merge checks."""
+    url = issue["html_url"]
     links, mentions = [], set()
     for item in [issue, *issue["comments_log"]]:
         if item is not issue and (
@@ -198,17 +194,43 @@ def deliveries(manager, url, pulls, *, automatic):
             or not isinstance(item["user"].get("login"), str)
         ):
             raise Unavailable("Check the prerequisite discussion")
-        lines = publications._lines(item)
-        if lines is None:
-            raise Error("Check the delivery discussion for " + url)
+        operator = actor(item) == manager.operator
+        if optional:
+            if not operator:
+                continue
+            lines = (
+                line
+                for block in publications.visible_text_blocks(item.get("body") or "")
+                for line in block.splitlines()
+            )
+        else:
+            lines = publications._lines(item)
+            if lines is None:
+                raise Error("Check the delivery discussion for " + url)
         for line in lines:
-            mentions.update(link for link in URLS.findall(line) if "/pull/" in link)
-            if actor(item) == manager.operator and (
-                match := re.fullmatch(r"Deliver(?:y|ies): (.+)", line, re.I)
-            ):
+            if not optional:
+                mentions.update(link for link in URLS.findall(line) if "/pull/" in link)
+            if operator and (match := re.fullmatch(r"Deliver(?:y|ies): (.+)", line, re.I)):
                 if links:
                     raise Error("Check conflicting delivery lists for " + url)
                 links = [publications._url(manager.cfg, link, "pull") for link in match[1].split(", ")]
+    return links, mentions
+
+
+def listed_deliveries(manager, issue):
+    """Use a declared delivery list for discussion checks without requiring one."""
+    links, _ = _delivery_list(manager, issue, optional=True)
+    return links
+
+
+def deliveries(manager, url, pulls, *, automatic):
+    """A Manager selection can stand alone, but cannot contradict a current operator list."""
+    issue = manager.gh.issue(url)
+    if issue["state"] != "closed" or issue.get("state_reason") != "completed":
+        raise Error("Check completion of " + url)
+    if "comments" in issue and issue["comments"] != len(issue["comments_log"]):
+        raise Unavailable("The prerequisite discussion changed")
+    links, mentions = _delivery_list(manager, issue, optional=False)
     if not links and pulls and not automatic:
         # Free-form lists and instructions cannot prove completeness, but
         # an additional PR makes a previously selected subset uncertain.
