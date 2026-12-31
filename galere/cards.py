@@ -685,8 +685,12 @@ def change(tx, row, *, feedback=None, **fields):
         tx.execute("DELETE FROM options WHERE name=?", "review-findings-" + row["id"])
     if "reason" in fields or fields.get("phase") == "closed":
         key = "worker-feedback-" + row["id"]
-        if feedback and fields.get("phase") != "closed":
-            tx.set_option(key, feedback)
+        if fields.get("phase") == "closed":
+            tx.execute("DELETE FROM options WHERE name=?", key)
+        elif feedback or fields.get("phase", row["phase"]) == "quiet_host":
+            # An explicitly empty record prevents a diagnostic written during a wait
+            # from looking like a legacy Worker continuation.
+            tx.set_option(key, feedback or {})
         else:
             tx.execute("DELETE FROM options WHERE name=?", key)
     if "snapshot" in fields:
@@ -974,14 +978,20 @@ def quiet_host_run(tx, row):
         or not current(row).get("worker")
     ):
         return None
+    transition = _resolution_wait(tx, row)
+    return transition["run"] if transition else None
+
+
+def _resolution_wait(tx, row):
     # A cycle can replace a Worker block without changing the step or phase.
     event = tx.one(
-        """SELECT run,details FROM events WHERE card=? AND kind IN ('pipeline.transition','plan.cycle')
+        """SELECT seq,run,details FROM events WHERE card=? AND kind IN ('pipeline.transition','plan.cycle')
            ORDER BY seq DESC LIMIT 1""",
         row["id"],
     )
     if not event or not event["run"]:
         return None
+    snap = row["snapshot"]
     details = event["details"]
     choices = protocol.contract(snap, external=bool(row["source"]))
     if (
@@ -991,8 +1001,37 @@ def quiet_host_run(tx, row):
         and details.get("step") == snap["state"]
         and choices.get(details.get("result"), {}).get("quiet_host")
     ):
-        return event["run"]
+        return event
     return None
+
+
+def quiet_host_feedback(tx, row):
+    """Recover a legacy continuation only for a verified Worker resolution wait."""
+    key = "worker-feedback-" + row["id"]
+    saved = tx.option(key)
+    if saved is not None:
+        return saved
+    if not row["reason"] or not (transition := _resolution_wait(tx, row)):
+        return {}
+    if not tx.one(
+        """SELECT 1 FROM runs WHERE id=? AND card=? AND generation=? AND kind='worker'
+           AND state='finished' AND handled=1 AND result=?
+           AND NOT EXISTS (
+               SELECT 1 FROM events WHERE card=runs.card AND seq>? AND kind='repair.applied'
+               AND json_type(details,'$.change.after.reason') IS NOT NULL
+           )""",
+        transition["run"],
+        row["id"],
+        row["generation"],
+        transition["details"]["result"],
+        transition["seq"],
+    ):
+        return {}
+    # Older stores kept the Worker result's continuation only on the card.
+    # Tag it now so a subsequent retry or interrupted resume keeps the same data.
+    saved = {"findings": row["reason"]}
+    tx.set_option(key, saved)
+    return saved
 
 
 def _wait_for_host(tx, row, limits, run=None):

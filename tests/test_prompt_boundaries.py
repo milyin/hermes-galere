@@ -56,6 +56,18 @@ def test_reviewed_boundaries():
             "tool_schema",
         ),
         (
+            "galere/prompt_templates.py",
+            "return installed(texts, self.key)",
+            'return installed(texts, self.key) + (" Retry with ten results." if self.key == "forum_limit" else "")',
+            "FollowUp.installation_instruction",
+        ),
+        (
+            "galere/forum.py",
+            'raise FollowUp("forum_limit")',
+            'raise FollowUp("forum_limit", "Retry with ten results.")',
+            "Staff follow-up",
+        ),
+        (
             "galere/scheduler.py",
             'feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)',
             'feedback = dict(protocol.turn_feedback(run["context"]), fault=fault, findings=reason)',
@@ -97,6 +109,30 @@ def test_resource_edits_ui_text_and_operator_diagnostics_do_not_change_routes():
             }
         )
     )
+
+
+def test_registered_staff_forum_limits_use_scoped_resources_and_keep_facts(tmp_path, monkeypatch):
+    import json
+
+    from .test_forum import install_overrides, registered_handler
+
+    lab = Lab(tmp_path)
+    install_overrides(lab, forum_limit="Reviewed limit.", forum_type="Reviewed type.")
+    lab.operator("forum.create", body="@GitHubManager review this test")
+    lab.engine.tick()
+    reserved = lab.active("GitHubManager")
+    install_overrides(lab, forum_limit="Updated limit.", forum_type="Updated type.")
+    handler = registered_handler(lab, lab.profile)
+
+    def list_forum(**data):
+        return json.loads(handler(dict(action="forum.list", data=data)))
+
+    monkeypatch.setenv("GALERE_STAFF_RUN", reserved["id"])
+    for limit, guidance in (("Reviewed limit.", "Reviewed type."), ("Updated limit.", "Updated type.")):
+        assert list_forum(limit=101) == {"ok": False, "error": limit}
+        assert list_forum(limit=100)["ok"]
+        assert list_forum(query=1) == {"ok": False, "error": f"query requires text. {guidance}"}
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
 
 
 def test_recovery_example_uses_saved_draft_and_captured_resources(tmp_path):

@@ -992,17 +992,14 @@ class Scheduler:
             agent["definition"] = state["step"]
             agent["publications"] = state["publications"]
             context["step_prompt"] = state["prompt"]
-            context["feedback"] = cards.feedback(tx, card)
+            wait = card.get("quiet_host")
+            context["feedback"] = cards.quiet_host_feedback(tx, card) if wait else cards.feedback(tx, card)
             context["reason"] = card["reason"]
             if card["source"] and library.has(state, "delivery"):
                 if recovery := tx.option("delivery-recovery-" + card["id"]):
                     context["recovery"] = recovery.get("observations", {})
-            if card.get("quiet_host"):
-                context["quiet_host"] = card["quiet_host"]["limits"]
-                # Old cards can predate the separate Worker feedback field.
-                # Current cards never promote the displayed diagnostic into an instruction.
-                if "prompt_templates" not in snap and not context["feedback"]:
-                    context["feedback"] = {"findings": card["reason"]}
+            if wait:
+                context["quiet_host"] = wait["limits"]
             if (
                 library.has(state, "review")
                 and card["source"]

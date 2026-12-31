@@ -13,6 +13,7 @@ REVIEWED = Path(__file__).with_name("prompt_boundaries.json")
 PYTHON = {
     "__init__.py": ("register",),
     "contrib/ollama-cpu/runner.py": ("chatml", "infer"),
+    "galere/cards.py": ("quiet_host_feedback", "_resolution_wait"),
     "galere/codex.py": ("Client.thread", "Client.send", "execute", "TURN_ACCESS"),
     "galere/copilot.py": ("execute", "_process"),
     "galere/harness.py": ("prompt",),
@@ -44,7 +45,11 @@ PYTHON = {
         "interactive",
         "reserved_installation",
         "installed",
+        "FollowUp.__init__",
+        "FollowUp.installation_instruction",
         "FollowUp.__str__",
+        "failure",
+        "refusal",
     ),
     "galere/prompts.py": (
         "instructions",
@@ -91,6 +96,7 @@ PYTHON = {
 COMPOSERS = {
     "galere/ollama_prompts.py": ("components",),
     "galere/ollama_shell.py": ("tool",),
+    "galere/prompt_templates.py": ("FollowUp.installation_instruction",),
     "galere/prompts.py": ("worker", "staff", "staff_chat"),
     "galere/protocol.py": ("schedule", "correction", "operation_instructions"),
     "galere/staff.py": ("tool_schema", "action_help"),
@@ -191,6 +197,20 @@ def _model_entries(tree):
                     yield node
 
 
+def _staff_follow_ups(tree):
+    # These typed refusals present their fact to Staff alongside scoped guidance.
+    # Include calls with no fact so adding one later also requires review.
+    names = {"FollowUp", "AgreementFollowUp"}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        target = node.func
+        if isinstance(target, ast.Name) and target.id in names:
+            yield node
+        elif isinstance(target, ast.Attribute) and target.attr in names:
+            yield node
+
+
 def _executable_strings(definition):
     for statement in definition.body:
         if (
@@ -224,7 +244,11 @@ def surfaces(root=ROOT, *, overrides=None):
             if name in definitions:
                 node = definitions[name]
                 result[path, name] = (node.lineno, _tree(node))
-        for name, scan in (("classified feedback", _feedback_edges), ("model entry", _model_entries)):
+        for name, scan in (
+            ("classified feedback", _feedback_edges),
+            ("model entry", _model_entries),
+            ("Staff follow-up", _staff_follow_ups),
+        ):
             edges = list(scan(tree))
             if edges:
                 # The order of independent routes in a file is immaterial.
