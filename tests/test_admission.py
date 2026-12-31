@@ -143,10 +143,15 @@ def external(lab):
         )
 
 
-def test_two_targets_failed_lookup_changed_evidence_and_one_worker_retry(tmp_path):
+@pytest.mark.parametrize("markdown", [False, True])
+def test_two_targets_failed_lookup_changed_evidence_and_one_worker_retry(tmp_path, markdown):
     lab = Lab(tmp_path, resources=RESOURCES)
     lab.forge.open()
     external(lab)
+    issue = lab.forge.issues[PAST]
+    if markdown:
+        issue["body"] = f"Deliveries: [Library]({DELIVERY}), [Consumer]({OTHER})"
+    delivery_list = issue["body"]
     apply(lab)
     lab.engine.tick()
     run = lab.active("Developer")
@@ -171,10 +176,16 @@ def test_two_targets_failed_lookup_changed_evidence_and_one_worker_retry(tmp_pat
     assert apply(lab, replay) == {ISSUE: "retry"}
     lab.engine.tick()
     assert not lab.pending
-    lab.forge.issues[PAST]["body"] += f"\nSee also {PR}"
+    replay = Replay(lab)
+    tip = "b" * 40
+    replay.routes["demo/consumer/branches/release/v2"]["commit"]["sha"] = tip
+    replay.routes[f"demo/consumer/compare/{HEAD}...{tip}"] = dict(status="diverged")
+    assert apply(lab, replay) == {ISSUE: "inconsistent"}
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    issue["body"] += f"\nSee also {PR}"
     assert apply(lab) == {ISSUE: "inconsistent"}
     assert sources(lab)[ISSUE]["waiting"] == [PAST]
-    lab.forge.issues[PAST]["body"] = f"Deliveries: {DELIVERY}, {OTHER}"
+    issue["body"] = delivery_list
     assert apply(lab) == {ISSUE: "retry_worker"}
     lab.boot()
     assert apply(lab) == {ISSUE: "unchanged"}
@@ -1285,6 +1296,43 @@ def checked_action(lab, replay=None):
     actual = admission.reconcile(replay.manager, scan)
     assert preview == actual and trace == lab.trace
     return actual[CHILD]["action"]
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+@pytest.mark.parametrize("existing", [False, True])
+def test_merge_wait_keeps_same_deliveries_after_markdown_formatting(tmp_path, tracked, existing):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    if tracked:
+        parent = deliver(lab)
+        land(lab, parent)
+        lab.tool("close", card=parent)
+        url = ISSUE
+        plain = f"Delivery: {PR}"
+        markdown = f"Delivery: [Library]({PR})"
+    else:
+        external(lab)
+        for pull in lab.forge.pulls.values():
+            pull.update(state="closed", merged=True)
+        url = PAST
+        plain = f"Deliveries: {DELIVERY}, {OTHER}"
+        markdown = f"Deliveries: [Library]({DELIVERY}), [Consumer]({OTHER})"
+    issue = lab.forge.issues[url]
+    issue["body"] = plain
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {url}. Wait for merge."
+    if existing:
+        assert checked_action(lab) == "intake"
+        assert sources(lab)[CHILD]["eligible"]
+
+    issue["body"] = markdown
+    assert checked_action(lab) == ("unchanged" if existing else "intake")
+    lab.boot()
+    lab.engine.tick()
+    child = sources(lab)[CHILD]["id"]
+    assert lab.active("Developer")["card"] == child
+    assert checked_action(lab) == "wait"
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT 1 FROM events WHERE card=? AND kind='run.reserved'", child)) == 1
 
 
 @pytest.mark.parametrize("mode", ["new", "reopened", "blocked", "stack"])

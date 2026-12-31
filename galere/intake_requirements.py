@@ -195,18 +195,15 @@ def _delivery_list(manager, issue, *, optional):
         ):
             raise Unavailable("Check the prerequisite discussion")
         operator = actor(item) == manager.operator
-        if optional:
-            if not operator:
-                continue
-            lines = (
-                line
-                for block in publications.visible_text_blocks(item.get("body") or "", link_destinations=True)
-                for line in block.splitlines()
-            )
-        else:
-            lines = publications._lines(item)
-            if lines is None:
-                raise Error("Check the delivery discussion for " + url)
+        if optional and not operator:
+            continue
+        if not optional and publications._lines(item) is None:
+            raise Error("Check the delivery discussion for " + url)
+        lines = (
+            line
+            for block in publications.visible_text_blocks(item.get("body") or "", link_destinations=True)
+            for line in block.splitlines()
+        )
         for line in lines:
             if not optional:
                 mentions.update(link for link in URLS.findall(line) if "/pull/" in link)
