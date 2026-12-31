@@ -631,6 +631,9 @@ def _rejected(tx, row, run, reply):
 def _retry(tx, row, run, reason, fault, *, approval_changed=False):
     # Keep prior findings across failures, replacing only the correction for this attempt.
     feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
+    if fault.get("code") == "blocking_review_findings":
+        feedback["findings"] = reason
+        feedback.pop("fault")
     if approval_changed:
         feedback["approval_changed"] = True
     if fault.get("code") == "draft_delivery" and "reply_draft_delivery" not in run["context"].get(
@@ -678,6 +681,13 @@ def _restore_review(tx, row, review):
     # Intervening steps reset failures. Keep the original review's correction budget.
     cards.change(tx, row, failures=cfg.get("attempt", 1) - 1)
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
+
+
+def reopen_review_for_findings(tx, row, reason):
+    review = _last_review(tx, row)
+    if review and review["metrics"].get("review_evidence"):
+        _restore_review(tx, row, review)
+        cards.change(tx, row, failures=0, reason=reason, feedback={"findings": reason})
 
 
 def request_scope_review(tx, row):
@@ -767,12 +777,18 @@ def checked_transition(store, apps, apply, *, github=None):
                     checked.code = exc.code
                 continue
         if checked.delivery:
-            from .manager import Manager
+            from .manager import BlockingReviewFindings, Manager
 
             card, generation, source, links, proposed = checked.delivery
+            receipts = (checked.review or {}).get("metrics", {}).get("review_evidence", {})
             try:
                 gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
                 manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
+            except Error:
+                if receipts:
+                    return None
+                continue
+            try:
                 checked.conflict, pulls = conflicts.find(manager, card, source, links)
                 if proposed and not checked.conflict:
                     row = manager.card(card)
@@ -784,9 +800,17 @@ def checked_transition(store, apps, apply, *, github=None):
                     if any(p["draft"] for p in checked.problems):
                         checked.drafts = manager, pulls
             except Error:
-                # An inaccessible PR cannot establish a conflict. The Manager
-                # still has to verify the complete delivery before confirmation.
-                continue
+                # CI and conflict checks can be retried after the transition.
+                pass
+            if not checked.conflict and receipts:
+                try:
+                    manager.check_review_findings(source, receipts)
+                except BlockingReviewFindings as exc:
+                    checked.error, checked.code = str(exc), "blocking_review_findings"
+                    checked.drafts = None
+                except Error:
+                    # Leave the completion in place. Retry live evidence on the next tick.
+                    return None
 
 
 def _retain_approval(tx, row, proof):

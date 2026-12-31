@@ -47,6 +47,16 @@ class StaleVerification(Error):
     """The card or project changed while verification was in progress."""
 
 
+class BlockingReviewFindings(InvalidAgreement):
+    def __init__(self, findings):
+        links = "\n".join(f"- {finding} ({pull})" for pull, finding in findings)
+        super().__init__(
+            "Review the current blocking findings and explain their disposition on each affected PR. "
+            "To accept the head, add `Finding addressed <finding permalink> — <explanation>` "
+            f"to a new signed review for that head.\n{links}"
+        )
+
+
 def missing_scope(proof):
     pulls = proof.get("pulls")
     return pulls and (not proof.get("task_revision") or any(not p.get("description") for p in pulls.values()))
@@ -302,10 +312,13 @@ class Manager:
 
     def refresh_pulls(self, row, pulls, check=lambda: None):
         """Only promote drafts the Developer published, after committing the decision."""
+        with self.store.transaction(read=True) as tx:
+            self.pending_decision(tx, row, ci=True)
+            latest = cards.latest_publication(tx, row["id"], row["generation"])
+        if not self._refresh_review_findings(row, latest):
+            return
         if any(p and p.get("draft") for p in pulls.values()):
             with self.store.transaction(read=True) as tx:
-                self.pending_decision(tx, row, ci=True)
-                latest = cards.latest_publication(tx, row["id"], row["generation"])
                 delivery = self.delivery_run(tx, row["id"], row["generation"])
                 recovery = tx.option("delivery-recovery-" + row["id"])
             receipt = delivery.get("metrics", {})
@@ -333,6 +346,8 @@ class Manager:
                             for u, p in fresh.items()
                         ):
                             break
+                        if not self._refresh_review_findings(row, latest):
+                            return
                         with self.store.transaction(read=True) as tx:
                             self.pending_decision(tx, row, ci=True)
                         pulls.update(fresh)
@@ -350,6 +365,27 @@ class Manager:
         with self.store.transaction("GitHubManager") as tx:
             self.pending_decision(tx, row, ci=True)
             tx.set_option("ci-" + row["id"], results)
+
+    def _refresh_review_findings(self, row, latest):
+        try:
+            self.check_review_findings(row["source"], latest.get("review_evidence", {}))
+        except BlockingReviewFindings as exc:
+            with self.store.transaction("GitHubManager") as tx:
+                current = self.pending_decision(tx, row, ci=True)
+                if current["phase"] == "approval":
+                    scheduler.reopen_review_for_findings(tx, current, str(exc))
+            return False
+        return True
+
+    def check_review_findings(self, source, receipts, *, issue=None, pulls=None):
+        if not receipts:
+            return
+        if issue is None:
+            issue = self.gh.issue(source, verify_counts=True)
+        if pulls is None:
+            pulls = {url: self.gh.pull(url, verify_counts=True) for url in receipts}
+        if findings := publications.open_review_findings(self.cfg, issue, pulls, receipts):
+            raise BlockingReviewFindings(findings)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -1206,9 +1242,10 @@ class Manager:
             accepted["task_revision"] = roadmap.scope_revision(issue)
         if urls or (automatic and cards.tracking(row)):
             accepted["operator_activity"] = self._operator_activity(issue)
+        pulls = {}
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
-            pull = self._review_pull(url, recovered)
+            pull = pulls[url] = self._review_pull(url, recovered)
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
             pushed = self.gh.head_pushed_at(pull)
@@ -1247,6 +1284,13 @@ class Manager:
                 "target": repo["branch"],
                 **({"stack_base": pull["base"]["ref"]} if pull["base"]["ref"] != repo["branch"] else {}),
             }
+        if pulls:
+            self.check_review_findings(
+                row["source"],
+                {url: p for url, p in accepted["pulls"].items() if "review" in p},
+                issue=issue,
+                pulls=pulls,
+            )
         if automatic:
             automatic.recheck(self, row)
         with self.store.transaction("GitHubManager") as tx:
@@ -1380,6 +1424,12 @@ class Manager:
             if renew:
                 self._supplement_record(row, url, pull, record)
             self._verify_delivery(row, url, pull, record, decision, direct, reviewer=review)
+        self.check_review_findings(
+            row["source"],
+            {url: p for url, p in row["acceptance"]["pulls"].items() if "review" in p},
+            issue=issue,
+            pulls=pulls,
+        )
         return pulls
 
     def _supplement_record(self, row, url, pull, record):

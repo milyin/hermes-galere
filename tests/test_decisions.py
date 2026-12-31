@@ -3,7 +3,7 @@
 import pytest
 
 from galere import decisions, roadmap, views
-from galere.github import InvalidAgreement, digest
+from galere.github import InvalidAgreement, Unavailable, digest
 from galere.store import Error
 
 from . import test_planning, test_reports
@@ -59,6 +59,171 @@ def test_promoted_draft_keeps_evidence_for_automatic_confirmation(tmp_path):
     pull["draft"] = True
     with pytest.raises(InvalidAgreement):
         replay.manager.preflight(row, retained_drafts=True)
+
+
+def draft_review(lab, *urls):
+    card = intake(lab)
+    refs = {"task": ISSUE}
+    for i, url in enumerate(urls, 1):
+        lab.forge.publish(lab.active("Developer"), url=url)
+        lab.forge.pulls[url]["draft"] = True
+        refs["delivery" if i == 1 else f"delivery-{i}"] = url
+    lab.act("Developer", links=refs)
+    return card
+
+
+def post_finding(lab, source, url, *, head=HEAD, prefix="", author="example[bot]"):
+    discussion = lab.forge.issues[source] if source == ISSUE else lab.forge.pulls[source]
+    note = item(
+        author,
+        source + "#issuecomment-99",
+        f"{prefix}Blocking finding {url} {head}\n\nSteps to reproduce the unexpected dispatch.\n\n"
+        "Architect 0.9.0+12345678, codex, test, high",
+        created_at="2026-03-01T09:15:00Z",
+    )
+    discussion["comments_log"].append(note)
+    return note
+
+
+def sign_review(lab, url, *findings, at="2026-03-01T09:30:00Z"):
+    lab.forge.report(lab.active("Reviewer"), url=url)
+    note = lab.forge.pulls[url]["comments_log"][-1]
+    dispositions = [
+        f"Finding addressed {finding['html_url']} — The replay now leaves the dependent idle."
+        for finding in findings
+    ]
+    note.update(body="\n".join([*dispositions, note["body"]]), created_at=at)
+
+
+def approval_notice(lab):
+    return any(n["kind"] == "approval" for n in lab.service.read("overview", {})["notices"])
+
+
+@pytest.mark.parametrize("source", [ISSUE, PR])
+def test_blocking_finding_on_task_or_peer_holds_all_drafts(tmp_path, source):
+    lab = Lab(tmp_path)
+    second = PR + "1"
+    card = draft_review(lab, PR, second)
+    finding = post_finding(lab, source, second)
+    sign_review(lab, PR, finding)  # Only the review of the affected head can address it.
+    sign_review(lab, second)
+    lab.act("Reviewer", "accept")
+    retry = lab.active("Reviewer")
+    assert finding["html_url"] in retry["context"]["feedback"]["findings"]
+    lab.boot()
+    for _ in range(2):
+        lab.reconcile_sources()
+        assert all(p["draft"] for p in lab.forge.pulls.values())
+        assert not approval_notice(lab) and not lab.board()[card]["acceptance"]
+    sign_review(lab, second, finding, at="2026-03-01T09:40:00Z")
+    lab.act("Reviewer", "accept")
+    for _ in range(2):
+        lab.reconcile_sources()
+        assert all(not p["draft"] for p in lab.forge.pulls.values())
+        assert approval_notice(lab) and not lab.board()[card]["acceptance"]
+    for url in (PR, second):
+        lab.forge.approve(url=url)
+    replay = delivery_replay(lab)
+    scan = replay.scan()
+    assert decisions.preview(scan) == {ISSUE: "confirm"}
+    assert decisions.apply(replay.manager, scan, ISSUE) == "confirm"
+    assert sum(r.get("worker") == "Reviewer" and r["operation"] == "worker.request" for r in lab.trace) == 2
+
+
+@pytest.mark.parametrize("case", ["ordinary", "quoted", "other-head", "unsigned", "answered"])
+def test_review_does_not_repeat_for_unrelated_or_answered_discussion(tmp_path, case):
+    lab = Lab(tmp_path)
+    card = draft_review(lab, PR)
+    note = post_finding(
+        lab,
+        ISSUE,
+        PR,
+        prefix="> " if case == "quoted" else "",
+        head="b" * 40 if case == "other-head" else HEAD,
+    )
+    if case == "ordinary":
+        note["body"] = "Check the test guide for examples of a blocking finding."
+    elif case == "unsigned":
+        note["user"]["login"] = "outside-contributor"
+    sign_review(lab, PR, *([note] if case == "answered" else []))
+    lab.act("Reviewer", "accept")
+    lab.reconcile_sources()
+    assert lab.board()[card]["phase"] == "approval" and not lab.forge.pulls[PR]["draft"]
+    assert sum(r.get("worker") == "Reviewer" and r["operation"] == "worker.request" for r in lab.trace) == 1
+
+
+def test_review_observation_retries_after_incomplete_peer_read(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    second = PR + "1"
+    card = draft_review(lab, PR, second)
+    for url in (PR, second):
+        sign_review(lab, url)
+    request = lab.active("Reviewer")["request"]
+    lab.reply(request, "accept")
+    real_pull = lab.forge.pull
+
+    def incomplete(url, *, verify_counts=False):
+        if url == second and verify_counts:
+            raise Unavailable("The PR comments changed during collection.")
+        return real_pull(url, verify_counts=verify_counts)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(lab.forge, "pull", incomplete)
+        assert not lab.engine.collect(request)
+        assert all(p["draft"] for p in lab.forge.pulls.values())
+        assert not approval_notice(lab) and not lab.board()[card]["acceptance"]
+    lab.boot()
+    assert lab.engine.collect(request)
+    assert approval_notice(lab) and all(not p["draft"] for p in lab.forge.pulls.values())
+
+
+def test_finding_posted_after_reviewer_receipt_pauses_readiness(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    monkeypatch.setattr(
+        lab.forge,
+        "pages",
+        lambda repo, path, *, key=None: [dict(context="Build", state="success")] if key == "statuses" else [],
+    )
+    card = draft_review(lab, PR)
+    sign_review(lab, PR, at="2026-03-01T09:10:00Z")
+    request = lab.active("Reviewer")["request"]
+    lab.reply(request, "accept")
+    finding = post_finding(lab, PR, PR, author="operator")
+    assert lab.engine.collect(request)
+    assert lab.forge.pulls[PR]["draft"] and not approval_notice(lab)
+    assert finding["html_url"] in lab.board()[card]["reason"]
+
+
+def test_edited_finding_invalidates_disposition_and_reopens_review_once(tmp_path):
+    lab = Lab(tmp_path)
+    card = draft_review(lab, PR)
+    finding = post_finding(lab, ISSUE, PR)
+    sign_review(lab, PR, finding)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve()
+    assert approval_notice(lab)
+    finding.update(
+        body=finding["body"].replace("Steps to reproduce", "New conditions to reproduce"),
+        updated_at="2026-03-01T09:35:00Z",
+    )
+    replay = delivery_replay(lab)
+    scan = replay.scan()
+    assert decisions.preview(scan) == {ISSUE: "judgment"}
+    assert decisions.apply(replay.manager, scan, ISSUE) == "judgment"
+    with pytest.raises(InvalidAgreement, match="current blocking findings"):
+        lab.tool("confirm", card=card)
+    lab.boot()
+    lab.reconcile_sources()
+    lab.reconcile_sources()
+    assert not approval_notice(lab) and not lab.board()[card]["acceptance"]
+    lab.engine.tick(timers=False)
+    assert lab.forge.pulls[PR]["draft"]
+    assert finding["html_url"] in lab.active("Reviewer")["context"]["feedback"]["findings"]
+    sign_review(lab, PR, finding, at="2026-03-01T09:40:00Z")
+    lab.act("Reviewer", "accept")
+    lab.reconcile_sources()
+    assert approval_notice(lab) and not lab.board()[card]["acceptance"]
+    assert sum(r.get("worker") == "Reviewer" and r["operation"] == "worker.request" for r in lab.trace) == 2
 
 
 def test_confirm_exact_receipts_once_without_model_or_publication(tmp_path):

@@ -213,6 +213,10 @@ def _source(manager, case, row, heads):
         state_reason=issue.get("state_reason"),
     )
     case["umbrella"] = UMBRELLA in tags
+    if case.get("review"):
+        case["blocking_findings"] = publications.open_review_findings(
+            manager.cfg, case["issue"], case["pulls"], case["review"]
+        )
     if not row or row["closed"]:
         case["selected"] = issue["state"] == "open" and manager.cfg["label"].casefold() in tags
         case["needs_authorization"] = needs_authorization(manager.cfg, issue)

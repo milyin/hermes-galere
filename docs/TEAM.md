@@ -65,6 +65,12 @@ Workers are named coding agents. Galère starts the Worker’s chosen harness an
 
 ![Workflow Team lists Developer, Reviewer and Architect as the default Workers.](images/team.png)
 
+### Blocking findings during delivery review
+
+The operator or the assigned Architect can flag a finding in a conversation comment on the task or one of its current PRs. Put `Blocking finding <full PR URL> <full head SHA>` on its own line and explain the impact and reproduction. The Architect signs the comment with their attribution. Use one declaration line per affected head.
+
+Before accepting, the Reviewer reads the latest finding and records its disposition in the signed review of the affected PR. Put `Finding addressed <finding permalink> — <explanation>` on its own line. If the finding requires a change, decline and link to it. Galère checks the signed disposition, including whether it was published after the latest edit, before requesting the operator's decision. A declaration against a previous head expires when the head changes. Ordinary discussion and quoted declarations stay available for the Reviewer to read. The operator still makes the final decision.
+
 After approval, the [merge queue](CARDS.md#merge-queues) runs Git and configured checks. It uses no Worker slot, session or model. The Developer handles conflicts that require a decision.
 
 A **harness** is the program Galère uses to start and resume a Worker. In [Workflow → Team](PIPELINES.md#choose-a-model-and-instructions), you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.

@@ -9,7 +9,8 @@ import re
 from markdown_it import MarkdownIt
 
 from . import steps
-from .github import canonical, digest, reference, signed_by
+from .config import selected_app
+from .github import actor, canonical, digest, edited, reference, signed_by
 from .store import Error
 
 INITIAL = "## Prerequisites"
@@ -20,6 +21,9 @@ HTML = re.compile(r"<!--|<(?:pre|code|blockquote|script|style|textarea)\b", re.I
 INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
 BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
+FINDING = re.compile(r"Blocking finding (\S+) ([0-9a-f]{40})", re.I)
+DISPOSITION = re.compile(r"Finding addressed (\S+) — (\S.*)")
+ARCHITECT = re.compile(r"Architect \S+\+\w+, [^,]+, [^,]+, [^,]+")
 
 
 def _lines(item):
@@ -218,3 +222,46 @@ def review_reference(cfg, pull, note, reviewer):
     if not matches:
         raise Error("Expected a review on this PR and head")
     return dict(head=head, review=link, review_digest=digest(note))
+
+
+def open_review_findings(cfg, issue, pulls, receipts):
+    """Find explicit blockers for reviewed deliveries whose pinned receipt lacks a disposition."""
+    heads = {
+        (url.casefold(), pull["head"]["sha"].lower()): url for url, pull in pulls.items() if url in receipts
+    }
+    if not heads:
+        return []
+    dispositions = {}
+    for url, receipt in receipts.items():
+        if (pull := pulls.get(url)) is None or pull["head"]["sha"] != receipt["head"]:
+            continue
+        for note in pull["comments_log"] + pull["reviews"]:
+            if (
+                note["html_url"] == receipt["review"]
+                and digest(note) == receipt["review_digest"]
+                and note.get("state") not in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}
+                and actor(note) != cfg["operator"].casefold()
+            ):
+                for line in _lines(note) or []:
+                    if match := DISPOSITION.fullmatch(line):
+                        dispositions[url, match[1].casefold()] = edited(note)
+    pending = set()
+    for discussion in (issue, *pulls.values()):
+        source = discussion["html_url"]
+        repo = reference(cfg, source)[0]
+        app = selected_app(cfg, repo, "Architect")["slug"].casefold() + "[bot]"
+        conversation = re.compile(re.escape(source) + r"#issuecomment-[1-9][0-9]*", re.I)
+        for note in discussion["comments_log"]:
+            link = note["html_url"]
+            author = actor(note)
+            if author not in {cfg["operator"].casefold(), app} or not conversation.fullmatch(link):
+                continue
+            lines = _lines(note)
+            if not lines or (author == app and not ARCHITECT.fullmatch(lines[-1])):
+                continue
+            for line in lines:
+                match = FINDING.fullmatch(line)
+                url = heads.get((match[1].casefold(), match[2].lower())) if match else None
+                if url and (not edited(note) or dispositions.get((url, link.casefold()), "") <= edited(note)):
+                    pending.add((url, link))
+    return sorted(pending)
