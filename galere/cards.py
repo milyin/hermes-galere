@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 
 from . import (
     card_names,
+    ci,
     forum,
     intake_requirements,
     issue_dependencies,
@@ -376,6 +377,54 @@ def _fields(title, priority):
         raise Error("Choose an integer priority from -9999 to 9999")
 
 
+def stackable(parent):
+    return current(parent).get("stackable") and (parent["phase"] not in STOPS or ci_blocked(parent))
+
+
+def ci_blocked(parent):
+    return bool(
+        parent["phase"] == "blocked"
+        and parent.get("ci_block_run")
+        and parent["acceptance"]
+        and current(parent).get("operation") == "merge"
+    )
+
+
+def _ci_block_run(tx, row):
+    snap = row["snapshot"]
+    if not (row["phase"] == "blocked" and row["acceptance"] and current(row).get("operation") == "merge"):
+        return None
+    attempt = tx.one(
+        """SELECT r.id, r.kind, r.generation, r.result, r.metrics, e.details
+           FROM events e JOIN runs r ON r.id=e.run
+           WHERE e.seq=(SELECT seq FROM events WHERE card=? AND kind='pipeline.transition'
+                        ORDER BY seq DESC LIMIT 1)""",
+        row["id"],
+    )
+    if not (
+        attempt
+        and attempt["kind"] == "merge"
+        and attempt["generation"] == row["generation"]
+        and attempt["result"] == "blocked"
+        and attempt["details"]["step"] == snap["state"]
+        and attempt["details"]["pipeline"] == snap["active"]
+        and attempt["details"]["revision"] == snap["revision"]
+        and attempt["metrics"].get("merge_result") == "retry"
+    ):
+        return None
+    metrics = attempt["metrics"]
+    results = metrics.get("ci", [])
+    approved = row["acceptance"].get("pulls", {})
+    if not results or any(p["head"] != approved.get(p["url"], {}).get("head") for p in results):
+        return None
+    # Older runs recorded the exact CI observations without a typed cause.
+    if metrics.get("ci_unreadable", not any(p["state"] == "Failed" for p in results)) and any(
+        ci.unreadable(p) for p in results
+    ):
+        return attempt["id"]
+    return None
+
+
 def waits_for(child, parent, cfg, require_closed):
     """Apply the same release rule to proposed and installed card dependencies."""
     if parent["hold"]:
@@ -384,12 +433,13 @@ def waits_for(child, parent, cfg, require_closed):
         return bool(
             require_closed and parent["source"] and not issue_dependencies.current_targets(cfg, parent)
         )
-    if require_closed or parent["phase"] in STOPS or not current(parent).get("stackable"):
+    if require_closed or not stackable(parent):
         return True
     view = live_position(child, cfg)
     state = flow.step(view) if view else {}
     return bool(
         state.get("requires_closed")
+        or (ci_blocked(parent) and not state.get("worker"))
         or (not child["snapshot"] and (child["selection"] or {}).get("passed_prerequisites"))
         or state.get("operation") in {"prerequisites", "close"}
     )
@@ -414,6 +464,8 @@ def board(tx, project):
     # constrain stacking. A parent waits for members at its configured wait step.
     children = defaultdict(set)
     for row in rows.values():
+        if run := _ci_block_run(tx, row):
+            row["ci_block_run"] = run
         issue_dependencies.apply(row, cfg)
         for parent in row["parents"]:
             children[parent].add(row["id"])

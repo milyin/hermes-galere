@@ -554,6 +554,27 @@ class _CheckTransition:
         return cls(review, project, root, delivery)
 
 
+@dataclass
+class _CheckStack:
+    project: dict
+    parent: dict
+
+    @property
+    def key(self):
+        return self.project["revision"], self.parent["ci_block_run"], encode(self.parent["acceptance"])
+
+    def verify(self, store, apps, github):
+        from .manager import Manager
+
+        cfg = self.project["config"]
+        try:
+            gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
+            Manager(store, self.project["id"], gh, cfg, apps=apps).verify_ci_blocked_stack(self.parent)
+        except (Error, KeyError, TypeError):
+            return False
+        return True
+
+
 def _restore_quiet_wait(tx, row, run, error=""):
     """Return an interrupted workload to admission before its run context expires."""
     if limits := run["context"].get("quiet_host"):
@@ -1132,18 +1153,21 @@ class Scheduler:
 
     def reserve_next(self, project, *, sample=None):
         sample = sample or QuietSample()
+        stacks = {}
 
         def reserve(checked):
-            result = self._reserve_next(project, checked, sample)
-            if result is sample:
-                sample.measure(self.store)
-                # Re-read holds, priorities, prerequisites, capacity and slots.
-                return self._reserve_next(project, checked, sample)
-            return result
+            while True:
+                result = self._reserve_next(project, checked, sample, stacks)
+                if isinstance(result, _CheckStack):
+                    stacks[result.key] = result.verify(self.store, self.apps, self.github)
+                elif result is sample:
+                    sample.measure(self.store)
+                else:
+                    return result
 
         return checked_transition(self.store, self.apps, reserve, github=self.github)
 
-    def _reserve_next(self, project, checked, sample):
+    def _reserve_next(self, project, checked, sample, stacks):
         def before_advance(tx, row, result):
             if not row["snapshot"]:
                 return True
@@ -1204,6 +1228,19 @@ class Scheduler:
             for card, message, override in candidates:
                 if tx.one("SELECT id FROM cleanup WHERE card=?", card["id"]):
                     continue
+                if not override:
+                    prerequisites = [
+                        rows[key]
+                        for key in card["dependencies"]
+                        if key in rows and cards.ci_blocked(rows[key])
+                    ]
+                    if any(parent["waiting"] for parent in prerequisites):
+                        continue
+                    checks = [_CheckStack(proj, parent) for parent in prerequisites]
+                    if any(stacks.get(check.key) is False for check in checks):
+                        continue
+                    if request := next((check for check in checks if check.key not in stacks), None):
+                        return request
                 snap = cards.live_position(card, cfg)
                 state = flow.step(snap) if snap else {}
                 name = override or state.get("worker")

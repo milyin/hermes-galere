@@ -8,9 +8,12 @@ from galere import documents
 from galere.github import GitHub, Unavailable
 from galere.store import Error, encode
 
-from .fake import HEAD, ISSUE, PR, Lab
+from .fake import HEAD, ISSUE, PR, Lab, item
 from .queue_fixture import REPO, SECOND, Repo, integration_lab, resource
+from .test_admission import CHILD, CLIENT, apply, sources
 from .test_cards import change
+from .test_dispatch import QUIET, fake_load
+from .test_intake import Replay
 from .test_manager import OTHER, deliver, intake, review_again
 
 
@@ -485,6 +488,172 @@ def test_pending_and_unavailable_are_not_failures(tmp_path, monkeypatch):
     api.checks[REPO] = [action(head=repo.head)]
     result, detail = run()
     assert result["result"] == "ready", detail
+
+
+def reviewed_ci_stack(tmp_path, monkeypatch):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, parent, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    for url, repo in ((PR, REPO), (OTHER, SECOND)):
+        lab.forge.pulls[url]["head"].update(ref="feature", repo=dict(full_name=repo))
+    api = Actions(lab.forge)
+    api.checks[REPO] = [action(head=first.head)]
+    return lab, parent, run, first, second, api
+
+
+def stack_scan(lab):
+    replay = Replay(lab)
+    for url, repo in ((PR, REPO), (OTHER, SECOND)):
+        head = lab.forge.pulls[url]["head"]
+        replay.routes[repo + "/activity"] = [
+            dict(ref="refs/heads/feature", after=head["sha"], timestamp=head["pushed_at"])
+        ]
+    preview = apply(lab, replay, preview=True)
+    assert apply(lab, replay) == preview
+    return preview
+
+
+def exhaust_ci(lab, run):
+    for expected in ("retry", "retry", "blocked"):
+        result, detail = run()
+        assert result["result"] == expected and not lab.forge.writes, detail
+        lab.t += 31
+    return result
+
+
+@pytest.mark.parametrize("mode", ["first", "quiet", "legacy"])
+def test_ci_read_block_releases_reviewed_stack_only(tmp_path, monkeypatch, mode):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    initial_tips = (first.tip(), second.tip())
+    if mode == "quiet":
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+        assert stack_scan(lab)[CHILD] == "intake"
+        # A pending run lets the benchmark start before the CI grant becomes unreadable.
+        api.checks[SECOND] = [action(conclusion=None, repo=SECOND, head=second.head)]
+        result, _ = run()
+        assert result["result"] == "ci_pending"
+        lab.engine.dispatch()
+        original = lab.reply(lab.active("Developer")["request"], "blocked", quiet_host=QUIET)
+        lab.engine.reconcile()
+        lab.t += 31
+
+    api.checks[SECOND] = Unavailable("no permission")
+    blocked = exhaust_ci(lab, run)
+    if mode == "legacy":
+        with lab.store.transaction() as tx:
+            tx.execute(
+                "UPDATE runs SET metrics=json_remove(metrics, '$.ci_unreadable') WHERE id=?", blocked["id"]
+            )
+    if mode != "quiet":
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+
+    lab.boot()
+    stack_scan(lab)
+    assert lab.board()[parent]["phase"] == "blocked"
+    assert not sources(lab)[CHILD]["waiting"] and sources(lab)[CLIENT]["waiting"] == [parent]
+    fake_load(monkeypatch, lambda: [0] * 8)
+    lab.engine.dispatch()
+    child = lab.active("Developer")
+    assert child["card"] == sources(lab)[CHILD]["id"]
+    if mode == "quiet":
+        assert child["session"] == original["session"] and child["id"] != original["id"]
+    stack_scan(lab)
+    lab.boot()
+    lab.engine.tick(timers=False)
+    assert [r["id"] for r in lab.pending.values()] == [child["id"]]
+    assert not lab.forge.writes and (first.tip(), second.tip()) == initial_tips
+
+    lab.operator("card.retry", card=parent)
+    result, _ = run()
+    assert result["result"] == "retry" and not lab.forge.writes
+    lab.t += 31
+    api.checks[SECOND] = [action(repo=SECOND, head=second.head)]
+    result, detail = run()
+    assert result["result"] == "ready", detail
+    assert lab.forge.writes == [REPO, SECOND]
+    assert sources(lab)[CLIENT]["waiting"] == [parent]
+
+
+@pytest.mark.parametrize(
+    "obstacle", ["review", "peer", "operator", "operator_pr", "scope", "park", "failed_ci", "other_retry"]
+)
+def test_ci_stop_does_not_release_unverified_stack(tmp_path, monkeypatch, obstacle):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert stack_scan(lab)[CHILD] == "intake"
+    child = sources(lab)[CHILD]["id"]
+    api.checks[SECOND] = Unavailable("no permission")
+    if obstacle == "failed_ci":
+        api.checks[REPO] = [action(conclusion="failure", head=first.head)]
+    with monkeypatch.context() as failures:
+        if obstacle == "other_retry":
+
+            def unavailable(*_):
+                raise Unavailable("Cannot read a landing receipt")
+
+            failures.setattr("galere.integration.Integration.reconcile", unavailable)
+        exhaust_ci(lab, run)
+    pull = lab.forge.pulls[OTHER]
+    original_notes, original_title = pull["comments_log"].copy(), pull["title"]
+    if obstacle == "review":
+        pull["comments_log"].clear()
+    elif obstacle == "peer":
+        pull["head"]["sha"] = "b" * 40
+    elif obstacle in {"operator", "operator_pr"}:
+        discussion = lab.forge.issues[ISSUE] if obstacle == "operator" else pull
+        discussion["comments_log"].append(
+            item(
+                "operator",
+                discussion["html_url"] + "#issuecomment-99",
+                "Hold all work.",
+                created_at="2026-03-01T13:00:00Z",
+            )
+        )
+    elif obstacle == "scope":
+        pull["title"] = "[HOLD] Do not start the dependent work"
+    elif obstacle == "park":
+        lab.operator("card.park", card=parent)
+
+    unrelated = lab.create(title="Unrelated")
+    lab.boot()
+    # Dispatch also checks evidence when no admission scan has run since the change.
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == unrelated
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}"
+    plans = stack_scan(lab)
+    if obstacle in {"review", "peer", "operator", "operator_pr", "scope"}:
+        assert plans[CHILD] == plans[CLIENT] == "inconsistent"
+        assert CLIENT not in sources(lab)
+    else:
+        assert sources(lab)[CLIENT]["waiting"] == [parent]
+    assert lab.board()[child]["waiting"] == [parent]
+    lab.boot()
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == unrelated and not lab.forge.writes
+
+    if obstacle in {"park", "failed_ci", "other_retry"}:
+        return
+    lab.reply(lab.active("Developer")["request"], "blocked")
+    lab.engine.reconcile()
+    pull["head"]["sha"] = second.head
+    pull["comments_log"] = original_notes
+    pull["title"] = original_title
+    lab.forge.issues[ISSUE]["comments_log"].clear()
+    stack_scan(lab)
+    lab.boot()
+    lab.engine.dispatch()
+    stack_scan(lab)
+    lab.engine.dispatch()
+    assert not lab.board()[child]["waiting"]
+    starts = [
+        event for event in lab.trace if event["operation"] == "worker.request" and CHILD in event["links"]
+    ]
+    assert len(starts) == 1 and not lab.forge.writes
 
 
 @pytest.mark.parametrize("target,expected", [("statuses", "decline"), ("check_suites", "ci_pending")])

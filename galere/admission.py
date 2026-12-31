@@ -96,6 +96,11 @@ def _reviewed_parent(reader, scan, parent):
         raise Unavailable("Refresh the prerequisite and all current deliveries")
     if case["issue"]["state"] != "open":
         raise Error("Resolve the closed prerequisite issue before stacking on its delivery")
+    if cards.ci_blocked(parent):
+        if parent["waiting"]:
+            raise Error("Check the merge's other prerequisites before stacking on its delivery")
+        reader.verify_ci_blocked_stack(parent, observed=case)
+        return
     pulls = case["pulls"]
     with reader.store.transaction(read=True) as tx:
         receipt = cards.latest_publication(tx, parent["id"], parent["generation"])
@@ -166,7 +171,7 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                     if not check.get("verified"):
                         unresolved.append(parent["id"])
                         problem = dict(action=check.get("problem", "inconsistent"), reason=check["status"])
-            elif not merge and cards.current(parent).get("stackable") and parent["phase"] not in cards.STOPS:
+            elif not merge and cards.stackable(parent):
                 try:
                     # A hold can end before the next scan. Keep checking the
                     # review so unpark cannot release a stale delivery.

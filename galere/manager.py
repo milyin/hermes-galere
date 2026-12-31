@@ -797,8 +797,8 @@ class Manager:
             )
         return None, recovered
 
-    def _review_pull(self, url, recovered):
-        pull = self.gh.pull(url, verify_counts=True)
+    def _review_pull(self, url, recovered, *, observed=None):
+        pull = self.gh.pull(url, verify_counts=True) if observed is None else observed[url]
         if recovered is not None and recovered[url] != (pull.get("head") or {}).get("sha"):
             raise InvalidAgreement("The recovered PR changed. Request a new Developer handoff and review.")
         return pull
@@ -1394,7 +1394,21 @@ class Manager:
         issue = self.gh.issue(row["source"], verify_counts=True)
         return self._approved_pulls(row, issue, review=review, retained_drafts=retained_drafts)
 
-    def _approved_pulls(self, row, issue, *, review=None, renew=False, retained_drafts=False):
+    def verify_ci_blocked_stack(self, row, *, observed=None):
+        """Recheck review and scope for stacking without requiring a successful CI read."""
+        approval = row["acceptance"]
+        if (
+            not approval.get("pulls")
+            or "operator_activity" not in approval
+            or any("review" not in p or "operator_activity" not in p for p in approval["pulls"].values())
+        ):
+            raise InvalidAgreement("Check the prerequisite's independent review and approved scope.")
+        if observed is None:
+            self.preflight(row)
+        else:
+            self._approved_pulls(row, observed["issue"], observed=observed["pulls"])
+
+    def _approved_pulls(self, row, issue, *, review=None, renew=False, retained_drafts=False, observed=None):
         pulls = {}
         try:
             reference(self.cfg, row["source"], "issues")
@@ -1403,6 +1417,8 @@ class Manager:
             raise InvalidAgreement("A delivery repository is no longer configured.") from exc
         if set(urls) != row["acceptance"]["pulls"].keys():
             raise InvalidAgreement("The delivery set changed after approval.")
+        if observed is not None and observed.keys() != set(urls):
+            raise InvalidAgreement("Check all approved deliveries.")
         dispatched = review["context"] if review and not review["handled"] else None
         direct, recovered = self._check_restart_scope(row["id"], row["generation"], urls, review=dispatched)
         if issue["state"] != "open" and not (renew and row["phase"] == "verify"):
@@ -1411,7 +1427,7 @@ class Manager:
         decision = self._agreement(row, issue, renew=renew)
         for url, record in row["acceptance"]["pulls"].items():
             repo, _, _ = reference(self.cfg, url)
-            pull = pulls[url] = self._review_pull(url, recovered)
+            pull = pulls[url] = self._review_pull(url, recovered, observed=observed)
             if not linked(pull["body"], row["source"]) or record["target"] != repo["branch"]:
                 raise InvalidAgreement("Delivery scope or target changed")
             if pull["base"]["ref"] not in {record["target"], record.get("stack_base")}:
@@ -1440,7 +1456,9 @@ class Manager:
                     raise InvalidAgreement("Delivery changed while waiting for integration")
             if renew:
                 self._supplement_record(row, url, pull, record)
-            self._verify_delivery(row, url, pull, record, decision, direct, reviewer=review)
+            self._verify_delivery(
+                row, url, pull, record, decision, direct, reviewer=review, observed=observed is not None
+            )
         return pulls
 
     def _supplement_record(self, row, url, pull, record):
