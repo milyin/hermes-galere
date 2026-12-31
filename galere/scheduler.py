@@ -1722,6 +1722,7 @@ class Scheduler:
                 publications = (proof or reply["metrics"]).pop("published_lists", {})
                 fault = reply["metrics"].get("validation")
                 correction = None
+                blocking_findings = None
                 if not reason:
                     tx.execute("SAVEPOINT apply_reply")
                     try:
@@ -1751,6 +1752,7 @@ class Scheduler:
                                 return pending
                             if pending and pending.error:
                                 correction = review
+                                blocking_findings = pending.blocking_findings
                                 raise protocol.InvalidReply(
                                     "/status", pending.error, "evidence", code=pending.code
                                 )
@@ -1851,10 +1853,7 @@ class Scheduler:
                     if not fault:
                         code = "lost" if lost_reply else "interrupted"
                         fault = {"field": "/", "category": "execution", "code": code}
-                    findings = (
-                        checked.blocking_findings if fault["code"] == "blocking_review_findings" else None
-                    )
-                    _retry(tx, row, correction or run, reason, fault, blocking_findings=findings)
+                    _retry(tx, row, correction or run, reason, fault, blocking_findings=blocking_findings)
             if reason and state != "cancelled":
                 state = "failed"
             # A cancelled check or lost retry can complete without a supervisor.
