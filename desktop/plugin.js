@@ -1,4 +1,4 @@
-const GALERE_BUILD = "2f11d9c2eeeb5d4d";
+const GALERE_BUILD = "0b158649989806d1";
 // main.jsx
 import React24, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef14, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2164,7 +2164,7 @@ function InstructionPreview({
   const [schedule, chooseSchedule] = useState5();
   const [staffRole, chooseRole] = useState5();
   const [backend, chooseBackend] = useState5("http");
-  const [correction, chooseCorrection] = useState5("status");
+  const [selectedCorrection, chooseCorrection] = useState5();
   const [response, set] = useState5();
   const scope = installation ? "installation" : captured ? "captured" : pickedScope || "draft";
   const cfg = installation ? state.settings : captured || (scope === "draft" ? draft : project.config);
@@ -2202,7 +2202,7 @@ function InstructionPreview({
   const role = ["repair", "proposal"].includes(mode) ? "RepairService" : staffRole || roleOptions[0][0];
   const localWorker = cfg?.workers?.[mode === "schedule" ? jobs[job]?.agent : node?.worker]?.harness === "ollama";
   const local = mode === "standalone" || (isCard || mode === "schedule") && localWorker;
-  const requested = mode && cfg && !(scope === "draft" && stale) ? {
+  const sample = mode && cfg && !(scope === "draft" && stale) ? {
     scope,
     mode,
     ...installation ? {} : { project: project.id },
@@ -2210,17 +2210,19 @@ function InstructionPreview({
     ...captured ? { card: card.id, capture: captured.revision } : {},
     ...isCard ? operation ? { operation } : { pipeline: path?.pipeline, position: path?.position } : {},
     ...isJob ? { job } : { role },
-    ...local ? { backend } : {},
-    ...mode === "retry" ? { correction } : {}
+    ...local ? { backend } : {}
   } : null;
-  const fingerprint = requested && JSON.stringify([requested, project?.revision, captured?.version, refreshKey]);
+  const sampleKey = sample && JSON.stringify([sample, project?.revision, captured?.version, refreshKey]);
+  const correction = selectedCorrection?.key === sampleKey ? selectedCorrection.code : "status";
+  const requested = sample && (mode === "retry" ? { ...sample, correction } : sample);
+  const fingerprint = requested && JSON.stringify([sampleKey, mode === "retry" ? correction : null]);
   useEffect5(() => {
     if (!requested) return;
     let cancelled = false;
     const handle = setTimeout(() => {
       read("instructions", requested).then(
         (result2) => {
-          if (!cancelled) set({ fingerprint, result: result2 });
+          if (!cancelled) set({ fingerprint, sampleKey, result: result2 });
         },
         (error2) => {
           if (!cancelled) set({ fingerprint, error: error2.message });
@@ -2234,7 +2236,7 @@ function InstructionPreview({
   }, [fingerprint]);
   const result = response?.fingerprint === fingerprint ? response.result : void 0;
   const error = response?.fingerprint === fingerprint ? response.error : void 0;
-  const corrections = Object.keys(state.catalog.prompt_slots).filter((name) => name.startsWith("reply_") && (cfg?.prompt_templates?.[name] || name !== "reply_draft_delivery")).map((name) => [name.slice(6), title(name.slice(6))]).filter(([name]) => name !== "draft_delivery" || duty.has("delivery"));
+  const corrections = response?.sampleKey === sampleKey ? response.result?.corrections : void 0;
   return /* @__PURE__ */ React5.createElement("section", { className: "gl-preview gl-instruction-preview gl-stack", "aria-label": "Prompt preview" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-instruction-fields" }, !installation && !captured && /* @__PURE__ */ React5.createElement(
     Input,
     {
@@ -2261,7 +2263,7 @@ function InstructionPreview({
       value: mode,
       onChange: (value) => {
         chooseMode(value);
-        chooseCorrection("status");
+        chooseCorrection();
       },
       options: options.map((key) => [key, modes[key]])
     }
@@ -2281,13 +2283,13 @@ function InstructionPreview({
       onChange: chooseBackend,
       options: mode === "standalone" ? [["http", "HTTP"]] : [["http", "HTTP"], ["cpu", "CPU runner"]]
     }
-  ), mode === "retry" && /* @__PURE__ */ React5.createElement(
+  ), mode === "retry" && corrections && /* @__PURE__ */ React5.createElement(
     Input,
     {
       label: "Reply correction",
       value: correction,
-      onChange: chooseCorrection,
-      options: corrections
+      onChange: (code) => chooseCorrection({ key: sampleKey, code }),
+      options: corrections.map((code) => [code, title(code)])
     }
   )), operation && /* @__PURE__ */ React5.createElement("p", null, "This operation example assumes eligible choices wait for resolution. Choose a Worker position in Instructions to use its actual routes."), /* @__PURE__ */ React5.createElement("p", null, "Examples use placeholders for live data. Opening a preview never starts a run."), scope === "draft" && stale ? /* @__PURE__ */ React5.createElement(Problem, null, "Project settings changed. Review the saved version or reload the draft.") : error ? /* @__PURE__ */ React5.createElement(Problem, null, error) : !requested ? /* @__PURE__ */ React5.createElement("p", null, "Choose an available example in this version.") : !result ? /* @__PURE__ */ React5.createElement("p", { role: "status" }, "Rendering instructions\u2026") : /* @__PURE__ */ React5.createElement(React5.Fragment, null, result.revision && /* @__PURE__ */ React5.createElement("p", null, scopes[result.scope], " \xB7 ", result.revision.slice(0, 12)), result.runtime.length > 0 && /* @__PURE__ */ React5.createElement("details", { className: "gl-instruction-details" }, /* @__PURE__ */ React5.createElement("summary", null, "Runtime inputs shown as examples"), /* @__PURE__ */ React5.createElement("ul", null, result.runtime.map((item) => /* @__PURE__ */ React5.createElement("li", { key: item }, item)))), /* @__PURE__ */ React5.createElement(Sources, { result, open }), result.notice && /* @__PURE__ */ React5.createElement("p", { role: "status" }, result.notice), result.messages.map((message, index) => /* @__PURE__ */ React5.createElement("div", { className: "gl-stack", key: index }, /* @__PURE__ */ React5.createElement("h4", null, { system: "System message", user: "User message", context: "Hermes chat context" }[message.role]), /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0, "aria-label": title(message.role) + " instructions" }, message.content))), result.reply_schema && /* @__PURE__ */ React5.createElement("details", { className: "gl-instruction-details" }, /* @__PURE__ */ React5.createElement("summary", null, "Structured reply requirements"), /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0 }, detail(result.reply_schema))), !!result.tools?.length && /* @__PURE__ */ React5.createElement("details", { className: "gl-instruction-details" }, /* @__PURE__ */ React5.createElement("summary", null, "Tool definitions"), /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0 }, detail(result.tools))), result.help && /* @__PURE__ */ React5.createElement("details", { className: "gl-instruction-details" }, /* @__PURE__ */ React5.createElement("summary", null, "Tool help and first read"), /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0 }, detail({ first_read: result.first_read, actions: result.help }))), result.restrictions && /* @__PURE__ */ React5.createElement("details", { className: "gl-instruction-details" }, /* @__PURE__ */ React5.createElement("summary", null, "Tool restriction"), /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0 }, result.restrictions)), result.followup && /* @__PURE__ */ React5.createElement("details", { className: "gl-instruction-details" }, /* @__PURE__ */ React5.createElement("summary", null, result.followup_when), result.final_system && /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement("h4", null, "Replacement system message"), /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0 }, result.final_system.content)), /* @__PURE__ */ React5.createElement("h4", null, "Follow-up user message"), /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0 }, result.followup.content), result.followup_schema && /* @__PURE__ */ React5.createElement("pre", { tabIndex: 0, "aria-label": "Follow-up reply requirements" }, detail(result.followup_schema)))));
 }

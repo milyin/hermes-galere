@@ -400,7 +400,61 @@ def test_report_retry_preview_uses_the_field_from_validation(tmp_path, external,
     fault = run["context"]["feedback"]["fault"]
     assert fault["code"] == code
     expected = protocol.correction(run["context"]["prompt_templates"], run["context"]["contract"], fault)
-    result = preview(lab, "retry", correction=code, **captured(lab, card))
+    current = saved(lab)
+    scopes = (
+        captured(lab, card),
+        {"scope": "saved"},
+        {"scope": "draft", "revision": current["revision"], "config": current["config"]},
+    )
     assert expected in lab.trace[-1]["prompt"]
-    assert expected in result["messages"][0]["content"]
-    assert result["templates"]["reply_" + code] == "project"
+    for scope in scopes:
+        result = preview(lab, "retry", correction=code, **scope)
+        prompt = result["messages"][0]["content"]
+        assert expected in prompt
+        assert result["templates"]["reply_" + code] == "project"
+        assert ('"task":"work:sample"' in prompt) == (not external)
+        assert ('"task":"' + samples.ISSUE + '"' in prompt) == external
+        delivery_requirement = "Required fields · links.delivery"
+        assert (delivery_requirement in prompt) == external
+        assert code in result["corrections"]
+
+
+def test_required_retry_requires_a_configured_field(tmp_path):
+    from .fake import ISSUE, PR
+    from .test_manager import intake
+
+    lab = Lab(tmp_path)
+    position = {"pipeline": "develop", "position": "review"}
+    with pytest.raises(Error, match="applicable"):
+        preview(lab, "retry", correction="required", **position)
+    result = preview(lab, "retry", **position)
+    for code in ("required", "external", "signed_report", "draft_delivery", "objective"):
+        assert code not in result["corrections"]
+
+    change(
+        lab, lambda config: config["steps"]["review"]["choices"]["accept"].update(require=["links.checks"])
+    )
+    card = intake(lab)
+    lab.forge.publish(lab.active("Developer"))
+    delivery = {"task": ISSUE, "delivery": PR}
+    lab.act("Developer", "ready", links=delivery)
+    lab.act("Reviewer", "accept", links=delivery)
+    run = lab.active("Reviewer")
+    fault = run["context"]["feedback"]["fault"]
+    assert fault["code"] == "required" and fault["field"] == "/links/checks"
+    expected = protocol.correction(run["context"]["prompt_templates"], run["context"]["contract"], fault)
+    current = saved(lab)
+    draft = deepcopy(current["config"])
+    draft["steps"]["review"]["choices"]["accept"]["require"] = ["links.checks"]
+    scopes = (
+        {"scope": "saved"},
+        captured(lab, card),
+        {"scope": "draft", "revision": current["revision"], "config": draft},
+    )
+    for scope in scopes:
+        result = preview(lab, "retry", correction="required", **position, **scope)
+        assert expected in result["messages"][0]["content"]
+        assert "required" in result["corrections"]
+    draft["steps"]["review"]["choices"]["accept"]["require"] = []
+    result = preview(lab, "retry", **position, **scopes[-1])
+    assert "required" not in result["corrections"]

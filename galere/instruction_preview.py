@@ -50,24 +50,58 @@ CARD_MODES = {
     "dialogue",
 }
 
-# Representative safe locations for the validation cases shown in the menu.
-# Some codes cover more than one field. The preview illustrates one such reply.
-CORRECTION_FIELDS = {
-    **dict.fromkeys(("missing", "json", "unknown", "evidence", "receipt", "interrupted", "lost"), "/"),
-    **{name: f"/{name}" for name in ("request", "status", "reason", "updates")},
-    **dict.fromkeys(("workspace", "checkout", "scratch", "selection"), "/status"),
-    **dict.fromkeys(("link_name", "report_only"), "/links"),
-    **dict.fromkeys(("task", "original", "external"), "/links/task"),
-    **{name: f"/links/{name}" for name in ("report", "delivery", "proposal", "plan")},
-    "objective": "/updates/0/source",
-    "update": "/updates/0/plan",
-    "findings": "/links/report",
-    "required": "/links/evidence",
+# These reply errors can occur on any card position. Other examples depend on
+# the task kind, publications, or fields declared by the selected position.
+_RETRY_FIELDS = {
+    **dict.fromkeys(("missing", "json", "unknown", "evidence", "interrupted", "lost"), "/"),
+    **{name: f"/{name}" for name in ("request", "status", "reason")},
+    "link_name": "/links",
+    "task": "/links/task",
+    "original": "/links/task",
     "format": "/memory",
-    "quiet": "/quiet_host",
-    "draft_delivery": steps.field_path("delivery"),
-    **{"signed_" + name: steps.field_path(name) for name in steps.OUTPUTS if steps.duty(name) == name},
 }
+
+# The validator gives these link fields a specific correction when missing.
+_NAMED_LINK_FIELDS = ("task", "report", "delivery", "proposal", "plan")
+
+
+def _retry_fields(node, ctx, contract, *, external, allow_local):
+    fields = dict(_RETRY_FIELDS)
+    if allow_local and steps.has(node, "report"):
+        fields["external"] = "/links/task"
+    if steps.has(node, "report"):
+        fields["report_only"] = "/links"
+    if steps.has(node, "findings"):
+        fields["findings"] = "/links/report"
+    if any(choice.get("quiet_host") for choice in contract.values()):
+        fields["quiet"] = "/quiet_host"
+
+    for output in dict.fromkeys(steps.publications(node).values()):
+        if output not in ("delivery", "report", "review") or external:
+            fields["signed_" + steps.duty(output)] = steps.field_path(output)
+        if output not in ("delivery", "report") or external:
+            fields["receipt"] = "/"
+    if external and steps.has(node, "delivery"):
+        fields["draft_delivery"] = steps.field_path("delivery")
+    if steps.has(node, "review", "findings"):
+        fields.update(dict.fromkeys(("workspace", "checkout", "scratch", "selection"), "/status"))
+
+    # Dispatch keeps these original links when the reply supplies a links map.
+    retained = set(ctx["links"])
+    required = {
+        field.removeprefix("links.")
+        for choice in contract.values()
+        for field in choice.get("require", [])
+        if field.startswith("links.")
+    }
+    for name in _NAMED_LINK_FIELDS:
+        if name in required or name in retained:
+            fields[name] = f"/links/{name}"
+    if named := sorted(required.difference(_NAMED_LINK_FIELDS)):
+        fields["required"] = "/links/" + named[0]
+
+    available = templates.corrections(ctx["prompt_templates"])
+    return {code: field for code, field in sorted(fields.items()) if "reply_" + code in available}
 
 
 def _new_run(agent, name, ctx, *, project=True, card=False, purpose="schedule"):
@@ -114,6 +148,7 @@ def _worker(cfg, snap, revision, external, data):
     mode = data["mode"]
     ctx = _project_context(cfg)
     from_card = mode in CARD_MODES
+    retry_fields = None
     if from_card:
         node, pipe, position = _node(cfg, snap, data)
         source = snap or cfg
@@ -136,7 +171,22 @@ def _worker(cfg, snap, revision, external, data):
                 pipeline=pipe, step=position, definition=node["step"], publications=node["publications"]
             )
             ctx.update(step_prompt=node["prompt"], contract=protocol.step_contract(node, external=external))
-            _card_example(node, agent, ctx, mode, external, data)
+            _card_example(node, agent, ctx, mode, external)
+            if mode == "retry":
+                retry_fields = _retry_fields(
+                    node, ctx, ctx["contract"], external=external, allow_local=not snap or not external
+                )
+                correction = data.get("correction", "status")
+                if not isinstance(correction, str) or correction not in retry_fields:
+                    raise Error("Choose a reply correction applicable to this example.")
+                if correction == "external" and external:
+                    # Only saved and draft previews can choose a local sample.
+                    ctx["links"]["task"] = "work:sample"
+                    ctx["contract"] = protocol.step_contract(node, external=False)
+                ctx["feedback"] = {
+                    "fault": {"code": correction, "field": retry_fields[correction]},
+                    "findings": "<sample prior findings>",
+                }
     else:
         job = cfg["schedules"].get(data.get("job"))
         if not job or job["agent"] not in cfg["workers"]:
@@ -192,6 +242,8 @@ def _worker(cfg, snap, revision, external, data):
     elif not from_card:
         sources["Schedules"] = [data["job"]]
     result = {"messages": [{"role": "user", "content": user}], "runtime": inputs, "sources": sources}
+    if retry_fields is not None:
+        result["corrections"] = list(retry_fields)
     if agent["harness"] == "ollama":
         on = node.get("on", {}) if from_card else {}
         if ollama.only_blocked_without_publication(run) and (
@@ -206,7 +258,7 @@ def _worker(cfg, snap, revision, external, data):
     return result, ctx["prompt_templates"]
 
 
-def _card_example(node, agent, ctx, mode, external, data):
+def _card_example(node, agent, ctx, mode, external):
     links = ctx["links"]
     for output, fields in {
         "review": {"delivery": PULL},
@@ -218,7 +270,7 @@ def _card_example(node, agent, ctx, mode, external, data):
         },
         "findings": {"plan": ISSUE + "#issuecomment-4"},
     }.items():
-        if steps.has(node, output):
+        if steps.has(node, output) and (output != "review" or external):
             links.update(fields)
     if steps.has(node, "proposal", "plan"):
         agent["report_stage"] = "apply" if steps.has(node, "plan") else "review"
@@ -277,20 +329,6 @@ def _card_example(node, agent, ctx, mode, external, data):
         if not steps.has(node, "assessment"):
             raise Error("Choose an umbrella assessment position for this condition.")
         ctx["feedback"] = {"reassess": True}
-    elif mode == "retry":
-        correction = data.get("correction", "status")
-        if (
-            not isinstance(correction, str)
-            or correction not in CORRECTION_FIELDS
-            or "reply_" + correction not in templates.corrections(ctx["prompt_templates"])
-        ):
-            raise Error("Choose a reply correction.")
-        if correction == "draft_delivery" and not steps.has(node, "delivery"):
-            raise Error("Choose a delivery position for a draft pull request correction.")
-        ctx["feedback"] = {
-            "fault": {"code": correction, "field": CORRECTION_FIELDS[correction]},
-            "findings": "<sample prior findings>",
-        }
 
 
 def _local(run, user, data, result, *, earlier=()):

@@ -77,7 +77,7 @@ export function InstructionPreview({
   const [schedule, chooseSchedule] = useState()
   const [staffRole, chooseRole] = useState()
   const [backend, chooseBackend] = useState('http')
-  const [correction, chooseCorrection] = useState('status')
+  const [selectedCorrection, chooseCorrection] = useState()
   const [response, set] = useState()
   const scope = installation ? 'installation' : captured ? 'captured' : pickedScope || 'draft'
   const cfg = installation ? state.settings : captured || (scope === 'draft' ? draft : project.config)
@@ -124,7 +124,7 @@ export function InstructionPreview({
   const role = ['repair', 'proposal'].includes(mode) ? 'RepairService' : staffRole || roleOptions[0][0]
   const localWorker = cfg?.workers?.[mode === 'schedule' ? jobs[job]?.agent : node?.worker]?.harness === 'ollama'
   const local = mode === 'standalone' || ((isCard || mode === 'schedule') && localWorker)
-  const requested = mode && cfg && !(scope === 'draft' && stale)
+  const sample = mode && cfg && !(scope === 'draft' && stale)
     ? {
       scope, mode, ...(installation ? {} : { project: project.id }),
       ...(scope === 'draft' ? { config: cfg, revision: draftRevision } : {}),
@@ -132,16 +132,18 @@ export function InstructionPreview({
       ...(isCard ? (operation ? { operation } : { pipeline: path?.pipeline, position: path?.position }) : {}),
       ...(isJob ? { job } : { role }),
       ...(local ? { backend } : {}),
-      ...(mode === 'retry' ? { correction } : {}),
     }
     : null
-  const fingerprint = requested && JSON.stringify([requested, project?.revision, captured?.version, refreshKey])
+  const sampleKey = sample && JSON.stringify([sample, project?.revision, captured?.version, refreshKey])
+  const correction = selectedCorrection?.key === sampleKey ? selectedCorrection.code : 'status'
+  const requested = sample && (mode === 'retry' ? { ...sample, correction } : sample)
+  const fingerprint = requested && JSON.stringify([sampleKey, mode === 'retry' ? correction : null])
   useEffect(() => {
     if (!requested) return
     let cancelled = false
     const handle = setTimeout(() => {
       read('instructions', requested).then(
-        (result) => { if (!cancelled) set({ fingerprint, result }) },
+        (result) => { if (!cancelled) set({ fingerprint, sampleKey, result }) },
         (error) => { if (!cancelled) set({ fingerprint, error: error.message }) },
       )
     }, 200)
@@ -152,10 +154,7 @@ export function InstructionPreview({
   }, [fingerprint])
   const result = response?.fingerprint === fingerprint ? response.result : undefined
   const error = response?.fingerprint === fingerprint ? response.error : undefined
-  const corrections = Object.keys(state.catalog.prompt_slots)
-    .filter((name) => name.startsWith('reply_') && (cfg?.prompt_templates?.[name] || name !== 'reply_draft_delivery'))
-    .map((name) => [name.slice(6), title(name.slice(6))])
-    .filter(([name]) => name !== 'draft_delivery' || duty.has('delivery'))
+  const corrections = response?.sampleKey === sampleKey ? response.result?.corrections : undefined
   return (
     <section className="gl-preview gl-instruction-preview gl-stack" aria-label="Prompt preview">
       <div className="gl-instruction-fields">
@@ -169,7 +168,7 @@ export function InstructionPreview({
             options={nodes.map((entry) => [pathKey(entry), pathKey(entry) + ' · ' + entry.node.worker])} />
         )}
         {options.length > 0 && (
-          <Input label="Turn example" value={mode} onChange={(value) => { chooseMode(value); chooseCorrection('status') }}
+          <Input label="Turn example" value={mode} onChange={(value) => { chooseMode(value); chooseCorrection() }}
             options={options.map((key) => [key, modes[key]])} />
         )}
         {isJob && <Input label="Schedule" value={job} onChange={chooseSchedule}
@@ -179,8 +178,11 @@ export function InstructionPreview({
         )}
         {local && <Input label="Ollama backend" value={backend} onChange={chooseBackend}
           options={mode === 'standalone' ? [['http', 'HTTP']] : [['http', 'HTTP'], ['cpu', 'CPU runner']]} />}
-        {mode === 'retry' && <Input label="Reply correction" value={correction} onChange={chooseCorrection}
-          options={corrections} />}
+        {mode === 'retry' && corrections && (
+          <Input label="Reply correction" value={correction}
+            onChange={(code) => chooseCorrection({ key: sampleKey, code })}
+            options={corrections.map((code) => [code, title(code)])} />
+        )}
       </div>
       {operation && <p>This operation example assumes eligible choices wait for resolution. Choose a Worker position in Instructions to use its actual routes.</p>}
       <p>Examples use placeholders for live data. Opening a preview never starts a run.</p>
