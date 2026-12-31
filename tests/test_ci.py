@@ -8,10 +8,10 @@ from galere import documents
 from galere.github import GitHub, Unavailable
 from galere.store import Error, encode
 
-from .fake import HEAD, ISSUE, PR, Lab
+from .fake import HEAD, ISSUE, PR, Lab, item
 from .queue_fixture import REPO, SECOND, Repo, integration_lab, resource
 from .test_cards import change
-from .test_manager import OTHER, deliver, intake, review_again
+from .test_manager import OTHER, A, B, deliver, intake, review_again
 
 
 def action(job=100, name="Build on macOS", conclusion="success", repo=REPO, head=HEAD):
@@ -132,6 +132,233 @@ def test_draft_promotion_requires_current_reviewed_set(tmp_path, legacy):
     assert not any(p["draft"] for p in lab.forge.pulls.values())
 
 
+@pytest.fixture
+def reviewed_drafts(tmp_path):
+    lab = Lab(
+        tmp_path,
+        apps=dict(default=A, review=B),
+        resources=[dict(resource(repo), identities={"Reviewer": "review"}) for repo in (REPO, SECOND)],
+    )
+    card = intake(lab)
+    for url in (PR, OTHER):
+        lab.forge.publish(lab.active("Developer"), url)
+        lab.forge.pulls[url]["draft"] = True
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR, **{"delivery-2": OTHER}))
+    reviewer = lab.active("Reviewer")
+    for url in (PR, OTHER):
+        lab.forge.report(reviewer, url)
+        lab.forge.pulls[url]["comments_log"][-1].update(created_at="2026-03-01T09:30:00Z")
+    return lab, card, reviewer["config"]["signature"]
+
+
+@pytest.mark.parametrize(
+    "peer", ["formal", "comment", "missing", "edited", "head", "incomplete", "issue_incomplete", "current"]
+)
+def test_readiness_retry_checks_each_peer_review_after_restart(reviewed_drafts, monkeypatch, peer):
+    lab, card, signature = reviewed_drafts
+    writes = []
+    update = lab.forge.set_draft
+    read = lab.forge.pull
+    read_issue = lab.forge.issue
+
+    def promote(url, pull, *, draft):
+        writes.append((url, draft))
+        return update(url, pull, draft=draft)
+
+    def unavailable(*args, **kwargs):
+        raise Unavailable("Readiness update unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lab.forge, "set_draft", unavailable)
+        lab.act("Reviewer", "accept")
+    pull = lab.forge.pulls[OTHER]
+    notes = pull["comments_log"]
+    if peer == "formal":
+        pull["reviews"].append(
+            item(
+                "review[bot]",
+                OTHER + "#pullrequestreview-1",
+                signature,
+                state="CHANGES_REQUESTED",
+                commit_id=HEAD,
+                submitted_at="2026-03-01T11:00:00Z",
+            )
+        )
+    elif peer == "comment":
+        notes.append(
+            item(
+                "review[bot]",
+                OTHER + "#issuecomment-2",
+                f"Changes requested. I withdraw my acceptance.\n{HEAD}\n{signature}",
+                created_at="2026-03-01T11:00:00Z",
+            )
+        )
+    elif peer == "missing":
+        notes.clear()
+    elif peer == "edited":
+        notes[0]["body"] = "Updated notes\n" + notes[0]["body"]
+    elif peer == "head":
+        pull["head"]["sha"] = "2" * 40
+
+    def observe(url, *, verify_counts=False):
+        if peer == "incomplete" and verify_counts and url == OTHER:
+            raise Unavailable("The pull request comments count changed during collection.")
+        return read(url, verify_counts=verify_counts)
+
+    def observe_issue(url, *, verify_counts=False):
+        if peer == "issue_incomplete" and verify_counts:
+            raise Unavailable("The issue comments count changed during collection.")
+        return read_issue(url, verify_counts=verify_counts)
+
+    monkeypatch.setattr(lab.forge, "pull", observe)
+    monkeypatch.setattr(lab.forge, "issue", observe_issue)
+    monkeypatch.setattr(lab.forge, "set_draft", promote)
+    lab.boot()
+    trace = list(lab.trace)
+    for _ in range(2):
+        lab.reconcile_sources()
+        assert [p["draft"] for p in notice(lab)["ci"]] == [peer != "current"] * 2
+    assert writes == ([(PR, False), (OTHER, False)] if peer == "current" else [])
+    assert lab.trace == trace and not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("lost_response", [False, True])
+def test_withdrawal_between_readiness_writes_blocks_dependent_through_restart(
+    reviewed_drafts, monkeypatch, lost_response
+):
+    from .test_admission import CHILD, checked_action, sources
+
+    lab, card, signature = reviewed_drafts
+    writes = []
+    update = lab.forge.set_draft
+
+    def promote(url, pull, *, draft):
+        result = update(url, pull, draft=draft)
+        writes.append((url, draft))
+        if url == PR:
+            lab.forge.pulls[PR]["comments_log"].append(
+                item(
+                    "review[bot]",
+                    PR + "#issuecomment-2",
+                    f"Changes requested. I withdraw my acceptance.\n{HEAD}\n{signature}",
+                    created_at="2026-03-01T11:00:00Z",
+                )
+            )
+            if lost_response:
+                raise Unavailable("Readiness response was lost")
+        return result
+
+    monkeypatch.setattr(lab.forge, "set_draft", promote)
+    lab.act("Reviewer", "accept")
+    assert writes == [(PR, False)]
+    assert not lab.forge.pulls[PR]["draft"] and lab.forge.pulls[OTHER]["draft"]
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    lab.boot()
+    lab.reconcile_sources()
+    assert writes == [(PR, False)] and checked_action(lab) == "inconsistent"
+    lab.engine.tick()
+    assert not lab.pending and CHILD not in sources(lab)
+
+    lab.forge.pulls[PR]["reviews"].append(
+        item(
+            "review[bot]",
+            PR + "#pullrequestreview-1",
+            signature,
+            state="APPROVED",
+            commit_id=HEAD,
+            submitted_at="2026-03-01T12:00:00Z",
+        )
+    )
+    lab.reconcile_sources()
+    lab.reconcile_sources()
+    assert writes == [(PR, False), (OTHER, False)]
+    assert checked_action(lab) == "intake"
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+    assert not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("where", ["issue", "pr"])
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_operator_stop_holds_readiness_and_dispatch_across_restart(
+    reviewed_drafts, monkeypatch, where, interrupted
+):
+    from galere import admission, decisions
+
+    from .test_admission import CHILD, CLIENT, sources
+    from .test_decisions import delivery_replay
+
+    lab, card, _ = reviewed_drafts
+    writes = []
+    update = lab.forge.set_draft
+    discussion = (
+        lab.forge.issues[ISSUE] if where == "issue" else lab.forge.pulls[PR if interrupted else OTHER]
+    )
+    stop = item(
+        "operator",
+        discussion["html_url"] + "#issuecomment-99",
+        "Hold all work. Do not start the dependent task until I give new instructions.",
+        created_at="2026-03-01T13:00:00Z",
+    )
+
+    def unavailable(*args, **kwargs):
+        raise Unavailable("Readiness update unavailable")
+
+    def promote(url, pull, *, draft):
+        result = update(url, pull, draft=draft)
+        writes.append((url, draft))
+        if interrupted and len(writes) == 1:
+            discussion["comments_log"].append(stop)
+        return result
+
+    def scan(expected):
+        replay = delivery_replay(lab)
+        observation = replay.scan()
+        before, trace = lab.board(), list(lab.trace)
+        preview = admission.reconcile(replay.manager, observation, preview=True)
+        assert lab.board() == before and lab.trace == trace
+        assert admission.reconcile(replay.manager, observation) == preview
+        assert preview[CHILD]["action"] == expected and lab.trace == trace
+        assert decisions.preview(observation)[ISSUE] == "judgment"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lab.forge, "set_draft", unavailable)
+        lab.act("Reviewer", "accept")
+    for url in (PR, OTHER):
+        lab.forge.approve(url=url)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    lab.forge.open(CLIENT)
+    if not interrupted:
+        discussion["comments_log"].append(stop)
+    monkeypatch.setattr(lab.forge, "set_draft", promote)
+
+    lab.boot()
+    for _ in range(2):
+        lab.reconcile_sources()
+        assert writes == ([(PR, False)] if interrupted else [])
+        assert [p["draft"] for p in notice(lab)["ci"]] == [not interrupted, True]
+        scan("inconsistent")
+    lab.boot()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CLIENT]["id"]
+    assert CHILD not in sources(lab)
+    lab.act("Developer", "blocked", reason="Independent fixture finished")
+
+    stop.update(body="The work stop is lifted. Work may resume.", updated_at="2026-03-01T14:00:00Z")
+    lab.reconcile_sources()
+    scan("intake")
+    lab.reconcile_sources()
+    scan("unchanged")
+    assert writes == [(PR, False), (OTHER, False)]
+    assert not any(p["draft"] for p in notice(lab)["ci"])
+    lab.boot()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+    assert not lab.board()[card]["acceptance"]
+
+
 def test_failed_promotion_survives_restart_without_conveying_approval(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     card = intake(lab)
@@ -159,6 +386,41 @@ def test_failed_promotion_survives_restart_without_conveying_approval(tmp_path, 
     assert lab.service.read("detail", dict(card=card))["ignore_failed_ci"] is None
     with pytest.raises(Error, match="operator"):
         lab.tool("confirm", card=card)
+
+
+def test_direct_delivery_retries_readiness_without_a_review(tmp_path, monkeypatch):
+    from .test_steps import defaults
+
+    cfg = defaults()
+    states = cfg["pipelines"]["develop"]["states"]
+    del states["review"]
+    states["develop"]["on"]["ready"] = {"to": "decision"}
+    lab = Lab(tmp_path, **cfg)
+    card = intake(lab)
+    lab.forge.publish(lab.active("Developer"))
+    lab.forge.pulls[PR]["draft"] = True
+
+    def unavailable(*args, **kwargs):
+        raise Unavailable("Readiness update unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lab.forge, "set_draft", unavailable)
+        lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    assert lab.forge.pulls[PR]["draft"]
+    lab.boot()
+    trace = list(lab.trace)
+    writes = []
+    update = lab.forge.set_draft
+
+    def promote(url, pull, *, draft):
+        writes.append((url, draft))
+        return update(url, pull, draft=draft)
+
+    monkeypatch.setattr(lab.forge, "set_draft", promote)
+    lab.reconcile_sources()
+    lab.reconcile_sources()
+    assert writes == [(PR, False)] and not lab.forge.pulls[PR]["draft"]
+    assert lab.trace == trace and not lab.board()[card]["acceptance"]
 
 
 def test_premature_ready_returns_to_developer(tmp_path):
