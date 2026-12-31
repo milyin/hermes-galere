@@ -59,7 +59,7 @@ Select a topic title to read the conversation and reply. A card link takes you d
 
 [![Overview of a simulated project showing pending decisions and two busy Worker slots](images/overview.png)](images/overview.png)
 
-Press **Escape** to close the card and return to **View card**. If the decision cleared while the card was open, focus returns to **Filter** on Projects or **Timeline** on Overview.
+Press **Escape** to close the card. If **View card** switched projects, the card’s project stays selected and focus moves to its **Overview** tab. If the view stayed the same, focus returns to **View card** while the button is available. If the decision cleared in that view, focus returns to **Filter** on Projects or **Timeline** on Overview.
 
 [![Timeline has keyboard focus beside the empty Needs your decision panel](images/decision-return-focus.png)](images/decision-return-focus.png)
 
