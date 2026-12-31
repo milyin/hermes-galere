@@ -320,7 +320,7 @@ def test_restart_selects_a_step_in_the_latest_default_and_keeps_it_until_dispatc
     row = lab.board()[card]
     assert row["node"] == "audit" and not row["snapshot"] and row["generation"] == 2
     assert not row["selection"]["manual"] and row["pipeline"] == "updated"
-    with pytest.raises(Error, match="chosen step audit"):
+    with pytest.raises(Error, match=r"Pipeline develop has a card waiting at step audit\."):
         change(lab, lambda cfg: cfg.update(default_pipeline="develop"))
     change(lab, lambda cfg: cfg["workers"]["Reviewer"].update(model="review-v2"))
     workspace.clean(lab.store)
