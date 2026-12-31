@@ -1360,14 +1360,28 @@ class Manager:
         if historical:
             return
 
-        for note, reviewer in self._signed_reviews(authors, url, pull, independent):
+        def formal_approval(note, reviewer):
+            return note.get("state") == "APPROVED" and note["body"].strip() == reviewer["signature"]
+
+        def order(entry):
+            note, reviewer = entry
+            accepts = note == saved or formal_approval(note, reviewer)
+            if accepts:
+                # A cosmetic edit cannot move an acceptance past later feedback.
+                return (note.get("submitted_at") or note.get("created_at") or "", False)
+            at = edited(note)
+            # GitHub timestamps have second precision. Feedback takes precedence at a known tie.
+            return (at, bool(at))
+
+        reviews = self._signed_reviews(authors, url, pull, independent)
+        for note, reviewer in sorted(reviews, key=order, reverse=True):
             if note == saved:
                 return
             try:
                 current = publications.review_reference(self.cfg, pull, note, reviewer)
             except Error:
                 break
-            if note.get("state") == "APPROVED" and note["body"].strip() == reviewer["signature"]:
+            if formal_approval(note, reviewer):
                 return
             # Repeating the accepted text adds no decision. Keep looking for
             # intervening feedback that needs a fresh accepted review.

@@ -1745,7 +1745,18 @@ def test_manual_graph_change_invalidates_scan(tmp_path):
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize(
     "later",
-    ["changes", "withdrawal", "comment_with_head", "formal_comment", "other_head", "repeat", "approval"],
+    [
+        "changes",
+        "withdrawal",
+        "comment_with_head",
+        "formal_comment",
+        "other_head",
+        "repeat",
+        "approval",
+        "saved_edited",
+        "same_second",
+        "approval_after",
+    ],
 )
 def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
     lab = Lab(
@@ -1760,7 +1771,7 @@ def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
     pull = lab.forge.pulls[PR]
     notes = pull["comments_log"]
     saved = notes[-1]
-    saved["created_at"] = "2026-03-01T10:00:00Z"
+    saved.update(created_at="2026-03-01T09:30:00Z", updated_at="2026-03-01T09:30:00Z")
     signature = saved["body"].splitlines()[-1]
     reviewer = saved["user"]["login"]
     assert reviewer == "review[bot]"
@@ -1783,17 +1794,33 @@ def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
         body = {
             "withdrawal": withdrawal,
             "comment_with_head": withdrawal + "\n" + HEAD,
+            "saved_edited": withdrawal + "\n" + HEAD,
+            "same_second": withdrawal + "\n" + HEAD,
+            "approval_after": withdrawal + "\n" + HEAD,
             "other_head": "b" * 40,
             "repeat": HEAD,
         }[later]
         notes.append(item(reviewer, PR + "#issuecomment-2", body + "\n" + signature, created_at=newer))
+    if later == "saved_edited":
+        saved["updated_at"] = "2026-03-01T11:30:00Z"
+    if later in {"same_second", "approval_after"}:
+        pull["reviews"].append(
+            item(
+                reviewer,
+                PR + "#pullrequestreview-1",
+                signature,
+                state="APPROVED",
+                commit_id=HEAD,
+                submitted_at=newer if later == "same_second" else "2026-03-01T11:00:01Z",
+            )
+        )
     if not existing:
         lab.forge.open(CHILD)
         lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
     action = checked_action(lab)
     lab.boot()
     lab.engine.tick()
-    if later not in {"approval", "repeat"}:
+    if later not in {"approval", "repeat", "approval_after"}:
         assert action == "inconsistent"
         assert not lab.pending
         if existing:
@@ -1851,3 +1878,39 @@ def test_reordered_worker_block_does_not_retry_again(tmp_path):
     assert not lab.pending
     with lab.store.transaction(read=True) as tx:
         assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 1
+
+
+def test_alternating_worker_blockers_remain_consumed_across_reboots(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    original = lab.active("Developer")
+    for url in (PAST, CLIENT):
+        lab.forge.open(url, label="legacy")
+        lab.forge.issues[url].update(state="closed", state_reason="completed")
+    lines = [f"Blocked by {url}" for url in (PAST, CLIENT)]
+    lab.forge.issues[ISSUE]["body"] = "\n".join(lines)
+
+    def scan(reason, expected):
+        lab.act("Developer", "blocked", reason=reason)
+        lab.boot()
+        replay = Replay(lab)
+        assert apply(lab, replay, preview=True) == apply(lab, replay) == {ISSUE: expected}
+        lab.engine.tick()
+
+    for line in lines:
+        scan(line, "retry_worker")
+        assert lab.active("Developer")["session"] == original["session"]
+
+    scan(lines[0], "inconsistent")
+    assert not lab.pending
+    assert sources(lab)[ISSUE]["phase"] == "blocked"
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT * FROM events WHERE kind='card.retry'")) == 2
+
+    lab.operator("card.restart", card=card)
+    lab.engine.tick()
+    assert lab.board()[card]["generation"] == 2
+    scan(lines[0], "retry_worker")
+    assert lab.active("Developer")["session"] != original["session"]

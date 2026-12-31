@@ -296,9 +296,16 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
     else:
         action = "wait" if row["waiting"] or reopening else "unchanged"
     retry = None
-    # An interrupted observation changes waiting, not the identity of the block.
-    if not incoming and prior.get("retried"):
-        state["retried"] = prior["retried"]
+    # Preserve consumed blockers through incomplete reads and changes of step.
+    consumed = []
+    if not incoming:
+        history = prior.get("retried", {})
+        if isinstance(history, str):
+            # Earlier versions kept only the most recently consumed marker.
+            history = dict(generation=row["generation"], markers=[history])
+        if history.get("generation") == row["generation"]:
+            consumed = history["markers"]
+            state["retried"] = history
     if (
         row
         and row["phase"] == "blocked"
@@ -312,7 +319,7 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
         if prior.get("pending") == raw or intake_requirements.worker_block(edges, declared, issue):
             blockers = sorted({(url, merge) for _, url, merge in edges})
             marker = roadmap.fingerprint(row["generation"], row["node"], blockers)
-            if state.get("retried") in (marker, raw):
+            if marker in consumed or raw in consumed:
                 problem = problem or dict(
                     action="inconsistent", reason="The Worker repeated an already released blocker"
                 )
@@ -530,7 +537,10 @@ def reconcile(manager, scan, *, preview=False):
                     cards.command(tx, manager.project, card, "retry")
                     state = plans[url]["state"].copy()
                     state.pop("pending")
-                    state["retried"] = plans[url]["retry"]
+                    consumed = state.get("retried", {}).get("markers", [])
+                    state["retried"] = dict(
+                        generation=board[card]["generation"], markers=[*consumed, plans[url]["retry"]]
+                    )
                     tx.set_option(intake_requirements.key(card), state)
                     results[url] = dict(action="retry_worker")
     return results

@@ -319,7 +319,17 @@ def test_delegated_reviewer_and_withdrawal_before_queue_execution(tmp_path, monk
 
 
 @pytest.mark.parametrize(
-    "kind", ["comment", "formal_comment", "approval_with_feedback", "approval", "repeat"]
+    "kind",
+    [
+        "comment",
+        "formal_comment",
+        "approval_with_feedback",
+        "approval",
+        "repeat",
+        "saved_edited",
+        "same_second",
+        "approval_after",
+    ],
 )
 @pytest.mark.parametrize("stage", ["decision", "preflight"])
 def test_same_head_later_reviewer_feedback_requires_judgment(tmp_path, kind, stage):
@@ -331,7 +341,7 @@ def test_same_head_later_reviewer_feedback_requires_judgment(tmp_path, kind, sta
     card = deliver(lab)
     pull = lab.forge.pulls[PR]
     saved = pull["comments_log"][0]
-    saved["created_at"] = "2026-03-01T09:30:00Z"
+    saved.update(created_at="2026-03-01T09:30:00Z", updated_at="2026-03-01T09:30:00Z")
     signature = saved["body"].splitlines()[-1]
     reviewer = saved["user"]["login"]
     assert reviewer == "review[bot]"
@@ -342,11 +352,14 @@ def test_same_head_later_reviewer_feedback_requires_judgment(tmp_path, kind, sta
 
     text = "Changes requested. I withdraw my acceptance."
     later = "2026-03-01T11:00:00Z"
-    if kind in {"comment", "repeat"}:
-        body = text + "\n" + saved["body"] if kind == "comment" else saved["body"]
+    if kind in {"comment", "repeat", "saved_edited", "same_second", "approval_after"}:
+        body = saved["body"] if kind == "repeat" else text + "\n" + saved["body"]
         pull["comments_log"].append(item(reviewer, PR + "#issuecomment-2", body, created_at=later))
-    else:
-        body = signature if kind == "approval" else text + "\n" + signature
+    if kind == "saved_edited":
+        saved["updated_at"] = "2026-03-01T11:30:00Z"
+    formal = kind in {"formal_comment", "approval_with_feedback", "approval", "same_second", "approval_after"}
+    if formal:
+        body = text + "\n" + signature if kind in {"formal_comment", "approval_with_feedback"} else signature
         state = "COMMENTED" if kind == "formal_comment" else "APPROVED"
         pull["reviews"].append(
             item(reviewer, PR + "#pullrequestreview-2", body, state=state, commit_id=HEAD, submitted_at=later)
@@ -355,9 +368,9 @@ def test_same_head_later_reviewer_feedback_requires_judgment(tmp_path, kind, sta
     lab.boot()
     replay = delivery_replay(lab)
     # The fixture normally timestamps all formal reviews at 10:00.
-    if kind not in {"comment", "repeat"}:
-        pull["reviews"][-1]["submitted_at"] = later
-    allowed = kind in {"repeat", "approval"}
+    if formal:
+        pull["reviews"][-1]["submitted_at"] = "2026-03-01T11:00:01Z" if kind == "approval_after" else later
+    allowed = kind in {"repeat", "approval", "approval_after"}
     if stage == "decision":
         assert decisions.preview(replay.scan()) == {ISSUE: "confirm" if allowed else "judgment"}
         if allowed:
