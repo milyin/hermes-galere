@@ -1814,8 +1814,15 @@ def test_stack_rechecks_newer_reviewer_publications(tmp_path, existing, later):
             lab.reply(review["request"], "accept", links=dict(task=ISSUE, delivery=PR))
             lab.engine.reconcile()
         else:
-            notes.append(
-                item(reviewer, PR + "#issuecomment-3", saved["body"], created_at="2026-03-01T11:30:00Z")
+            pull["reviews"].append(
+                item(
+                    reviewer,
+                    PR + "#pullrequestreview-2",
+                    signature,
+                    state="APPROVED",
+                    commit_id=HEAD,
+                    submitted_at="2026-03-01T11:30:00Z",
+                )
             )
         assert checked_action(lab) == ("refresh" if existing else "intake")
         lab.engine.tick()
