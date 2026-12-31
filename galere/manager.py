@@ -49,7 +49,14 @@ class StaleVerification(Error):
 
 class BlockingReviewFindings(InvalidAgreement):
     def __init__(self, findings):
-        self.findings = [{"delivery": pull, "finding": finding} for pull, finding in findings]
+        self.findings = [
+            {
+                "delivery": pull,
+                "finding": finding,
+                "disposition_prefix": publications.DISPOSITION.format(finding),
+            }
+            for pull, finding in findings
+        ]
         links = "\n".join(f"- {finding} ({pull})" for pull, finding in findings)
         super().__init__(f"Unanswered blocking findings on the current deliveries.\n{links}")
 
@@ -386,9 +393,25 @@ class Manager:
 
     def review_findings(self, issue, pulls, receipts):
         # A Manager or queue run only carries the project subset needed for its own grant.
+        signatures = {
+            body.rstrip().splitlines()[-1]
+            for discussion in (issue, *pulls.values())
+            for note in discussion["comments_log"]
+            if publications.FINDING.search(body := note.get("body") or "")
+        }
         with self.store.transaction(read=True) as tx:
             config = tx.project(self.project)["config"]
-        return publications.open_review_findings(config, issue, pulls, receipts)
+            authors = []
+            if signatures:
+                authors = tx.all(
+                    """SELECT config,start,finish FROM runs WHERE project=? AND kind='worker'
+                       AND purpose!='dialogue' AND json_extract(config,'$.signature') IN (SELECT value FROM json_each(?))
+                       AND (json_extract(config,'$.role')='Architect' OR
+                            json_extract(config,'$.assignment')='plan')""",
+                    self.project,
+                    encode(sorted(signatures)),
+                )
+        return publications.open_review_findings(config, issue, pulls, receipts, authors)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:

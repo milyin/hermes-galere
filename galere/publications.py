@@ -5,6 +5,7 @@ identities inferred from the text. Keep the original discussions for judgment.
 """
 
 import re
+from datetime import datetime
 from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
@@ -23,7 +24,8 @@ INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
 BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
 FINDING = re.compile(r"Blocking finding (\S+) ([0-9a-f]{40})", re.I)
-DISPOSITION = re.compile(r"Finding addressed (\S+) — (\S.*)")
+DISPOSITION = "Finding addressed {} — "
+DISPOSITION_LINE = re.compile(DISPOSITION.format(r"(\S+)") + r"(\S.*)")
 FINDING_SIGNATURE = re.compile(r"(\S+) \S+\+\w+, [^,]+, [^,]+, [^,]+")
 
 
@@ -252,7 +254,25 @@ def review_reference(cfg, pull, note, reviewer):
     return dict(head=head, review=link, review_digest=digest(note))
 
 
-def open_review_findings(cfg, issue, pulls, receipts):
+def _published_by(note, repo, signature, runs):
+    """Honor the publishing turn's App after rotation. A later post needs its own authority."""
+    try:
+        created = datetime.fromisoformat(note.get("created_at") or "")
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        return False
+    posted = created.timestamp()
+    return any(
+        run["config"]["signature"] == signature
+        and signed_by(note, run["config"], repo)
+        and int(run["start"]) <= posted
+        and (run["finish"] is None or posted <= run["finish"])
+        for run in runs
+    )
+
+
+def open_review_findings(cfg, issue, pulls, receipts, publishing_runs):
     """Find explicit blockers for reviewed deliveries whose pinned receipt lacks a disposition."""
     heads = {
         (url.casefold(), pull["head"]["sha"].lower()): url for url, pull in pulls.items() if url in receipts
@@ -271,7 +291,7 @@ def open_review_findings(cfg, issue, pulls, receipts):
                 and actor(note) != cfg["operator"].casefold()
             ):
                 for line in _lines(note, skip_html=True) or []:
-                    if match := DISPOSITION.fullmatch(line):
+                    if match := DISPOSITION_LINE.fullmatch(line):
                         dispositions[url, match[1].casefold()] = edited(note)
     pending = set()
     operator = cfg["operator"].casefold()
@@ -285,18 +305,25 @@ def open_review_findings(cfg, issue, pulls, receipts):
         for note in discussion["comments_log"]:
             link = note["html_url"]
             author = actor(note)
-            if not conversation.fullmatch(link) or (author != operator and author not in authors.values()):
+            if not conversation.fullmatch(link):
                 continue
             lines = _lines(note, skip_html=True)
             if not lines:
                 continue
-            if author != operator:
-                signature = FINDING_SIGNATURE.fullmatch(lines[-1])
-                if not signature or authors.get(signature[1]) != author:
-                    continue
+            signature = FINDING_SIGNATURE.fullmatch(lines[-1])
+            observed = edited(note)
             for line in lines:
                 match = FINDING.fullmatch(line)
                 url = heads.get((match[1].casefold(), match[2].lower())) if match else None
-                if url and (not edited(note) or dispositions.get((url, link.casefold()), "") <= edited(note)):
-                    pending.add((url, link))
+                if not url or (observed and dispositions.get((url, link.casefold()), "") > observed):
+                    continue
+                if author != operator and (
+                    not signature
+                    or (
+                        authors.get(signature[1]) != author
+                        and not _published_by(note, repo["name"], lines[-1], publishing_runs)
+                    )
+                ):
+                    break
+                pending.add((url, link))
     return sorted(pending)

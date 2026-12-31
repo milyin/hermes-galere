@@ -1,5 +1,8 @@
 """From simulated GitHub observations through actual review, confirmation and queue checks."""
 
+import json
+from datetime import UTC, datetime
+
 import pytest
 
 from galere import decisions, prompt_templates, prompts, roadmap, views
@@ -102,6 +105,11 @@ def approval_notice(lab):
     return any(n["kind"] == "approval" for n in lab.service.read("overview", {})["notices"])
 
 
+def finding_data(delivery, finding):
+    link = finding["html_url"]
+    return {"delivery": delivery, "finding": link, "disposition_prefix": f"Finding addressed {link} — "}
+
+
 @pytest.mark.parametrize("source", [ISSUE, PR])
 @pytest.mark.parametrize(
     "log", ["", "<details>\n<summary>Output</summary>\nUnexpected launch\n</details>\n\n"]
@@ -115,9 +123,7 @@ def test_blocking_finding_on_task_or_peer_holds_all_drafts(tmp_path, source, log
     sign_review(lab, second)
     lab.act("Reviewer", "accept")
     retry = lab.active("Reviewer")
-    assert retry["context"]["feedback"]["blocking_findings"] == [
-        {"delivery": second, "finding": finding["html_url"]}
-    ]
+    assert retry["context"]["feedback"]["blocking_findings"] == [finding_data(second, finding)]
     lab.boot()
     for _ in range(2):
         lab.reconcile_sources()
@@ -236,9 +242,7 @@ def test_edited_finding_invalidates_disposition_and_reopens_review_once(tmp_path
     assert not approval_notice(lab) and not lab.board()[card]["acceptance"]
     lab.engine.tick(timers=False)
     assert lab.forge.pulls[PR]["draft"]
-    assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [
-        {"delivery": PR, "finding": finding["html_url"]}
-    ]
+    assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [finding_data(PR, finding)]
     sign_review(lab, PR, finding, at="2026-03-01T09:40:00Z")
     lab.act("Reviewer", "accept")
     lab.reconcile_sources()
@@ -273,13 +277,11 @@ def test_finding_feedback_uses_captured_project_wording(tmp_path, legacy, reopen
         lab.reconcile_sources()
         lab.engine.tick(timers=False)
     run = lab.active("Reviewer")
-    assert run["context"]["feedback"]["blocking_findings"] == [
-        {"delivery": PR, "finding": finding["html_url"]}
-    ]
+    assert run["context"]["feedback"]["blocking_findings"] == [finding_data(PR, finding)]
     prompt = prompts.worker(run, "", [])
     assert "Explain the local review decision." in prompt and "Saved review context" in prompt
     assert "Explain the new review decision." not in prompt and "New review context" not in prompt
-    assert "Review the current blocking findings" not in prompt and "Finding addressed" not in prompt
+    assert "Review the current blocking findings" not in prompt and prompt.count("Finding addressed") == 1
     assert finding["html_url"] in prompt
     sign_review(lab, PR, finding, at="2026-03-01T09:40:00Z")
     lab.act("Reviewer", "accept")
@@ -295,15 +297,36 @@ def test_finding_feedback_uses_captured_project_wording(tmp_path, legacy, reopen
     assert "Saved review context" not in prompt and finding["html_url"] in prompt
 
 
-@pytest.mark.parametrize("matching_app", [True, False])
-def test_named_planning_worker_finding_uses_its_repository_app(tmp_path, matching_app):
+def test_base_review_prompt_can_use_the_disposition_prefix(tmp_path):
+    cfg = defaults()
+    original = "Publish evidence that the reviewed revisions meet the requirements and resolve every finding."
+    cfg["steps"]["review"]["choices"]["accept"]["prompt"] = original
+    lab = Lab(tmp_path, **cfg)
+    draft_review(lab, PR)
+    finding = post_finding(lab, ISSUE, PR)
+    sign_review(lab, PR)
+    lab.act("Reviewer", "accept")
+    retry = prompts.worker(lab.active("Reviewer"), "", [])
+    assert original in retry
+    data = retry.split("Prior findings or operator feedback\n", 1)[1]
+    (blocker,) = json.JSONDecoder().raw_decode(data)[0]
+    assert blocker == finding_data(PR, finding)
+    sign_review(lab, PR, at="2026-03-01T09:40:00Z")
+    receipt = lab.forge.pulls[PR]["comments_log"][-1]
+    receipt["body"] = blocker["disposition_prefix"] + "The dependent now stays idle.\n\n" + receipt["body"]
+    lab.act("Reviewer", "accept")
+    assert approval_notice(lab) and not lab.forge.pulls[PR]["draft"]
+
+
+@pytest.mark.parametrize("app", ["matching", "mismatched", "rotated", "retired"])
+def test_named_planning_worker_finding_uses_its_repository_app(tmp_path, monkeypatch, app):
     cfg = defaults()
     cfg["apps"]["planner"] = dict(id=2, installation=2, slug="planner")
     cfg["workers"]["ReleasePlanner"] = dict(cfg["workers"]["Architect"])
     cfg["resources"][0]["identities"]["ReleasePlanner"] = "planner"
     cfg["schedules"] = {"plan": dict(agent="ReleasePlanner", assignment="plan", cron="0 8 * * *")}
     lab = Lab(tmp_path, **{**cfg, "slots": 2})
-    draft_review(lab, PR)
+    card = draft_review(lab, PR)
     lab.engine.now(lab.project, "plan")
     planner = lab.active("ReleasePlanner")
     assert "For a blocking finding on a delivery under review" in prompts.worker(planner, "", [])
@@ -311,17 +334,36 @@ def test_named_planning_worker_finding_uses_its_repository_app(tmp_path, matchin
         lab,
         ISSUE,
         PR,
-        author=planner["config"]["identity"][REPO] if matching_app else "example[bot]",
+        author="example[bot]" if app == "mismatched" else planner["config"]["identity"][REPO],
         signature=prompts.signature(planner),
     )
+    finding["created_at"] = datetime.fromtimestamp(lab.now(), UTC).isoformat()
     lab.act("ReleasePlanner", reason="Checked the planned delivery.")
+    if app in {"rotated", "retired"}:
+        access = dict.fromkeys(
+            ("app", "permissions", "branch", "operator", "label", "umbrella"), {"status": "ready"}
+        )
+        monkeypatch.setattr(
+            lab.service,
+            "verify_project",
+            lambda *_: [{"repository": REPO, "identity": "example[bot]", "checks": access}],
+        )
+        change(lab, lambda config: config["resources"][0]["identities"].pop("ReleasePlanner"))
+        if app == "retired":
+            finding["created_at"] = datetime.fromtimestamp(lab.now() + 10, UTC).isoformat()
+        lab.boot()
     sign_review(lab, PR)
     lab.act("Reviewer", "accept")
-    assert lab.forge.pulls[PR]["draft"] is matching_app
-    assert approval_notice(lab) is not matching_app
-    if matching_app:
+    blocked = app in {"matching", "rotated"}
+    lab.boot()
+    lab.reconcile_sources()
+    lab.reconcile_sources()
+    assert lab.forge.pulls[PR]["draft"] is blocked
+    assert approval_notice(lab) is not blocked
+    assert not lab.board()[card]["acceptance"]
+    if blocked:
         assert lab.active("Reviewer")["context"]["feedback"]["blocking_findings"] == [
-            {"delivery": PR, "finding": finding["html_url"]}
+            finding_data(PR, finding)
         ]
 
 

@@ -25,8 +25,7 @@ def pipelines(w):
 def scenarios(w):
     home = w.home
     home.tools["copilot"] = True
-    forge = Forge(lambda *args, **kw: None)
-    home.service.github = forge
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
     project = home.create(name="Test routes")
     home.service.projects.pause(project, False)
     home.scheduler(None, True, 1)
