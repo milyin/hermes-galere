@@ -2020,6 +2020,23 @@ function CardLinks({ data, send }) {
           <h3>Pull requests</h3>
           {!results?.length && pulls.map(([key, url]) => <Link key={key} url={url} />)}
           <DeliveryChecks results={results} suiteControl={suiteControl} />
+          {!!data.blocked_dormant_suites?.length && (
+            <ul>
+              {data.blocked_dormant_suites.map(({ url, head, branch, id, app, updated_at }) => (
+                <li key={url + '#' + id}>
+                  <Link inline url={url}>{url.slice('https://github.com/'.length).replace('/pull/', '#')}</Link>
+                  {' · '}<Link inline url={url + '/checks'}>Suite #{id}</Link> · <code>{head.slice(0, 8)}</code>{' '}
+                  <Button
+                    disabled={merging}
+                    aria-label={'Wait for suite · Suite #' + id}
+                    onClick={() => send('dormant_suite', {
+                      ...decisionFields(data), url, head, branch, suite: { id, app, updated_at }, dormant: false,
+                    })}
+                  >Wait for suite</Button>
+                </li>
+              ))}
+            </ul>
+          )}
           {data.ci_choice && (
             <Input
               label="Failed CI at merge"

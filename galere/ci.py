@@ -76,7 +76,7 @@ def _optional_suite(gh, resource, app):
         kind = rule.get("type")
         if not isinstance(kind, str) or not kind:
             raise Unavailable("Incomplete destination rules.")
-        if kind in {"workflows", "required_workflows", "code_scanning"}:
+        if kind in {"workflows", "required_workflows", "code_scanning", "code_quality"}:
             return False
         if kind == "required_status_checks":
             params = rule.get("parameters")
@@ -100,7 +100,7 @@ def _dormant_suites(gh, resource, result, marked):
             continue
         try:
             if not _optional_suite(gh, resource, suite["app"]):
-                problem["dormant_blocked"] = "The destination may require this suite."
+                problem["dormant_blocked"] = "The destination may still require CI or analysis."
                 continue
             fresh = gh.api(resource["name"], f"check-suites/{suite['id']}")
             if not isinstance(fresh, dict) or fresh.get("id") != suite["id"] or fresh.get("head_sha") != head:

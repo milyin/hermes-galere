@@ -639,6 +639,10 @@ def ci_choice(row):
     return row["phase"] in {"approval", "delivery"} and bool(row["source"]) and any(pull_links(row["links"]))
 
 
+def blocked_merge(row):
+    return row["phase"] == "blocked" and current(row).get("operation") == "merge"
+
+
 def change(tx, row, *, feedback=None, **fields):
     for key in fields:
         if key not in {

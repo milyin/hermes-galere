@@ -25,6 +25,7 @@ from galere import (
     updates,
     workspace,
 )
+from galere.github import Unavailable
 from galere.manager import Manager
 from galere.prompts import signature
 from galere.scheduler import complete
@@ -455,6 +456,7 @@ def delivery_ci(w, folder):
     w.click("View card")
     w.field("Failed CI at merge").select_option("false")
     mark = dialog.get_by_role("button", name="Mark suite dormant · CodSpeed suite #42")
+    expect(mark).to_be_enabled()
     mark.focus()
     w.page.keyboard.press("Enter")
     confirmation = w.dialog("Mark suite dormant")
@@ -506,6 +508,44 @@ def delivery_ci(w, folder):
     w.page.evaluate("document.activeElement?.blur()")
     w.audit("delivery-rework")
     dialog.screenshot(path=folder / "delivery-rework.png")
+    w.close()
+
+    api.suites[REPO] = []
+    api.checks[REPO][0].pop("check_suite")
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    for url in (PR, OTHER):
+        forge.report(home.pending[0], url)
+    home.finish("accept")
+    manager.reconcile()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(mark).to_be_enabled()
+    mark.click()
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    expect(restore).to_be_visible()
+    for url in (PR, OTHER):
+        forge.approve(url=url)
+    manager.confirm(dict(card=card))
+    with home.store.transaction("supervisor") as tx:
+        cards.advance(tx, tx.card(card), "blocked", reason="Cannot verify CI for the consumer.")
+    api.rules[SECOND] = Unavailable("Cannot read destination rules.")
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    saved_restore = dialog.get_by_role("button", name="Wait for suite · Suite #42")
+    expect(saved_restore).to_be_enabled()
+    expect(dialog).to_contain_text("CI · Unknown")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("blocked-dormant-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "blocked-dormant-suite.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("blocked-dormant-suite-phone")
+    saved_restore.click()
+    expect(saved_restore).to_have_count(0)
+    expect(dialog).to_contain_text("CI · Pending")
+    with home.store.transaction(read=True) as tx:
+        assert tx.card(card)["phase"] == "blocked"
     assert not w.failures
 
 

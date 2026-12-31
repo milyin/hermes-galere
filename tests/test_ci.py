@@ -423,6 +423,7 @@ def test_operator_can_unblock_only_the_marked_dormant_suite(tmp_path, monkeypatc
         ("classic", "ci_pending", "Pending"),
         ("rules", "ci_pending", "Pending"),
         ("unbound", "ci_pending", "Pending"),
+        ("code_quality", "ci_pending", "Pending"),
         ("rules_read", "retry", "Unknown"),
         ("jobs_read", "retry", "Unknown"),
         ("statuses_read", "retry", "Unknown"),
@@ -457,6 +458,16 @@ def test_marked_suite_keeps_required_pending_failed_and_unreadable_ci(
         ]
     elif cause == "rules_read":
         api.rules[SECOND] = Unavailable("private error")
+    elif cause == "code_quality":
+        api.rules[SECOND] = [dict(type="code_quality", parameters=dict(severity="errors"))]
+        original = lab.forge.api
+
+        def enforce(repo, path, *args):
+            if repo == SECOND and path.endswith("/merge"):
+                raise Unavailable("Waiting for Code Quality analysis.")
+            return original(repo, path, *args)
+
+        lab.forge.api = enforce
     elif cause == "jobs_read":
         api.checks[SECOND] = Unavailable("private error")
     elif cause == "statuses_read":
@@ -469,10 +480,65 @@ def test_marked_suite_keeps_required_pending_failed_and_unreadable_ci(
     else:
         api.statuses[SECOND] = [dict(context="Release", state="pending")]
     consumer = lab.service.read("delivery_ci", dict(card=card))[1]
-    assert consumer["state"] == state and "private error" not in str(consumer)
     result, detail = run()
-    assert result["result"] == outcome and not lab.forge.writes, detail
+    assert (result["result"], lab.forge.writes) == (outcome, []), detail
+    assert consumer["state"] == state and "private error" not in str(consumer)
     assert first.tip() == first.base and second.tip() == second.base
+
+
+@pytest.mark.parametrize("confirm_newer", [False, True])
+def test_stale_suite_confirmation_preserves_current_choice(tmp_path, monkeypatch, confirm_newer):
+    _, _, lab, card, _, api = dormant_queue(tmp_path, monkeypatch)
+    original = lab.service.read("delivery_ci", dict(card=card))[1]
+    api.suites[SECOND][-1]["updated_at"] = "2026-12-31T12:30:00Z"
+    if confirm_newer:
+        mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    with pytest.raises(Error, match="suite changed"):
+        mark_dormant(lab, card, original)
+    latest = lab.service.read("delivery_ci", dict(card=card))[1]
+    assert latest["state"] == ("Passed" if confirm_newer else "Pending")
+
+
+def test_suite_confirmation_rechecks_decision_after_github_read(tmp_path, monkeypatch):
+    _, _, lab, card, _, api = dormant_queue(tmp_path, monkeypatch)
+    original = lab.service.read("delivery_ci", dict(card=card))[1]
+    request = lab.forge.api
+
+    def concurrent_mark(repo, path, *args):
+        response = request(repo, path, *args)
+        if repo == SECOND and path == "check-suites/42":
+            lab.forge.api = request
+            api.suites[SECOND][-1] = dict(response, updated_at="2026-12-31T12:30:00Z")
+            mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+        return response
+
+    lab.forge.api = concurrent_mark
+    with pytest.raises(Error, match="decision changed"):
+        mark_dormant(lab, card, original)
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    assert consumer["state"] == "Passed"
+
+
+def test_withdraw_dormant_suite_after_merge_verification_exhausts_retries(tmp_path, monkeypatch):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    mark_dormant(lab, card, consumer)
+    api.rules[SECOND] = Unavailable("Cannot read destination rules.")
+    for outcome in ("retry", "retry", "blocked"):
+        attempt, detail = run()
+        assert attempt["result"] == outcome, detail
+        lab.t += 31
+    detail = lab.service.read("detail", dict(card=card))
+    assert not detail["ci_choice"] and detail["blocked_dormant_suites"][0]["id"] == 42
+    with pytest.raises(Error):
+        mark_dormant(lab, card, consumer)
+    mark_dormant(lab, card, consumer, dormant=False)
+    assert not lab.service.read("detail", dict(card=card))["blocked_dormant_suites"]
+    assert lab.board()[card]["phase"] == "blocked" and not lab.engine.reserve_next(lab.project)
+    assert not lab.forge.writes and first.tip() == first.base and second.tip() == second.base
+    lab.operator("card.retry", card=card)
+    attempt, detail = run()
+    assert attempt["result"] == "ci_pending" and not lab.forge.writes, detail
 
 
 @pytest.mark.parametrize("change_during_read", ["suite", "head"])
