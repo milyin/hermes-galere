@@ -2001,16 +2001,15 @@ function CardLinks({ data, send }) {
   const results = useQuery(pulls.length ? 'delivery_ci' : null, { card: row.id, ...decisionFields(data), pulls }, 60000)
   const policy = data.project_ignore_failed_ci ? 'Ignore failures' : 'Require passing CI'
   const merging = !!row.run && row.destination?.operation === 'merge'
-  function suiteControl(result, problem) {
-    if (!data.ci_choice || !problem.empty_suite || (result.state === 'Unknown' && !problem.marked_dormant)) return null
+  function markSuite(result, problem) {
+    if (!data.ci_choice || !problem.empty_suite || problem.marked_dormant || result.state === 'Unknown') return null
     const { url, head, branch } = result
-    const dormant = !problem.marked_dormant
-    const label = dormant ? 'Mark suite dormant' : 'Wait for suite'
-    const submit = () => send('dormant_suite', { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant })
+    const label = 'Mark suite dormant'
+    const submit = () => send('dormant_suite', { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant: true })
     return (
-      <> <Button disabled={merging} aria-label={label + ' · ' + problem.name} onClick={() => dormant
-        ? ask(label, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Galère will check the suite and the ${branch} branch rules again before merging.`, submit, 'primary')
-        : submit()}>{label}</Button></>
+      <> <Button disabled={merging} aria-label={label + ' · ' + problem.name} onClick={() =>
+        ask(label, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Galère will check the suite and the ${branch} branch rules again before merging.`, submit, 'primary')
+      }>{label}</Button></>
     )
   }
   return (
@@ -2019,10 +2018,10 @@ function CardLinks({ data, send }) {
         <div className="gl-card-pulls">
           <h3>Pull requests</h3>
           {!results?.length && pulls.map(([key, url]) => <Link key={key} url={url} />)}
-          <DeliveryChecks results={results} suiteControl={suiteControl} />
-          {!!data.blocked_dormant_suites?.length && (
+          <DeliveryChecks results={results} suiteControl={markSuite} />
+          {!!data.dormant_suites?.length && (
             <ul>
-              {data.blocked_dormant_suites.map(({ url, head, branch, id, app, updated_at }) => (
+              {data.dormant_suites.map(({ url, head, branch, id, app, updated_at }) => (
                 <li key={url + '#' + id}>
                   <Link inline url={url}>{url.slice('https://github.com/'.length).replace('/pull/', '#')}</Link>
                   {' · '}<Link inline url={url + '/checks'}>Suite #{id}</Link> · <code>{head.slice(0, 8)}</code>{' '}

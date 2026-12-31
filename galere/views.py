@@ -288,11 +288,14 @@ def detail(tx, card):
             if command := terminal.resume_command(session):
                 session["command"] = command
     view = card_views(tx, row["project"])[card]
+    ci_choice = cards.ci_choice(row)
     return {
         "card": view,
         "decision_revision": tx.option("decision-revision-" + card, 0),
-        "ci_choice": cards.ci_choice(row),
-        "blocked_dormant_suites": tx.option("dormant-suites-" + card, []) if cards.blocked_merge(row) else [],
+        "ci_choice": ci_choice,
+        "dormant_suites": tx.option("dormant-suites-" + card, [])
+        if ci_choice or cards.blocked_merge(row)
+        else [],
         "ignore_failed_ci": tx.option("ignore-ci-" + card),
         "project_ignore_failed_ci": cfg.get("ignore_failed_ci", False),
         "quiet_host_run": None if view["run"] else cards.quiet_host_run(tx, row),

@@ -346,7 +346,9 @@ Galère verifies the suite again when you confirm. If GitHub shows a newer suite
 
 ![The card shows a dormant CodSpeed suite and the control to resume waiting for it](images/dormant-check-suite.png)
 
-If CI verification exhausts its retries, **Wait for suite** on the blocked card withdraws the saved designation. Use **Retry step** to have the queue read CI again.
+**Wait for suite** uses the saved designation, so it remains available during approval and between merge attempts even when GitHub’s suite listing is unavailable. If CI verification exhausts its retries, withdraw the designation on the blocked card and use **Retry step** to have the queue read CI again.
+
+![An approval card offers to withdraw a saved designation during a GitHub suite listing outage](images/dormant-suite-listing-outage.png)
 
 ![A blocked card offers to withdraw the saved suite designation while CI is unknown](images/blocked-dormant-suite.png)
 

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "2173f914b9655b5d";
+const GALERE_BUILD = "41603dc5d453373d";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4349,15 +4349,14 @@ function CardLinks({ data, send }) {
   const results = useQuery(pulls.length ? "delivery_ci" : null, { card: row.id, ...decisionFields(data), pulls }, 6e4);
   const policy = data.project_ignore_failed_ci ? "Ignore failures" : "Require passing CI";
   const merging = !!row.run && row.destination?.operation === "merge";
-  function suiteControl(result, problem) {
-    if (!data.ci_choice || !problem.empty_suite || result.state === "Unknown" && !problem.marked_dormant) return null;
+  function markSuite(result, problem) {
+    if (!data.ci_choice || !problem.empty_suite || problem.marked_dormant || result.state === "Unknown") return null;
     const { url, head, branch } = result;
-    const dormant = !problem.marked_dormant;
-    const label2 = dormant ? "Mark suite dormant" : "Wait for suite";
-    const submit = () => send("dormant_suite", { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant });
-    return /* @__PURE__ */ React9.createElement(React9.Fragment, null, " ", /* @__PURE__ */ React9.createElement(Button, { disabled: merging, "aria-label": label2 + " \xB7 " + problem.name, onClick: () => dormant ? ask(label2, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Gal\xE8re will check the suite and the ${branch} branch rules again before merging.`, submit, "primary") : submit() }, label2));
+    const label2 = "Mark suite dormant";
+    const submit = () => send("dormant_suite", { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant: true });
+    return /* @__PURE__ */ React9.createElement(React9.Fragment, null, " ", /* @__PURE__ */ React9.createElement(Button, { disabled: merging, "aria-label": label2 + " \xB7 " + problem.name, onClick: () => ask(label2, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Gal\xE8re will check the suite and the ${branch} branch rules again before merging.`, submit, "primary") }, label2));
   }
-  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React9.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React9.createElement(Link, { key, url })), /* @__PURE__ */ React9.createElement(DeliveryChecks, { results, suiteControl }), !!data.blocked_dormant_suites?.length && /* @__PURE__ */ React9.createElement("ul", null, data.blocked_dormant_suites.map(({ url, head, branch, id: id2, app, updated_at }) => /* @__PURE__ */ React9.createElement("li", { key: url + "#" + id2 }, /* @__PURE__ */ React9.createElement(Link, { inline: true, url }, url.slice("https://github.com/".length).replace("/pull/", "#")), " \xB7 ", /* @__PURE__ */ React9.createElement(Link, { inline: true, url: url + "/checks" }, "Suite #", id2), " \xB7 ", /* @__PURE__ */ React9.createElement("code", null, head.slice(0, 8)), " ", /* @__PURE__ */ React9.createElement(
+  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React9.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React9.createElement(Link, { key, url })), /* @__PURE__ */ React9.createElement(DeliveryChecks, { results, suiteControl: markSuite }), !!data.dormant_suites?.length && /* @__PURE__ */ React9.createElement("ul", null, data.dormant_suites.map(({ url, head, branch, id: id2, app, updated_at }) => /* @__PURE__ */ React9.createElement("li", { key: url + "#" + id2 }, /* @__PURE__ */ React9.createElement(Link, { inline: true, url }, url.slice("https://github.com/".length).replace("/pull/", "#")), " \xB7 ", /* @__PURE__ */ React9.createElement(Link, { inline: true, url: url + "/checks" }, "Suite #", id2), " \xB7 ", /* @__PURE__ */ React9.createElement("code", null, head.slice(0, 8)), " ", /* @__PURE__ */ React9.createElement(
     Button,
     {
       disabled: merging,

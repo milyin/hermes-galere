@@ -368,6 +368,22 @@ def mark_dormant(lab, card, first, *, dormant=True):
     )
 
 
+def withdraw_dormant(lab, card):
+    detail = lab.service.read("detail", dict(card=card))
+    [saved] = detail["dormant_suites"]
+    lab.operator(
+        "card.dormant_suite",
+        card=card,
+        generation=detail["card"]["generation"],
+        decision_revision=detail["decision_revision"],
+        url=saved["url"],
+        head=saved["head"],
+        branch=saved["branch"],
+        suite={key: saved[key] for key in ("id", "app", "updated_at")},
+        dormant=False,
+    )
+
+
 def dormant_queue(tmp_path, monkeypatch):
     first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
     lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
@@ -519,6 +535,48 @@ def test_suite_confirmation_rechecks_decision_after_github_read(tmp_path, monkey
     assert consumer["state"] == "Passed"
 
 
+def test_withdraw_dormant_suite_during_listing_outage_at_approval(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    api = Actions(lab.forge)
+    api.checks[REPO] = []
+    api.suites[REPO] = [dormant_suite()]
+    [pending] = lab.service.read("delivery_ci", dict(card=card))
+    mark_dormant(lab, card, pending)
+    api.suites[REPO] = Unavailable("Cannot list suites.")
+    [unavailable] = lab.service.read("delivery_ci", dict(card=card))
+    assert unavailable["state"] == "Unknown"
+    assert not any(problem.get("empty_suite") for problem in unavailable["problems"])
+    withdraw_dormant(lab, card)
+    assert not lab.service.read("detail", dict(card=card))["dormant_suites"]
+    api.suites[REPO] = [dormant_suite()]
+    [restored] = lab.service.read("delivery_ci", dict(card=card))
+    assert restored["state"] == "Pending"
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_queue_respects_withdrawal_during_suite_listing_outage(tmp_path, monkeypatch, withdraw):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    attempt, detail = run()
+    assert attempt["result"] == "retry" and not lab.forge.writes, detail
+    assert first.tip() == first.base and second.tip() == second.base
+    assert lab.board()[card]["phase"] == "delivery"
+    if withdraw:
+        withdraw_dormant(lab, card)
+        assert not lab.service.read("detail", dict(card=card))["dormant_suites"]
+    api.suites[SECOND] = suites
+    lab.t += 31
+    attempt, detail = run()
+    if withdraw:
+        assert attempt["result"] == "ci_pending" and not lab.forge.writes, detail
+        assert first.tip() == first.base and second.tip() == second.base
+    else:
+        assert attempt["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+
+
 def test_withdraw_dormant_suite_after_merge_verification_exhausts_retries(tmp_path, monkeypatch):
     first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
     consumer = lab.service.read("delivery_ci", dict(card=card))[1]
@@ -529,11 +587,11 @@ def test_withdraw_dormant_suite_after_merge_verification_exhausts_retries(tmp_pa
         assert attempt["result"] == outcome, detail
         lab.t += 31
     detail = lab.service.read("detail", dict(card=card))
-    assert not detail["ci_choice"] and detail["blocked_dormant_suites"][0]["id"] == 42
+    assert not detail["ci_choice"] and detail["dormant_suites"][0]["id"] == 42
     with pytest.raises(Error):
         mark_dormant(lab, card, consumer)
-    mark_dormant(lab, card, consumer, dormant=False)
-    assert not lab.service.read("detail", dict(card=card))["blocked_dormant_suites"]
+    withdraw_dormant(lab, card)
+    assert not lab.service.read("detail", dict(card=card))["dormant_suites"]
     assert lab.board()[card]["phase"] == "blocked" and not lab.engine.reserve_next(lab.project)
     assert not lab.forge.writes and first.tip() == first.base and second.tip() == second.base
     lab.operator("card.retry", card=card)
