@@ -109,6 +109,9 @@ def _location(item, *, staff=False):
     elif loc and loc[-1] == "[key]":
         loc = (*loc[:-2], "[key]")
     if staff:
+        cause = item.get("ctx", {}).get("error")
+        if isinstance(cause, templates.TemplateFailure):
+            loc = (*loc, cause.name)
         loc = [k if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(k)) else "[key]" for k in loc]
     return ".".join(map(str, loc)) or "config"
 

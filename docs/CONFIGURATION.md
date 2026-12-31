@@ -280,6 +280,8 @@ The tool keeps observed facts separate from editable next steps. For example, a 
 
 For Repair Service, edit `repair_help_documents` for the YAML preview instructions and `repair_file` for an invalid selector. Both `compare` and `merge` use the extensionless keys `project` and `workflow`. For example, `{"action":"documents","data":{"project":"demo","op":"compare","file":"workflow"}}` compares the saved workflow. To compare a draft, add both YAML strings in `data.files`. A preview leaves project Git unchanged.
 
+Project Manager and Repair Service share the installation's YAML correction text. For example, edit `repair_version` for a missing declaration or `project_save_template` for an invalid accepted-template key. The next reservation captures the edit. A pending turn keeps the previous text through a restart. Template and slot names reported by validation come from the schema.
+
 Use `repair_field` for an invalid repair title or evidence field, `repair_state_key` for missing object keys and `forum_text` for a missing or oversized message. The tool supplies the field names and limits even when you change the instructions.
 
 If a draft lacks its version, the validator reports the declaration matching its template keys. For example, a format 6 workflow with its original 104 keys needs `version: 6`. A workflow without a template section uses format 1. When the keys do not identify a format, the validator leaves the choice open. Edit `repair_version` and `repair_templates` for the two next steps. Validation never upgrades or saves a draft.

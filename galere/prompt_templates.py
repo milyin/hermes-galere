@@ -246,6 +246,16 @@ PROJECT = WORKFLOWS[9]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
 OLLAMA_FILE = "ollama-v1.md"
 SHARED_FOLLOW_UPS = (
+    "repair_files",
+    "repair_version",
+    "repair_templates",
+    "repair_conflicts",
+    "repair_setting",
+    "repair_yaml",
+    "project_save_input",
+    "project_save_template",
+    "project_rename_pipeline",
+    "project_rename_pipelines",
     "forum_text",
     "forum_type",
     "forum_address",
@@ -286,13 +296,7 @@ SHARED = {
 }
 REPAIR_FOLLOW_UPS = (
     "repair_file",
-    "repair_files",
-    "repair_version",
-    "repair_templates",
     "repair_operation",
-    "repair_conflicts",
-    "repair_setting",
-    "repair_yaml",
     "repair_git",
     "repair_merge_failed",
     "repair_markers",
@@ -383,12 +387,23 @@ STAFF_FILE = "staff-v1.yaml"
 TOKEN = re.compile(r"\\\{\{|\{\{([a-z][a-z0-9_]*)\}\}|\{\{")
 
 
+class TemplateFailure(ValidationFailure):
+    def __init__(self, name, fact, explanation=None):
+        self.name = name
+        super().__init__(fact, f"{name} · {explanation or fact}")
+
+
 def render(texts, name, values=None, *, schema=PROJECT):
     """Expand once, without interpreting braces or escapes in runtime data."""
     text = texts.get(name)
-    if name not in schema or not isinstance(text, str) or not text.strip() or len(text) > 32000:
-        raise Error(f"{name} · Supply a named template of 1–32,000 characters.")
-    required = set(schema[name])
+    if name not in schema:
+        raise Error("Unknown template name.")
+    if not isinstance(text, str) or not text.strip() or len(text) > 32000:
+        raise TemplateFailure(
+            name, "Template requires 1–32,000 characters.", "Supply a named template of 1–32,000 characters."
+        )
+    slots = set(schema[name])
+    required = slots.copy()
     if values is None:
         values = {}
     if not isinstance(values, dict) or values.keys() != required:
@@ -399,18 +414,18 @@ def render(texts, name, values=None, *, schema=PROJECT):
             return "{{"
         key = match[1]
         if not key:
-            raise Error(
-                f"{name} · Invalid slot at character {match.start() + 1}. Use {{{{name}}}} or escape the opening braces."
-            )
+            fact = f"Invalid slot at character {match.start() + 1}."
+            raise TemplateFailure(name, fact, fact + " Use {{name}} or escape the opening braces.")
         if key not in required:
-            raise Error(f"{name} · Unknown or repeated slot {key}.")
+            fact = f"Repeated slot {key}." if key in slots else "Unknown slot."
+            raise TemplateFailure(name, fact, f"Unknown or repeated slot {key}.")
         required.remove(key)
         value = values[key]
         return value if isinstance(value, str) else encode(value)
 
     result = TOKEN.sub(expand, text)
     if required:
-        raise Error(f"{name} · Missing slot " + ", ".join(sorted(required)) + ".")
+        raise TemplateFailure(name, "Missing slot " + ", ".join(sorted(required)) + ".")
     return result
 
 
@@ -443,10 +458,14 @@ def validate(texts, schema=None):
     for name, slots in schema.items():
         value = render(texts, name, dict.fromkeys(slots, ""), schema=schema)
         if name == "example_link" and any(ord(c) < 32 for c in value):
-            raise Error(f"{name} · Use a single line without control characters.")
+            raise TemplateFailure(
+                name, "Control characters in the template.", "Use a single line without control characters."
+            )
         limit = LIMITS.get(name, 32000)
         if len(value) > limit:
-            raise Error(f"{name} · Limit the text to {limit:,} characters.")
+            raise TemplateFailure(
+                name, f"Template exceeds {limit:,} characters.", f"Limit the text to {limit:,} characters."
+            )
     return texts
 
 

@@ -354,3 +354,12 @@ repair_size: |-
   Keep the changed files under 2 MB for publication
 repair_encoding: |-
   Publish only UTF-8 text files
+
+project_save_input: |-
+  Save YAML files or a configuration object in one request.
+project_save_template: |-
+  Choose the template to accept.
+project_rename_pipeline: |-
+  Submit one removed and one added pipeline with matching from and to values. Use rename_pipelines for a mapping.
+project_rename_pipelines: |-
+  Rename each removed pipeline to a distinct new name and preserve its input.

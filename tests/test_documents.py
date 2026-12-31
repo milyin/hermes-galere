@@ -721,15 +721,19 @@ def earlier_workflow(current, version, *, staff_draft=False):
     return header + "\nprompt_templates:\n" + templates
 
 
-def test_format_six_backup_and_reserved_turn_keep_local_draft_correction(tmp_path, monkeypatch):
-    workflow = earlier_workflow(documents.installed("workflow"), 6).replace(
+@pytest.mark.parametrize("version", [6, 7])
+def test_backup_and_reserved_turn_keep_local_draft_and_recovery_corrections(tmp_path, monkeypatch, version):
+    workflow = earlier_workflow(documents.installed("workflow"), version).replace(
         "Publish a fresh signed review for each current PR head",
         "This card restarted. Publish a fresh signed review for each current PR head",
     )
     with monkeypatch.context() as earlier:
         new_templates(earlier, {"workflow": workflow})
         lab, _, _ = setup(tmp_path)
-        change(lab, lambda cfg: cfg["prompt_templates"].update(reply_draft_delivery="Local draft correction"))
+        local = {"reply_draft_delivery": "Local draft correction"}
+        if version == 7:
+            local["delivery_recovery"] = "Local rejected turn recovery {{observations}}"
+        change(lab, lambda cfg: cfg["prompt_templates"].update(local))
         lab.create()
         run = lab.engine.reserve_next(lab.project)
         original = prompts.worker(run, "", [])
@@ -740,8 +744,8 @@ def test_format_six_backup_and_reserved_turn_keep_local_draft_correction(tmp_pat
     lab.service.projects.remote = remote
     history = History(lab.store, lab.project)
     saved = history.document()
-    assert prompt_templates.workflow_version(saved["prompt_templates"]) == 6
-    assert saved["prompt_templates"]["reply_draft_delivery"] == "Local draft correction"
+    assert prompt_templates.workflow_version(saved["prompt_templates"]) == version
+    assert local.items() <= saved["prompt_templates"].items()
     assert lab.operator("sync") == ""
     restored = lab.service.projects.restore({"apps": saved["apps"], "backup": saved["backup"]})
     backup = History(lab.store, restored)
@@ -752,7 +756,7 @@ def test_format_six_backup_and_reserved_turn_keep_local_draft_correction(tmp_pat
     save(lab, dict(history.files(), workflow=draft["text"]), merged={"workflow": draft["template"]})
     templates = history.document()["prompt_templates"]
     assert prompt_templates.workflow_version(templates) == 9
-    assert templates["reply_draft_delivery"] == "Local draft correction"
+    assert local.items() <= templates.items()
     assert "delivery_recovery" in templates
     with lab.store.transaction(read=True) as tx:
         pending = tx.run(run["id"])
@@ -1139,11 +1143,14 @@ def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path
     assert "Changed verdict. Choose ready, report, blocked." in lab.trace[-1]["prompt"]
 
 
-@pytest.mark.parametrize("version", range(1, 10))
-def test_repair_restores_only_the_matching_declaration(tmp_path, monkeypatch, version):
+@pytest.mark.parametrize(
+    ("version", "staff_draft"),
+    [(version, False) for version in range(1, 10)] + [(7, True)],
+)
+def test_repair_restores_only_the_matching_declaration(tmp_path, monkeypatch, version, staff_draft):
     from .test_forum import install_overrides, member, registered_handler
 
-    previous = earlier_workflow(documents.installed("workflow"), version)
+    previous = earlier_workflow(documents.installed("workflow"), version, staff_draft=staff_draft)
     with monkeypatch.context() as earlier:
         new_templates(earlier, {"workflow": previous})
         lab = Lab(tmp_path)

@@ -1098,3 +1098,102 @@ def test_delegated_validation_keeps_ui_directions_private(tmp_path, monkeypatch,
             assert error("configure", project=lab.project, **draft) == "slots · Invalid value."
         assert lab.tool("configuration") == saved
         monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_shared_yaml_refusals_use_saved_guidance_and_preserve_safe_facts(tmp_path, monkeypatch, role):
+    from galere.projects import History
+
+    lab = Lab(tmp_path)
+    scope = lab.project if role == "ProjectManager" else ""
+    member(lab, role, scope)
+    keys = (
+        "repair_files",
+        "repair_version",
+        "repair_templates",
+        "repair_conflicts",
+        "repair_setting",
+        "repair_yaml",
+        "project_save_template",
+        "project_rename_pipeline",
+        "project_rename_pipelines",
+    )
+    install_overrides(lab, **{key: "Reserved " + key for key in keys})
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    run = lab.active(role)["id"]
+    install_overrides(lab, **{key: "Current " + key for key in keys})
+    lab.boot()
+    profile = member(lab, role, scope).profile
+    error = registered_error(lab, profile)
+    handler = registered_handler(lab, profile)
+    history = History(lab.store, lab.project)
+    saved = history.files()
+    revision = history.revision()
+    workflow = saved["workflow"]
+    settings = dict(project=lab.project, revision=revision)
+
+    def rejected(key, fact, **draft):
+        reply = error("configure", **settings, **draft)
+        assert fact in reply and reply.endswith(wording + " " + key), reply
+
+    for wording in ("Reserved", "Current"):
+        if wording == "Reserved":
+            monkeypatch.setenv("GALERE_STAFF_RUN", run)
+        else:
+            monkeypatch.delenv("GALERE_STAFF_RUN")
+        rejected("repair_files", "Invalid files mapping.", files={"workflow": workflow})
+        rejected(
+            "repair_version",
+            "Matching declaration",
+            files=dict(saved, workflow=workflow.split("\n", 1)[1]),
+        )
+        rejected(
+            "repair_templates",
+            "do not identify a unique format",
+            files=dict(saved, workflow=workflow + "  extra_template: test\n"),
+        )
+        rejected(
+            "repair_setting", "Unknown setting.", files=dict(saved, workflow=workflow + "unknown: true\n")
+        )
+        rejected("repair_yaml", "Invalid YAML.", files=dict(saved, workflow=workflow + "broken: [\n"))
+        rejected(
+            "repair_conflicts",
+            "Unresolved merge conflict.",
+            files=dict(saved, workflow="<<<<<<< Project\n" + workflow),
+        )
+        rejected(
+            "project_save_template",
+            "Accepted keys are project and workflow.",
+            files=saved,
+            merged={"workflow.yaml": "bad"},
+        )
+        rejected(
+            "project_rename_pipeline",
+            "does not match",
+            files=saved,
+            rename_pipeline={"from": "develop", "to": "build"},
+        )
+        rejected(
+            "project_rename_pipelines",
+            "does not match",
+            files=saved,
+            rename_pipelines={"develop": "build"},
+        )
+        for name, slot in (("staff_mention", "topic"), ("quiet_host", "example")):
+            draft = dict(saved, workflow=workflow.replace("{{" + slot + "}}", "missing"))
+            message = error("configure", **settings, files=draft)
+            assert f"prompt_templates.{name} · Missing slot {slot}." in message
+            changed = dict(saved, workflow=workflow.replace("{{" + slot + "}}", "{{fixture_private_slot}}"))
+            message = error("configure", **settings, files=changed)
+            assert f"prompt_templates.{name} · Unknown slot." in message
+            assert "fixture_private_slot" not in message
+            if role == "RepairService":
+                message = error("documents", op="validate", **settings, files=draft)
+                line = next(i for i, text in enumerate(workflow.splitlines(), 1) if text == f"  {name}: |-")
+                assert (
+                    f"Line {line}" in message and f"prompt_templates.{name} · Missing slot {slot}." in message
+                )
+        exact = json.loads(handler(dict(action="configure", data=dict(settings, files=saved))))
+        assert exact == {"ok": True, "result": revision}
+        assert history.revision() == revision and history.files() == saved
