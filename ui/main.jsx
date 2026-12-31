@@ -65,6 +65,23 @@ function recoveryFor(overview) {
   return overview.build !== GALERE_BUILD ? 'reload' : ''
 }
 
+// An old dashboard can reject new settings before it builds the overview.
+// Its separate status read doesn't parse those settings. A failed request or
+// an ordinary application error alone is never evidence of a stale API.
+async function staleDashboard(ctx, reply, timeoutMs) {
+  let dashboard = reply?.value
+  if (reply?.ok === false && !reply.recovery) {
+    try {
+      dashboard = await ctx.rest('/status', { method: 'GET', timeoutMs })
+    } catch {
+      return
+    }
+    const valid = (id) => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id)
+    if (dashboard?.ok === false || !valid(dashboard?.build) || !valid(dashboard.installed_build)) return
+  } else if (!reply?.ok) return
+  if (recoveryFor(dashboard) === 'restart') return dashboard
+}
+
 // ctx.rest follows the focused chat, which may have no Galère plugin.
 // Address the installation owner on that same connection without changing chats.
 async function ownerRequest(route, body, timeoutMs) {
@@ -170,23 +187,24 @@ function App({ ctx, selection }) {
       const gateway = () => host.request('plugin.galere.webapp', { route, body }, timeoutMs)
       if (direct.current) return gateway()
       const reply = await ctx.rest('/' + route, { method: 'POST', body, timeoutMs })
-      if (
-        route === 'view' &&
-        body.action === 'overview' &&
-        reply?.ok &&
-        recoveryFor(reply.value) === 'restart'
-      ) {
-        try {
-          const live = await gateway()
-          if (live?.ok && live.value?.build && live.value.build === live.value.installed_build) {
-            direct.current = true
-            return live
-          }
-        } catch {
-          // Both parts may still be loading. Show the actionable recovery screen.
+      if (route !== 'view' || body.action !== 'overview') return reply
+      const dashboard = await staleDashboard(ctx, reply, timeoutMs)
+      if (!dashboard) return reply
+      const installed = dashboard.installed_build
+      try {
+        const live = await gateway()
+        if (live?.ok && live.value?.build === installed && live.value.installed_build === installed) {
+          direct.current = installed === GALERE_BUILD
+          return live
         }
+      } catch {
+        // We know which HTTP build answered, but can't assume the gateway is old.
       }
-      return reply
+      return {
+        ok: false,
+        error: 'The Galère HTTP API differs from the installed build.',
+        recovery: { httpBuild: dashboard.build, installedBuild: installed },
+      }
     },
     [ctx],
   )
@@ -237,9 +255,10 @@ function App({ ctx, selection }) {
           { log },
         )
       }
-      if (res?.recovery) update(res.recovery)
+      if (res?.recovery && action !== 'overview') update(res.recovery)
       if (!res?.ok)
         throw Object.assign(new Error(res?.error || 'Hermes could not reach Galère. Refresh and retry.'), {
+          recovery: res?.recovery,
           fields: res?.fields,
           checks: res?.checks,
           log,
@@ -266,7 +285,7 @@ function App({ ctx, selection }) {
   const refresh = async () => {
     const n = ++seq.current
     const slow = setTimeout(() => {
-      if (n === seq.current)
+      if (n === seq.current && !blocked.current)
         warn('Waiting for updated data from Hermes. Check your connection if this continues.')
     }, 5000)
     try {
@@ -291,7 +310,14 @@ function App({ ctx, selection }) {
         setState(data)
       }
     } catch (e) {
-      if (n === seq.current) warn(e.message)
+      if (n === seq.current) {
+        // A new error supersedes the earlier build diagnosis. Only a
+        // compatible overview can lift the write block, even if status matches.
+        if (e.recovery || blocked.current) {
+          update(e.recovery || { overviewError: e.message })
+          warn('')
+        } else warn(e.message)
+      }
     } finally {
       clearTimeout(slow)
     }

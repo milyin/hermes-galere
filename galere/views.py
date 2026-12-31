@@ -99,6 +99,8 @@ def card_views(tx, project):
         row["last_outcome"] = details.get("result")
         row["last_outcome_pipeline"] = details.get("pipeline")
         row["last_outcome_step"] = details.get("step")
+        if row["stop"] == "stalled":
+            row["provider_rejection"] = bool(tx.option("rejection-" + row["id"]))
         row["destination"] = None
         if row["closed"]:
             continue

@@ -181,7 +181,7 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `8` | File format of `workflow.yaml`. [Versions 1–7 remain readable](#upgrading-an-existing-workflow). |
+| `version` | Integer `9` | File format of `workflow.yaml`. [Versions 1–8 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
@@ -209,7 +209,7 @@ The same selector edits shared text such as **app access**, **checkouts**, **git
 | The goal inherited by a Worker with an empty role prompt | `role_developer`, `role_reviewer`, `role_architect` or `role_custom`. Choose **Use default role prompt** on a Worker to follow that default. An explicit goal stays with its Worker. |
 | Starting text for **New operation** | Edit `new_operation`, `new_ready` and `new_blocked` before creating the operation. Existing operations and clones keep their own text. The blocked choice still requires a reason. |
 | How Workers see the choices and example reply | Edit `choices`, `choice`, `required_fields` and `reply`. Galère fills in the valid statuses and example object for this turn. `example_link` sets the sample publication value on one line of up to 2,048 characters. `example_reason`, `new_ready` and `new_blocked` allow up to 4,096 characters each. |
-| Review and resumption | `private_evidence`, `restart_review`, `fresh_review`, `conflict_review`, `quiet_host` and `quiet_resume`. |
+| Review and resumption | `private_evidence`, `restart_review`, `fresh_review`, `conflict_review`, `delivery_recovery`, `quiet_host` and `quiet_resume`. |
 | Scheduled work and planning | `scheduled_ready`, `scheduled_blocked`, `scheduled_links`, `planning_context` and `plan_header`. |
 | Report discussions and umbrella decisions | `held_issues`, `report_reason`, `discussion_memory`, `assessment`, `assessment_exceptions`, `verification` and `verify_exceptions`. |
 
@@ -321,7 +321,7 @@ Editing text does not grant [shell access](SETUP.md#how-ollama-runs), change com
 
 ### Upgrading an existing workflow
 
-Workflows in versions 1–7 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 8` in the same draft.
+Workflows in versions 1–8 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 9` in the same draft.
 
 Version 2 added `prompt_templates.quiet_host`. Version 3 added editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
 
@@ -333,9 +333,9 @@ Version 5 added the Ollama instructions above. Older workflows, snapshots and pe
 
 Version 6 added `reply_draft_delivery` under **Workflow → Team → Conditional prompts**. It tells the Developer how to return a PR to draft if it became ready before independent review. Keep the draft instructions in the delivery operation as well. If a bot-owned PR is ready too early on an older workflow, the card [pauses for draft conversion](CARDS.md#approval-and-delivery) without spending automatic retries. Saving the new workflow applies the correction to future cards. Started cards keep their captured instructions.
 
-Version 7 introduced the manager entries. Workflows using versions 1 to 6 keep the [archived manager wording](../galere/prompts/0.9/managers.yaml) alongside their own base prompts until you save the update.
+Version 7 adds `delivery_recovery` for [rejected Developer turns](CONTRACTS.md#github-evidence). Older workflows use the [packaged guidance](../galere/prompts/recovery-v1.md) for this new condition. The tested commit IDs remain mandatory for recovered PRs even if you edit the wording.
 
-Version 8 adds eight approval follow-ups and updates `github_help_confirm`. A project using the earlier version 7 draft keeps its edited help until the operator reviews the update. Check local changes to that entry when merging. A reserved Manager keeps the earlier help.
+The earlier Staff drafts also used versions 7 and 8. Both remain readable by their template keys. Version 9 combines recovery with the editable manager instructions and approval follow-ups. Check local changes to `github_help_confirm` when merging. A reserved Manager keeps the earlier help. Workflows without manager entries keep the [archived manager wording](../galere/prompts/0.9/managers.yaml) until adoption.
 
 Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 
@@ -435,7 +435,7 @@ These settings apply across projects and stay on this installation. Edit them in
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |
 | `cpu_temperature_c` | 0 | Wait when any available CPU sensor reaches or exceeds this temperature in °C. Zero disables the check. [Stats](SCHEDULES.md#activity-and-stats) still shows readings. |
 | `codex_allowance_percent` | 0 | [Pace Codex starts](SCHEDULES.md#machine-limits) against elapsed quota windows. Use a positive integer, including values above 100. Zero disables pacing. |
-| `retries` | 2 | Resends for a missing or invalid reply, 0–10. |
+| `retries` | 2 | Resends for a missing or invalid reply, 0–10. An explicit provider rejection stops the card immediately. |
 | `run_minutes` | 50 | Turn timeout, 1–1440 minutes. |
 | `miss_limit` | 6 | Misses that trigger repair, at least 2. |
 | `miss_minutes` | 60 | Window for counting misses, at least 1 minute. |

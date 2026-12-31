@@ -247,7 +247,7 @@ class BrowserHome:
 
 
 class Walk:
-    def __init__(self, context, fixture, script, shots=None, *, updating=False):
+    def __init__(self, context, fixture, script, shots=None, *, wait_for=".gl-body"):
         self.page = p = context.new_page()
         self.script = script
         self.shots = shots
@@ -272,7 +272,7 @@ class Walk:
         p.add_script_tag(path=str(ROOT / "ui/node_modules/axe-core/axe.min.js"))
         p.add_script_tag(content=script)
         self.root = p.locator(".gl-root")
-        self.root.locator(".gl-update" if updating else ".gl-body").wait_for()
+        self.root.locator(wait_for).wait_for()
 
     def button(self, name):
         return self.root.get_by_role("button", name=name, exact=True).last
@@ -401,7 +401,7 @@ def mixed_installation(w):
         return response
 
     with patch.object(w.home, "call", simulate):
-        tab = Walk(w.page.context, w.home, w.script, w.shots, updating=True)
+        tab = Walk(w.page.context, w.home, w.script, w.shots, wait_for=".gl-update")
     try:
         tab.contains("hermes gateway restart")
         expect(tab.root.get_by_role("table")).to_have_count(0)

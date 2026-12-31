@@ -695,25 +695,88 @@ def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
     assert edit(lab) == before
 
 
-def earlier_workflow(current, version):
+def earlier_workflow(current, version, *, staff_draft=False):
     header, templates = current.split("\nprompt_templates:")
-    header = header.replace("version: 8", f"version: {version}", 1)
-    if version == 8:
+    header = header.replace("version: 9", f"version: {version}", 1)
+    if version == 9:
         return current
-    if version == 7:
-        return header + "\nprompt_templates:" + templates.split("\n  # Approval recovery")[0].rstrip() + "\n"
     if version == 1:
         return header
+    if version == 8 or version == 7 and staff_draft:
+        templates = templates[templates.index("  reply_draft_delivery:") :]
+        if version == 7:
+            templates = templates.split("\n  # Approval recovery")[0].rstrip() + "\n"
+        return header + "\nprompt_templates:\n" + templates
     templates = templates.split("\n  # Project managers.")[0].rstrip() + "\n"
-    if version == 6:
+    if version == 7:
         return header + "\nprompt_templates:" + templates
-    start = {5: "  # Local Ollama instructions", 4: "  # Shared Worker instructions"}.get(
-        version, "  # Conditional choice guidance."
-    )
+    start = {
+        6: "  reply_draft_delivery:",
+        5: "  # Local Ollama instructions",
+        4: "  # Shared Worker instructions",
+    }.get(version, "  # Conditional choice guidance.")
     templates = templates[templates.index(start) :]
     if version == 2:
         templates = templates.split("\n  # Corrections and recovery.")[0].rstrip() + "\n"
     return header + "\nprompt_templates:\n" + templates
+
+
+def test_format_six_backup_and_reserved_turn_keep_local_draft_correction(tmp_path, monkeypatch):
+    workflow = earlier_workflow(documents.installed("workflow"), 6).replace(
+        "Publish a fresh signed review for each current PR head",
+        "This card restarted. Publish a fresh signed review for each current PR head",
+    )
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": workflow})
+        lab, _, _ = setup(tmp_path)
+        change(lab, lambda cfg: cfg["prompt_templates"].update(reply_draft_delivery="Local draft correction"))
+        lab.create()
+        run = lab.engine.reserve_next(lab.project)
+        original = prompts.worker(run, "", [])
+        assert lab.operator("sync") == ""
+        remote = lab.service.projects.remote
+
+    lab.boot()
+    lab.service.projects.remote = remote
+    history = History(lab.store, lab.project)
+    saved = history.document()
+    assert prompt_templates.workflow_version(saved["prompt_templates"]) == 6
+    assert saved["prompt_templates"]["reply_draft_delivery"] == "Local draft correction"
+    assert lab.operator("sync") == ""
+    restored = lab.service.projects.restore({"apps": saved["apps"], "backup": saved["backup"]})
+    backup = History(lab.store, restored)
+    assert backup.document() == saved and backup.files(templates=True)["workflow"] == workflow
+
+    draft = edit(lab, "merge", file="workflow")
+    assert not draft["conflicts"] and history.document() == saved
+    save(lab, dict(history.files(), workflow=draft["text"]), merged={"workflow": draft["template"]})
+    templates = history.document()["prompt_templates"]
+    assert prompt_templates.workflow_version(templates) == 9
+    assert templates["reply_draft_delivery"] == "Local draft correction"
+    assert "delivery_recovery" in templates
+    with lab.store.transaction(read=True) as tx:
+        pending = tx.run(run["id"])
+    assert pending["context"]["prompt_templates"] == saved["prompt_templates"]
+    assert prompts.worker(pending, "", []) == original
+
+
+def test_recovery_guidance_for_an_older_workflow_and_an_edited_template(tmp_path, monkeypatch):
+    current = documents.installed("workflow")
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": earlier_workflow(current, 5)})
+        lab = Lab(tmp_path)
+        lab.create()
+        run = lab.engine.reserve_next(lab.project)
+    ctx = run["context"]
+    assert prompt_templates.workflow_version(ctx["prompt_templates"]) == 5
+    assert "delivery_heads" not in prompts.worker(run, "", [])
+    ctx["recovery"] = {"observed": "b" * 40}
+    old = prompts.worker(run, "", [])
+    assert "provider rejection" in old and encode(ctx["recovery"]) in old
+    ctx["prompt_templates"]["delivery_recovery"] = "Local recovery guidance {{observations}}"
+    updated = prompts.worker(run, "", [])
+    assert "Local recovery guidance " + encode(ctx["recovery"]) in updated
+    assert "provider rejection" not in updated and "delivery_heads" in updated
 
 
 @pytest.mark.parametrize("with_advice", [False, True])
@@ -769,7 +832,7 @@ def test_pre_template_store_and_pending_run_survive_two_updates(tmp_path, monkey
 @pytest.mark.parametrize("version", [3, 4, 5, 6, 7])
 def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path, monkeypatch, version):
     current = documents.installed("workflow")
-    previous = earlier_workflow(current, version)
+    previous = earlier_workflow(current, version, staff_draft=version == 7)
     if version < 6:
         previous = "".join(
             line for line in previous.splitlines(keepends=True) if "gh pr create --draft" not in line
@@ -802,7 +865,8 @@ def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path,
     lab.service.projects.remote = remote
     assert history.files() == saved
     assert prompt_templates.workflow_version(config(lab)["config"]["prompt_templates"]) == version
-    added = prompt_templates.PROJECT.keys() - prompt_templates.WORKFLOWS[version].keys()
+    old_schema = prompt_templates.STAFF_DRAFT_7 if version == 7 else prompt_templates.WORKFLOWS[version]
+    added = prompt_templates.PROJECT.keys() - old_schema.keys()
     changes = ["prompt_templates." + k for k in sorted(added)]
     if version == 7:
         changes.append("prompt_templates.staff_summary")
@@ -826,7 +890,7 @@ def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path,
     assert "Our Forum policy" in before and "Our Forum policy" in after
     cfg = config(lab)["config"]
     assert cfg["workers"]["Reviewer"]["prompt"] == "Local review"
-    assert prompt_templates.workflow_version(cfg["prompt_templates"]) == 8
+    assert prompt_templates.workflow_version(cfg["prompt_templates"]) == 9
     if version == 6:
         assert cfg["prompt_templates"]["reply_draft_delivery"] == "Our draft correction"
     assert not lab.operator("sync")
@@ -928,7 +992,7 @@ def test_upgrade_keeps_local_guidance_and_archived_worker_text_until_save(tmp_pa
     save(lab, dict(saved, workflow=merged), merged={"workflow": draft["template"]})
     assert edit(lab, "updates") is None
     templates = config(lab)["config"]["prompt_templates"]
-    assert prompt_templates.workflow_version(templates) == 8
+    assert prompt_templates.workflow_version(templates) == 9
     assert local.items() <= templates.items()
     assert "Pick a result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
     with lab.store.transaction(read=True) as tx:
@@ -1075,7 +1139,7 @@ def test_format_two_upgrade_pins_corrections_without_adopting_live_text(tmp_path
     assert "Changed verdict. Choose ready, report, blocked." in lab.trace[-1]["prompt"]
 
 
-@pytest.mark.parametrize("version", range(1, 9))
+@pytest.mark.parametrize("version", range(1, 10))
 def test_repair_restores_only_the_matching_declaration(tmp_path, monkeypatch, version):
     from .test_forum import install_overrides, member, registered_handler
 

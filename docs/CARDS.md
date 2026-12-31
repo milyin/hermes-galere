@@ -463,6 +463,14 @@ If Galère reports a saved reply, let the scheduler collect it and check the new
 | Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card scratch directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
+**If Codex rejects a request**, Galère stalls the card immediately and alerts you in Forum. Check the provider decision first. Leave the card stalled if the restriction still applies.
+
+For example, the Developer may have pushed a fix after review but lost the chance to return a result. The card shows the previous and observed commit IDs for changes Galère could verify on known PRs. Check GitHub for other work, especially if the comparison was unavailable. A changed head alone tells you neither who pushed it nor what passed testing.
+
+Once work is permitted, choose **Retry step** to keep the Developer’s session or **Restart card → develop** to start fresh. The Developer checks existing work, tests the live revisions and returns a new handoff. A restart at **review** cannot replace this step. Wait for fresh independent review of every current commit before approving. A recovered bot-owned PR stays in draft until an independent Reviewer accepts the tested commits. If your pipeline skips review, add an independent review step and restart development. A restart or another conflict keeps this requirement in force until approval.
+
+![A stalled Developer card showing operator-only recovery and the changed PR head](images/rejected-turn.png)
+
 **Retry by keyboard.** Press Enter on **Retry step**. When the button disappears, the card stays open with focus on **Close**. Press Escape once to return to the card row. If the retry removed the row from **Blocked or waiting**, focus returns to **Filter**.
 
 ![After a retry, the focus ring surrounds Close in the upper right of the open card](images/card-retry-focus.png)

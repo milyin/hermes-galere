@@ -681,6 +681,10 @@ def change(tx, row, *, feedback=None, **fields):
             tx.execute("DELETE FROM options WHERE name=?", key)
     if "snapshot" in fields:
         tx.release(row["snapshot"], fields["snapshot"])
+    if row["phase"] == "stalled" and fields.get("phase", "stalled") != "stalled":
+        key = "rejection-" + row["id"]
+        tx.execute("DELETE FROM options WHERE name=?", key)
+        forum.resolved(tx, key, "The card left the rejected step.")
     if row["phase"] == "quiet_host" and "phase" in fields and fields["phase"] != "quiet_host":
         tx.execute("DELETE FROM options WHERE name=?", "quiet-host-" + row["id"])
     if row["phase"] == "approval" and ("phase" in fields or "links" in fields):
@@ -729,6 +733,10 @@ def _restart_review(tx, row, pending):
     key = "restart-review-" + row["id"]
     prior = tx.option(key, {})
     tx.execute("DELETE FROM options WHERE name IN (?,?)", key, "restart-publications-" + row["id"])
+    # The operator can change workflows to add review. A task restart discards
+    # the old decision, but cannot release a pending recovery.
+    if not pending or pending["selection"]["input"] != "task":
+        tx.execute("DELETE FROM options WHERE name=?", "delivery-recovery-" + row["id"])
     if not (
         row["source"]
         and pending
@@ -938,6 +946,10 @@ def return_delivery(tx, row, conflict):
         feedback={"rework": conflict["rework"]},
     )
     fresh_publications(tx, row)
+    key = "delivery-recovery-" + row["id"]
+    if tx.option(key):
+        # The returned revision cannot authorize the next correction.
+        tx.set_option(key, {"observations": {}})
     tx.event("approval.invalidated", row["project"], card=row["id"], reason=reason)
 
 
@@ -1267,6 +1279,9 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         "terminate",
     }:
         raise Error("The operator controls this card")
+    rejection = tx.option("rejection-" + card) if row["phase"] == "stalled" else None
+    if rejection and action in {"retry", "route", "repair"} and tx.actor != "operator":
+        raise Error("Only the operator can resume work after a provider rejection.")
     if action in {"retry", "route", "repair", "release"}:
         loops.reset(tx, row["id"])
     if action in {"route", "repair"} or (action == "edit" and "links" in data):
@@ -1385,6 +1400,11 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             or target not in flow.starting_steps(cfg, name)
         ):
             raise Error("Choose a starting step in the latest pipeline. Refresh the card and try again.")
+        recovery = tx.option("delivery-recovery-" + card)
+        if target and recovery and not recovery.get("heads"):
+            step = steps.bind(cfg["pipelines"][name]["states"][target], cfg["steps"])
+            if steps.has(step, "review"):
+                raise Error("Restart at development for a new Developer handoff before review.")
         # Cleanup runs after cancellation. Repeated restarts before it runs
         # still refer to the same original workspace.
         if not tx.option("restart-" + card):
@@ -1425,8 +1445,15 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         if row["phase"] not in STOPS:
             raise Error("This step is not waiting for a retry")
         # A manual resend resets the budget, but still owes the same correction.
-        saved = feedback(tx, row) if row["purpose"] == "resend" else None
-        change(tx, row, phase=flow.phase(live_position(row, cfg)), failures=0, reason="", feedback=saved)
+        saved = feedback(tx, row) if rejection or row["purpose"] == "resend" else None
+        change(
+            tx,
+            row,
+            phase=flow.phase(live_position(row, cfg)),
+            failures=0,
+            feedback=saved,
+            reason=rejection["reason"] if rejection else "",
+        )
     elif action in {"route", "repair"}:
         if action == "repair":
             snap = _repair(tx, row, cfg, data.get("pipeline", row["pipeline"]))
@@ -1490,6 +1517,9 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             bind(tx, row, tx.project(project))
         loops.decision(tx, row, proof)
         change(tx, row, acceptance=proof)
+        if data.get("delivery"):
+            # Queue preflight now rechecks the approved heads and fresh publications.
+            tx.execute("DELETE FROM options WHERE name=?", "delivery-recovery-" + card)
         # Keep the verified role, never the proof or the operator's login.
         advance(
             tx,
@@ -1550,7 +1580,7 @@ def ask_approval(tx, row, author=None):
     )
 
 
-def transition(tx, row, run, result, *, proof=None, assessment=None):
+def transition(tx, row, run, result, *, proof=None, assessment=None, delivery_heads=None):
     """Apply the validated result to the captured state, preserving source and sessions."""
     status = result["status"]
     refs = result.get("links", row["links"])
@@ -1558,6 +1588,15 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
     publication = steps.publication(node, status)
     if publication in {"delivery", "report"}:
         tx.execute("DELETE FROM options WHERE name=?", "restart-review-" + row["id"])
+        key = "delivery-recovery-" + row["id"]
+        if tx.option(key):
+            if publication == "delivery":
+                if not delivery_heads or delivery_heads != result.get("delivery_heads"):
+                    raise Error("A new Developer handoff must verify the current PR heads.")
+                tx.set_option(key, {"heads": delivery_heads})
+                fresh_publications(tx, row)
+            else:
+                tx.execute("DELETE FROM options WHERE name=?", key)
     protocol.check_report_source(publication, row["source"])
     if publication in {"review", "findings"}:
         # The completed run drops its private context. Only the inputs to this

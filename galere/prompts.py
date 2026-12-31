@@ -80,6 +80,8 @@ def worker(run, memory, directories, *, git_history=None):
         blocks.append(
             render("operation_prompt", operation=steps.render(template, ctx["contract"], fragments))
         )
+    if "recovery" in ctx:
+        blocks.append(prompt_templates.recovery(fragments, ctx["recovery"]))
     positive = [key for key, output in steps.publications(cfg).items() if output in {"review", "findings"}]
     if positive and run["card"]:
         blocks.append(
@@ -151,6 +153,8 @@ def worker(run, memory, directories, *, git_history=None):
     if run["card"]:
         sample = render("example_link")
         example["links"] = protocol.example_links(run, preferred, sample)
+        if "recovery" in ctx and steps.publication(cfg, preferred) == "delivery":
+            example["delivery_heads"] = {example["links"].get("delivery", sample): "<tested commit SHA>"}
         for field in required:
             if field.startswith("links."):
                 example["links"].setdefault(field[6:], sample)

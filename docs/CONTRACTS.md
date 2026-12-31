@@ -182,6 +182,7 @@ Return one JSON object. Here is a normal development result.
 - Omit `links` to preserve the map. A supplied map replaces it completely and must retain the original `task`. During review, also keep every delivery link. The task author may replace them during rework. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses `delivery`, `delivery-2` and so on for PRs, `report` for an issue comment and `question` for an operator request. The Manager attaches the operator's comment as `feedback` when routing a reply to a Worker. A question or feedback link to a previous PR does not count as a current delivery.
 - The supplied Worker steps offer `blocked`. Its default definition requires a short `reason`. A report handoff requires `links.report`. Publication fields and extra fields on the choice accumulate. A report-only reply cannot contain a delivery. Proposal and application preserve the report. Application also preserves the proposal and approval. Goal review preserves the plan. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
 - Missing, malformed and misaddressed card replies trigger a resend request to the same Worker. The default allows two resends. Exhaustion stalls the card for the Technician. The Worker checks the session, local checkouts and publications first. It returns an existing result with the new request ID or finishes any missing work. If the first attempt failed before work began, it starts the assigned step. The Worker must verify any uncertain write before repeating it. Invalid scheduled replies get bounded corrections in the same session. Missed scheduled starts are skipped. The statistics record every invalid attempt, including a correction followed by success. Expiring diagnostic logs contain the rejected reply. The card and run retain operator diagnostics.
+- An explicit Codex policy rejection during a card step records a failed run and stalls the step for the operator without spending the resend budget. The supervisor can compare linked open PRs against the last verified Developer handoff in this generation. Observations carry no publication authority. After a rejected delivery turn, recovery requires a new verified Developer result. Galère excludes earlier reviews and approvals and checks the recovered PR heads at review and confirmation.
 
 ### Correction text and evidence
 
@@ -190,6 +191,24 @@ Return one JSON object. Here is a normal development result.
 [Collection](../galere/scheduler.py) keeps the active correction separate from validated Worker findings. Both survive a gateway restart. A later error replaces the previous correction. **Retry step** resets the budget for a stalled resend and keeps its correction and returned delivery details. Routing a new result replaces the feedback, and restarting or closing a card clears it. When custom steps intervene before approval, Galère keeps the original findings for that specific review until it reaches the decision, is restored or is replaced. Returned integrations carry the PR and target revisions, preceding heads, landed PRs and bounded check facts. The renderer inserts findings and check data as JSON. Operator feedback remains linked by permalink. The active workflow supplies the [wording](CONFIGURATION.md#editing-a-retry). Verification and routing use the original checks even if an operator edits that wording.
 
 ## GitHub evidence
+
+**Recovery after a rejected Developer turn.** An ordinary delivery reply can use `{"request":"abc","status":"ready","links":{"task":"https://github.com/acme/widget/issues/4","delivery":"https://github.com/acme/widget/pull/5"}}`. During recovery, the Developer also includes each tested commit in a signed PR description or comment and returns the full SHA for every delivered PR in the reply.
+
+```json
+{
+  "request": "abc",
+  "status": "ready",
+  "links": {
+    "task": "https://github.com/acme/widget/issues/4",
+    "delivery": "https://github.com/acme/widget/pull/5"
+  },
+  "delivery_heads": {
+    "https://github.com/acme/widget/pull/5": "0123456789abcdef0123456789abcdef01234567"
+  }
+}
+```
+
+Galère checks this map against GitHub each time it verifies the same reply, including after an outage. A missing or changed head requires another Developer handoff. Recovery requires a pipeline with independent review, even for a queue conflict. Restarting development, returning another source conflict or converting a PR back to draft still requires the tested commit IDs and fresh review. Galère only marks recovered drafts ready when the reviewed commits match the Developer handoff. Once the operator approves the reviewed revision, later queue conflicts follow the usual approval rules. Other results omit `delivery_heads`.
 
 Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.9.0+01933b6a, codex, example-model, high`. The version identifies the Galère release at dispatch. The revision identifies the project settings and prompts captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
 

@@ -78,7 +78,10 @@ def test_report_stale_rest_even_when_webapp_can_use_gateway(gateway, capsys):
     gateway.return_value = CURRENT, {**CURRENT, "build": "earlier"}
     check()
     message = capsys.readouterr().out
-    assert "WebApp uses the gateway directly" in message and "hermes galere-check --refresh-http" in message
+    assert "WebApp uses the gateway directly" not in message
+    assert "cannot see which connection a tab uses" in message
+    assert "hermes galere-check --refresh-http --require-http" in message
+    gateway.assert_called_once_with(refresh_http=False)
     with pytest.raises(SystemExit, match="standalone HTTP API is older"):
         check("--require-http")
 

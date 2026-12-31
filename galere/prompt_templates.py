@@ -229,10 +229,20 @@ WORKFLOWS = {
     4: {"quiet_host": ("example",), **CORRECTIONS, **WORKER},
     5: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA},
     6: {"quiet_host": ("example",), **CORRECTIONS, **WORKER, **OLLAMA, "reply_draft_delivery": ()},
+    7: {
+        "quiet_host": ("example",),
+        **CORRECTIONS,
+        **WORKER,
+        **OLLAMA,
+        "reply_draft_delivery": (),
+        "delivery_recovery": ("observations",),
+    },
 }
-WORKFLOWS[7] = {**WORKFLOWS[6], **{k: v for k, v in MANAGERS.items() if k not in APPROVAL_FOLLOW_UPS}}
+# The pre-merge Staff draft also used 7. Keep both sets readable by their exact keys.
+STAFF_DRAFT_7 = {**WORKFLOWS[6], **{k: v for k, v in MANAGERS.items() if k not in APPROVAL_FOLLOW_UPS}}
 WORKFLOWS[8] = {**WORKFLOWS[6], **MANAGERS}
-PROJECT = WORKFLOWS[max(WORKFLOWS)]
+WORKFLOWS[9] = {**WORKFLOWS[7], **MANAGERS}
+PROJECT = WORKFLOWS[9]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
 OLLAMA_FILE = "ollama-v1.md"
 SHARED_FOLLOW_UPS = (
@@ -408,6 +418,8 @@ def matching_workflow(texts):
     """Only an exact, unambiguous key set identifies a version."""
     if not isinstance(texts, dict):
         return None
+    if texts.keys() == STAFF_DRAFT_7.keys():
+        return 7
     matches = [v for v, schema in WORKFLOWS.items() if schema and texts.keys() == schema.keys()]
     return matches[0] if len(matches) == 1 else None
 
@@ -421,7 +433,11 @@ def workflow_version(texts):
 
 def validate(texts, schema=None):
     if schema is None:
-        schema = WORKFLOWS[workflow_version(texts)]
+        schema = (
+            STAFF_DRAFT_7
+            if isinstance(texts, dict) and texts.keys() == STAFF_DRAFT_7.keys()
+            else WORKFLOWS[workflow_version(texts)]
+        )
     elif not isinstance(texts, dict) or texts.keys() != schema.keys():
         raise Error("Supply exactly these prompt templates · " + ", ".join(schema))
     for name, slots in schema.items():
@@ -445,6 +461,13 @@ def ollama_text(context, name, **values):
     if "ollama_system" not in texts:
         texts = _old_ollama()
     return render(texts, name, values)
+
+
+def recovery(texts, observations):
+    """Older workflows also need the new handoff contract when a provider rejects a turn."""
+    if "delivery_recovery" not in texts:
+        texts = {"delivery_recovery": (ROOT / "recovery-v1.md").read_text(encoding="utf-8").strip()}
+    return render(texts, "delivery_recovery", {"observations": observations})
 
 
 def _resource(path):
