@@ -90,6 +90,8 @@ def _external(reader, scan, case, url, merge, previous, automatic):
 def _reviewed_parent(reader, scan, parent):
     """Do not start a new stack on a changed or partially observed delivery."""
     case = scan["cases"].get(parent["source"])
+    if case and case.get("operator_stop"):
+        raise Error("Resolve the prerequisite work stop at " + case["operator_stop"])
     if case and case["action"] in {"conflict", "manual_conversion", "inconsistent"}:
         raise Error("Check the prerequisite before stacking on it")
     if not case or case["problems"]:
@@ -218,6 +220,8 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
             return dict(action="check_authorization", reason="Check operator authorization on the issue")
     if row and row["hold"]:
         return dict(action="wait")
+    if stop := case.get("operator_stop"):
+        return dict(action="inconsistent", reason="Resolve the operator work stop at " + stop, pending=[])
     if not incoming and case["umbrella"] and not cards.tracking(row):
         return dict(action="manual_conversion", reason="Ask the operator to use Track as umbrella")
     objective = case.get("objective", {})

@@ -22,6 +22,14 @@ MARKDOWN = MarkdownIt("commonmark")
 BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
 
+_HOLD_TITLE = re.compile(r"^\[hold\](?:\s|$)", re.I)
+_WORK_STOP = re.compile(
+    r"^[ \t#*_-]*(?:please[ \t]+)?(?:\[hold\](?:\s|$)|hold[ \t]+until\b|"
+    r"(?:(?:hold|stop|pause)[ \t]+|(?:do not|don['’]t)[ \t]+(?:start|continue|resume|dispatch)[ \t]+)"
+    r"(?:(?:all|the|this|any|further|new|dependent)[ \t]+)*(?:work|tasks?|cards?|workers?|development|dependents?)\b)",
+    re.I | re.M,
+)
+
 
 def _lines(item):
     """Keep exact source text for signatures and links, using CommonMark for block boundaries."""
@@ -48,6 +56,25 @@ def _lines(item):
         elif line:
             lines.append(line)
     return lines
+
+
+def operator_stop(record, operator):
+    """Locate a direct work stop in the current GitHub discussion."""
+    title = (record.get("title") or "").strip()
+    # GitHub reports the opener, not who last edited the title. An explicit
+    # marker can defer this source without authorizing any other action.
+    if _HOLD_TITLE.match(title) or (actor(record) == operator and _WORK_STOP.match(title)):
+        return record["html_url"]
+    for item in [record, *record["comments_log"], *record.get("reviews", [])]:
+        if actor(item) != operator or item.get("state") == "PENDING":
+            continue
+        body = item.get("body") or ""
+        if not _WORK_STOP.search(body):
+            continue
+        lines = _lines(item)
+        if lines is None or any(_WORK_STOP.match(line) for line in lines):
+            return item["html_url"]
+    return None
 
 
 def visible_reference(item, url):

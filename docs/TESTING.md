@@ -164,6 +164,10 @@ After the Worker resumes, repeat the same prerequisite reply with a different bu
 
 Insert one or two manual cards between two GitHub tasks and have the last task depend on the first. Preview and application reject the cycle and allow unrelated work. Only GitHub sources appear in the decisions. Changing a manual dependency after collection invalidates that scan.
 
+To replay an operator stop, add “Hold all work” to a tracked parent issue or delivery discussion, including a formal PR review. The same check applies when the parent PR title carries `[HOLD]` or the operator tells the child directly to stop in its issue body or comments. Preview and application both surface the source for judgment. An existing child waits after reboot and a newly discovered child stays out of intake. Unrelated work can still start. An incomplete read leaves the existing wait in place.
+
+Clear the stop in the publication or remove the title marker and scan again. The affected child starts once. A quoted example or an instruction from another commenter leaves the normal after-review path available. The [operator-stop replays](../tests/test_admission.py) verify this without requiring operator approval for an ordinary reviewed stack.
+
 ### Replay completion after queue success
 
 Run `python -m pytest -q tests/test_completion.py`. In the [two-repository replay](../tests/test_completion.py), the library lands on `main` while the consumer still awaits `release/v2`. Repeated checks leave the dependent waiting. After a restart, the consumer branch advances beyond its merge commit. The first comparison fails. Once GitHub confirms ancestry, the test counts one issue close request, one completion transition, one dependent dispatch and no new model requests during verification.
