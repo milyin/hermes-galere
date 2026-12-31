@@ -166,7 +166,9 @@ Insert one or two manual cards between two GitHub tasks and have the last task d
 
 To replay an operator stop, add “Hold all work” to a tracked parent issue or delivery discussion, including a formal PR review. The same check applies when the parent PR title carries `[HOLD]` or the operator tells the child directly to stop in its issue body or comments. Preview and application both surface the source for judgment. An existing child waits after reboot and a newly discovered child stays out of intake. Unrelated work can still start. An incomplete read leaves the existing wait in place.
 
-Clear the stop in the publication or remove the title marker and scan again. The affected child starts once. A quoted example or an instruction from another commenter leaves the normal after-review path available. The [operator-stop replays](../tests/test_admission.py) verify this without requiring operator approval for an ordinary reviewed stack.
+Repeat the stop on a completed prerequisite issue or on one of its merged deliveries, with and without a tracked parent. Landing evidence still needs complete discussions before release. During collection two children checking the same completed issue and delivery share the issue comments and each of the three PR discussion reads. The one-delivery fixture uses 12 GETs, including those four shared discussion requests.
+
+Clear the stop in the publication or remove the title marker and scan again. The affected child starts once. A stop in a numbered Markdown list still applies. Quoted and fenced examples, including a fence after a template comment, leave the normal after-review path available. A feature request titled “Stop worker processes on gateway shutdown” stays eligible. The [operator-stop replays](../tests/test_admission.py) verify this without requiring operator approval for an ordinary reviewed stack.
 
 ### Replay completion after queue success
 

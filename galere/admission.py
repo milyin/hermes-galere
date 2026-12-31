@@ -161,13 +161,23 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                     problem = dict(
                         action="inconsistent", reason="Check the closed prerequisite's delivery targets"
                     )
-                elif merge:
+                else:
                     accepted = (parent["acceptance"] or {}).get("pulls", {})
-                    intake_requirements.deliveries(reader, source, accepted, automatic=False)
-                    check = issue_dependencies.observe_merges(reader, source, accepted, scan["heads"])
-                    if not check.get("verified"):
+                    try:
+                        if merge:
+                            intake_requirements.deliveries(reader, source, accepted, automatic=False)
+                            check = issue_dependencies.observe_merges(reader, source, accepted, scan["heads"])
+                            if not check.get("verified"):
+                                unresolved.append(parent["id"])
+                                problem = dict(
+                                    action=check.get("problem", "inconsistent"), reason=check["status"]
+                                )
+                        else:
+                            issue_dependencies.require_completed_discussions(reader, source, accepted)
+                    except (Error, KeyError, TypeError) as exc:
+                        detail = intake._problem(exc)
                         unresolved.append(parent["id"])
-                        problem = dict(action=check.get("problem", "inconsistent"), reason=check["status"])
+                        problem = dict(action=detail["status"], reason=detail["reason"])
             elif not merge and cards.current(parent).get("stackable") and parent["phase"] not in cards.STOPS:
                 try:
                     # A hold can end before the next scan. Keep checking the

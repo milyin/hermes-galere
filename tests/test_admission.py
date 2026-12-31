@@ -2019,12 +2019,116 @@ def test_operator_stop_prevents_admission_dispatch_until_resolved(tmp_path, exis
         assert len(tx.all("SELECT 1 FROM events WHERE card=? AND kind='run.reserved'", child)) == 1
 
 
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize(
+    "location,merge",
+    [
+        ("tracked_issue", True),
+        ("tracked_pr", True),
+        ("external_issue", True),
+        ("external_pr", True),
+        ("tracked_pr", False),
+        ("external_issue", False),
+    ],
+)
+def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existing, location, merge):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    if location.startswith("tracked"):
+        prerequisite = deliver(lab)
+        land(lab, prerequisite)
+        lab.tool("close", card=prerequisite)
+        url, pr = ISSUE, PR
+    else:
+        external(lab)
+        for pull in lab.forge.pulls.values():
+            pull.update(state="closed", merged=True)
+        prerequisite = url = PAST
+        pr = OTHER
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {url}" + (". Wait for merge." if merge else "")
+    if existing:
+        assert checked_action(lab) == "intake"
+        assert sources(lab)[CHILD]["eligible"]
+
+    record = lab.forge.issues[url] if location.endswith("issue") else lab.forge.pulls[pr]
+    comments = record.setdefault("comments_log", [])
+    comments.append(
+        item(
+            "operator",
+            record["html_url"] + "#issuecomment-99",
+            "Hold all work. Do not start the dependent task until I give new instructions.",
+        )
+    )
+    assert checked_action(lab) == "inconsistent"
+    if child := sources(lab).get(CHILD):
+        assert child["waiting"] == [prerequisite]
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+
+    # A failed discussion read leaves the same work idle even after a reboot.
+    partial = Replay(lab)
+    comments_path = record["html_url"].removeprefix("https://github.com/").replace("/pull/", "/issues/")
+    partial.fail[comments_path + "/comments", 1] = 503
+    assert checked_action(lab, partial) == "retry"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    assert checked_action(lab) == "inconsistent"
+
+    comments.clear()
+    assert checked_action(lab) in {"refresh", "intake"}
+    lab.boot()
+    lab.engine.tick()
+    child = sources(lab)[CHILD]["id"]
+    assert lab.active("Developer")["card"] == child
+    assert checked_action(lab) == "wait"
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT 1 FROM events WHERE card=? AND kind='run.reserved'", child)) == 1
+
+
+@pytest.mark.parametrize("on_parent", [False, True])
+def test_ordered_operator_work_stop_is_visible(tmp_path, on_parent):
+    lab = Lab(tmp_path)
+    deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    source = ISSUE if on_parent else CHILD
+    lab.forge.issues[source]["comments_log"].append(
+        item(
+            "operator",
+            source + "#issuecomment-99",
+            "1. Hold all work. Do not start the dependent task until I give new instructions.",
+        )
+    )
+    assert checked_action(lab) == "inconsistent"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Stop worker processes on gateway shutdown", "Pause tasks when the shared runner loses its connection"],
+)
+def test_work_control_implementation_titles_remain_eligible(tmp_path, title):
+    lab = Lab(tmp_path)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD].update(
+        title=title, body="Implement this scheduler behavior and add a regression."
+    )
+    assert checked_action(lab) == "intake"
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
 @pytest.mark.parametrize(
     "author,body",
     [
         ("contributor", "Hold all work."),
         ("operator", "> Hold all work."),
         ("operator", "```text\nHold all work.\n```"),
+        ("operator", "<!-- template -->\n\n```text\nHold all work.\n```"),
     ],
 )
 def test_reviewed_stack_needs_no_operator_approval_or_stop_in_examples(tmp_path, author, body):

@@ -23,10 +23,12 @@ BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
 
 _HOLD_TITLE = re.compile(r"^\[hold\](?:\s|$)", re.I)
+_STOP_TITLE = re.compile(r"(?:please )?(?:hold|stop|pause) all work[.!]?", re.I)
 _WORK_STOP = re.compile(
-    r"^[ \t#*_-]*(?:please[ \t]+)?(?:\[hold\](?:\s|$)|hold[ \t]+until\b|"
+    r"^[ \t]*(?:please[ \t]+)?(?:\[hold\](?:\s|$)|hold[ \t]+until\b|"
     r"(?:(?:hold|stop|pause)[ \t]+|(?:do not|don['’]t)[ \t]+(?:start|continue|resume|dispatch)[ \t]+)"
-    r"(?:(?:all|the|this|any|further|new|dependent)[ \t]+)*(?:work|tasks?|cards?|workers?|development|dependents?)\b)",
+    r"(?:(?:all|the|this|any|further|new|dependent)[ \t]+)*(?:work|tasks?|cards?|workers?|development|dependents?)"
+    r"(?=[ \t]*(?:$|[.!?])|[ \t]+(?:until|now|for now|yet)\b))",
     re.I | re.M,
 )
 
@@ -58,21 +60,42 @@ def _lines(item):
     return lines
 
 
+def _work_stop(body):
+    """Match commands in visible Markdown, including list items."""
+    quoted = 0
+    for block in MARKDOWN.parse(body):
+        if block.type == "blockquote_open":
+            quoted += 1
+        elif block.type == "blockquote_close":
+            quoted -= 1
+        if quoted or block.type != "inline":
+            continue
+        parts = []
+        for child in block.children:
+            if child.type == "text":
+                parts.append(child.content)
+            elif child.type in {"softbreak", "hardbreak"}:
+                parts.append("\n")
+            elif child.type in {"code_inline", "image"}:
+                parts.append("\ufffc")
+            elif child.type == "html_inline" and not child.content.startswith("<!--"):
+                # Raw HTML has its own visibility rules.
+                break
+        else:
+            if _WORK_STOP.search("".join(parts)):
+                return True
+    return False
+
+
 def operator_stop(record, operator):
     """Locate a direct work stop in the current GitHub discussion."""
     title = (record.get("title") or "").strip()
     # GitHub reports the opener, not who last edited the title. An explicit
     # marker can defer this source without authorizing any other action.
-    if _HOLD_TITLE.match(title) or (actor(record) == operator and _WORK_STOP.match(title)):
+    if _HOLD_TITLE.match(title) or (actor(record) == operator and _STOP_TITLE.fullmatch(title)):
         return record["html_url"]
-    for item in [record, *record["comments_log"], *record.get("reviews", [])]:
-        if actor(item) != operator or item.get("state") == "PENDING":
-            continue
-        body = item.get("body") or ""
-        if not _WORK_STOP.search(body):
-            continue
-        lines = _lines(item)
-        if lines is None or any(_WORK_STOP.match(line) for line in lines):
+    for item in [record, *record.get("comments_log", ()), *record.get("reviews", ())]:
+        if actor(item) == operator and item.get("state") != "PENDING" and _work_stop(item.get("body") or ""):
             return item["html_url"]
     return None
 
