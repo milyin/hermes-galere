@@ -143,10 +143,15 @@ def external(lab):
         )
 
 
-def test_two_targets_failed_lookup_changed_evidence_and_one_worker_retry(tmp_path):
+@pytest.mark.parametrize("markdown", [False, True])
+def test_two_targets_failed_lookup_changed_evidence_and_one_worker_retry(tmp_path, markdown):
     lab = Lab(tmp_path, resources=RESOURCES)
     lab.forge.open()
     external(lab)
+    issue = lab.forge.issues[PAST]
+    if markdown:
+        issue["body"] = f"Deliveries: [Library]({DELIVERY}), [Consumer]({OTHER})"
+    delivery_list = issue["body"]
     apply(lab)
     lab.engine.tick()
     run = lab.active("Developer")
@@ -171,10 +176,16 @@ def test_two_targets_failed_lookup_changed_evidence_and_one_worker_retry(tmp_pat
     assert apply(lab, replay) == {ISSUE: "retry"}
     lab.engine.tick()
     assert not lab.pending
-    lab.forge.issues[PAST]["body"] += f"\nSee also {PR}"
+    replay = Replay(lab)
+    tip = "b" * 40
+    replay.routes["demo/consumer/branches/release/v2"]["commit"]["sha"] = tip
+    replay.routes[f"demo/consumer/compare/{HEAD}...{tip}"] = dict(status="diverged")
+    assert apply(lab, replay) == {ISSUE: "inconsistent"}
+    assert sources(lab)[ISSUE]["waiting"] == [PAST]
+    issue["body"] += f"\nSee also {PR}"
     assert apply(lab) == {ISSUE: "inconsistent"}
     assert sources(lab)[ISSUE]["waiting"] == [PAST]
-    lab.forge.issues[PAST]["body"] = f"Deliveries: {DELIVERY}, {OTHER}"
+    issue["body"] = delivery_list
     assert apply(lab) == {ISSUE: "retry_worker"}
     lab.boot()
     assert apply(lab) == {ISSUE: "unchanged"}
@@ -1287,6 +1298,43 @@ def checked_action(lab, replay=None):
     return actual[CHILD]["action"]
 
 
+@pytest.mark.parametrize("tracked", [False, True])
+@pytest.mark.parametrize("existing", [False, True])
+def test_merge_wait_keeps_same_deliveries_after_markdown_formatting(tmp_path, tracked, existing):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    if tracked:
+        parent = deliver(lab)
+        land(lab, parent)
+        lab.tool("close", card=parent)
+        url = ISSUE
+        plain = f"Delivery: {PR}"
+        markdown = f"Delivery: [Library]({PR})"
+    else:
+        external(lab)
+        for pull in lab.forge.pulls.values():
+            pull.update(state="closed", merged=True)
+        url = PAST
+        plain = f"Deliveries: {DELIVERY}, {OTHER}"
+        markdown = f"Deliveries: [Library]({DELIVERY}), [Consumer]({OTHER})"
+    issue = lab.forge.issues[url]
+    issue["body"] = plain
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {url}. Wait for merge."
+    if existing:
+        assert checked_action(lab) == "intake"
+        assert sources(lab)[CHILD]["eligible"]
+
+    issue["body"] = markdown
+    assert checked_action(lab) == ("unchanged" if existing else "intake")
+    lab.boot()
+    lab.engine.tick()
+    child = sources(lab)[CHILD]["id"]
+    assert lab.active("Developer")["card"] == child
+    assert checked_action(lab) == "wait"
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT 1 FROM events WHERE card=? AND kind='run.reserved'", child)) == 1
+
+
 @pytest.mark.parametrize("mode", ["new", "reopened", "blocked", "stack"])
 @pytest.mark.parametrize("reason", ["not_planned", None, "completed"])
 def test_tracked_completion_before_release(tmp_path, mode, reason):
@@ -1927,3 +1975,281 @@ def test_worker_retry_consumes_each_prerequisite_across_reboots(tmp_path, retrie
         assert lab.board()[card]["generation"] == 2
         scan("both", "retry_worker")
         assert lab.active("Developer")["session"] != original["session"]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize(
+    "location", ["parent_issue", "parent_pr", "parent_review", "parent_title", "child_issue", "child_body"]
+)
+def test_operator_stop_prevents_admission_dispatch_until_resolved(tmp_path, existing, location):
+    from galere import decisions
+
+    from .test_decisions import delivery_replay
+
+    lab = Lab(tmp_path)
+    if existing:
+        parent, child = reviewed_stack(lab)
+    else:
+        parent, child = deliver(lab), None
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    lab.forge.approve()
+    lab.forge.open(CLIENT)
+    unrelated = lab.tool("intake", issue=CLIENT)
+
+    stop = "Hold all work. Do not start the dependent task until I give new instructions."
+    issue, pull, dependent = lab.forge.issues[ISSUE], lab.forge.pulls[PR], lab.forge.issues[CHILD]
+    if location == "parent_title":
+        record, field, content = pull, "title", "[HOLD] " + stop
+    elif location == "child_body":
+        record, field = dependent, "body"
+        content = dependent["body"] + "\n\nDo not start the dependent task until I give new instructions."
+    else:
+        record = {"parent_issue": issue, "parent_pr": pull, "parent_review": pull, "child_issue": dependent}[
+            location
+        ]
+        note = {"created_at": "2026-03-01T13:00:00Z"}
+        suffix, field = "#issuecomment-99", "comments_log"
+        if location == "parent_review":
+            suffix, field = "#pullrequestreview-99", "reviews"
+            note = dict(state="COMMENTED", commit_id=HEAD, submitted_at="2026-03-01T13:00:00Z")
+        content = [*record[field], item("operator", record["html_url"] + suffix, stop, **note)]
+    original = record.get(field)
+    record[field] = content
+
+    def scan(expected, replay=None):
+        replay = replay or delivery_replay(lab)
+        observation = replay.scan()
+        before, trace = lab.board(), list(lab.trace)
+        preview = admission.reconcile(replay.manager, observation, preview=True)
+        assert lab.board() == before
+        actual = admission.reconcile(replay.manager, observation)
+        assert actual == preview and lab.trace == trace
+        assert actual[CHILD]["action"] == expected
+        return decisions.preview(observation)[ISSUE]
+
+    lab.boot()
+    assert scan("inconsistent") == ("judgment" if location.startswith("parent") else "confirm")
+    lab.boot()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == unrelated
+    if existing:
+        assert lab.board()[child]["waiting"] == ([parent] if location.startswith("parent") else [CHILD])
+    else:
+        assert CHILD not in sources(lab)
+
+    lab.act("Developer", "blocked", reason="Independent fixture finished")
+    scan("inconsistent")
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+
+    if location == "parent_pr":
+        partial = delivery_replay(lab)
+        partial.fail["demo/project/issues/2/comments", 1] = 503
+        scan("retry", partial)
+        lab.boot()
+        lab.engine.tick()
+        assert not lab.pending
+
+    if original is None:
+        del record[field]
+    else:
+        record[field] = original
+    assert scan("refresh" if existing else "intake") == "confirm"
+    lab.boot()
+    lab.engine.tick()
+    child = sources(lab)[CHILD]["id"]
+    assert lab.active("Developer")["card"] == child
+    scan("wait")
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT 1 FROM events WHERE card=? AND kind='run.reserved'", child)) == 1
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize(
+    "location,merge",
+    [
+        ("tracked_issue", True),
+        ("tracked_pr", True),
+        ("external_issue", True),
+        ("external_pr", True),
+        ("tracked_pr", False),
+        ("external_issue", False),
+        ("external_pr", False),
+        ("tracked_added_pr", False),
+        ("tracked_original_pr", False),
+        ("external_markdown_pr", False),
+    ],
+)
+def test_completed_prerequisite_work_stop_holds_across_reboots(tmp_path, existing, location, merge):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    if location.startswith("tracked"):
+        prerequisite = deliver(lab)
+        land(lab, prerequisite)
+        lab.tool("close", card=prerequisite)
+        url, pr = ISSUE, PR
+        if location in {"tracked_added_pr", "tracked_original_pr"}:
+            lab.forge.pulls[OTHER] = item("external", OTHER, f"Refs {url}", state="open", merged=False)
+            if location == "tracked_added_pr":
+                pr = OTHER
+                lab.forge.issues[url]["body"] = f"Deliveries: {PR}, {OTHER}"
+            else:
+                lab.forge.issues[url]["body"] = f"Deliveries: {OTHER}"
+    else:
+        external(lab)
+        for pull in lab.forge.pulls.values():
+            pull.update(state="closed", merged=True)
+        prerequisite = url = PAST
+        pr = OTHER
+        if location == "external_markdown_pr":
+            lab.forge.issues[url]["body"] = f"Deliveries: [{DELIVERY}]({pr})"
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {url}" + (". Wait for merge." if merge else "")
+    if existing:
+        assert checked_action(lab) == "intake"
+        assert sources(lab)[CHILD]["eligible"]
+
+    record = lab.forge.issues[url] if location.endswith("issue") else lab.forge.pulls[pr]
+    comments = record.setdefault("comments_log", [])
+    comments.append(
+        item(
+            "operator",
+            record["html_url"] + "#issuecomment-99",
+            "Hold all work. Do not start the dependent task until I give new instructions.",
+        )
+    )
+    stopped = Replay(lab)
+    assert checked_action(lab, stopped) == "inconsistent"
+    if location == "external_markdown_pr":
+        displayed = DELIVERY.removeprefix("https://github.com/").replace("/pull/", "/issues/")
+        assert stopped.reads[displayed + "/comments", 1] == 0
+    if child := sources(lab).get(CHILD):
+        assert child["waiting"] == [prerequisite]
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+
+    # A failed discussion read leaves the same work idle even after a reboot.
+    partial = Replay(lab)
+    comments_path = record["html_url"].removeprefix("https://github.com/").replace("/pull/", "/issues/")
+    partial.fail[comments_path + "/comments", 1] = 503
+    assert checked_action(lab, partial) == "retry"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+    assert checked_action(lab) == "inconsistent"
+
+    comments.clear()
+    if location.startswith("external") and location.endswith("pr") and not merge:
+        # The explicit list identifies discussions, without changing the release rule.
+        record.update(state="open", merged=False)
+    assert checked_action(lab) in {"refresh", "intake"}
+    lab.boot()
+    lab.engine.tick()
+    child = sources(lab)[CHILD]["id"]
+    assert lab.active("Developer")["card"] == child
+    assert checked_action(lab) == "wait"
+    with lab.store.transaction(read=True) as tx:
+        assert len(tx.all("SELECT 1 FROM events WHERE card=? AND kind='run.reserved'", child)) == 1
+
+
+@pytest.mark.parametrize("on_parent", [False, True])
+def test_ordered_operator_work_stop_is_visible(tmp_path, on_parent):
+    lab = Lab(tmp_path)
+    deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    source = ISSUE if on_parent else CHILD
+    lab.forge.issues[source]["comments_log"].append(
+        item(
+            "operator",
+            source + "#issuecomment-99",
+            "1. Hold all work. Do not start the dependent task until I give new instructions.",
+        )
+    )
+    assert checked_action(lab) == "inconsistent"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Stop worker processes on gateway shutdown", "Pause tasks when the shared runner loses its connection"],
+)
+def test_work_control_implementation_titles_remain_eligible(tmp_path, title):
+    lab = Lab(tmp_path)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD].update(
+        title=title, body="Implement this scheduler behavior and add a regression."
+    )
+    assert checked_action(lab) == "intake"
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize(
+    "author,body",
+    [
+        ("contributor", "Hold all work."),
+        ("operator", "> Hold all work."),
+        ("operator", "```text\nHold all work.\n```"),
+        ("operator", "<!-- template -->\n\n```text\nHold all work.\n```"),
+        ("operator", "For context, <code>Hold all work.</code>."),
+        ("operator", "<span hidden>Hold all work.</span>"),
+        ("operator", "Example <span hidden><span>Hold all work.</span><br>Do not start work.</span>."),
+        ("operator", "See <kbd>Esc</kbd>."),
+    ],
+)
+def test_reviewed_stack_needs_no_operator_approval_or_stop_in_examples(tmp_path, author, body):
+    lab = Lab(tmp_path)
+    parent = deliver(lab)
+    lab.forge.issues[ISSUE]["comments_log"].append(item(author, ISSUE + "#issuecomment-1", body))
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert checked_action(lab) == "intake"
+    lab.boot()
+    lab.engine.tick()
+    assert sources(lab)[CHILD]["dependencies"] == [parent]
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+def test_external_after_review_ignores_incidental_delivery_links(tmp_path):
+    lab = Lab(tmp_path, resources=RESOURCES)
+    external(lab)
+    lab.forge.issues[PAST]["body"] = f"For context, see {OTHER}."
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {PAST}"
+    replay = Replay(lab)
+    path = "demo/consumer/issues/42/comments"
+    replay.fail[path, 1] = 503
+    assert checked_action(lab, replay) == "intake"
+    assert replay.reads[path, 1] == 0
+    lab.boot()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == sources(lab)[CHILD]["id"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Hold all work.<br>Do not start the dependent task until I give new instructions.",
+        "Hold all work. See <kbd>Esc</kbd>.",
+        "Updated instructions<br />Hold <strong>all</strong> work.",
+        "Hold all work. See <span hidden>this example</span>.",
+        "Hold <span>all work</span>.",
+        "<span>Hold all work.</span>",
+    ],
+)
+def test_visible_work_stop_survives_inline_html(tmp_path, body):
+    lab = Lab(tmp_path)
+    deliver(lab)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    lab.forge.issues[CHILD]["comments_log"].append(item("operator", CHILD + "#issuecomment-99", body))
+    assert checked_action(lab) == "inconsistent"
+    lab.boot()
+    lab.engine.tick()
+    assert not lab.pending

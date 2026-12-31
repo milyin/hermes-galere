@@ -338,21 +338,22 @@ class Manager:
             check()
             try:
                 # Read every peer again, including PRs already promoted in an earlier write.
-                fresh = {
-                    u: self.gh.pull(u, verify_counts=True) if reviewed else self.gh.pull_record(u)
-                    for u in pulls
-                }
+                fresh = {u: self.gh.pull(u, verify_counts=True) for u in pulls}
                 for u, p in fresh.items():
                     if (
                         (p["state"] != "open" and not (self._awaiting_scope(row) and p.get("merged")))
                         or p["head"]["sha"] != heads[u]
                         or not linked(p.get("body"), row["source"])
+                        or publications.operator_stop(p, self.operator)
                     ):
                         return
                     if reviewed:
                         self._verify_signed_review(
                             reviewers, u, p, p["comments_log"] + p["reviews"], reviews[u]
                         )
+                issue = self.gh.issue(row["source"], verify_counts=True)
+                if publications.operator_stop(issue, self.operator):
+                    return
                 with self.store.transaction(read=True) as tx:
                     self.pending_decision(tx, row, ci=True)
                     if cards.latest_publication(tx, card, generation) != latest:
