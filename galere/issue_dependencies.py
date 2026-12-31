@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from . import intake_requirements, publications
-from .github import canonical, deliveries, integrated, read_status, reference
+from .github import Unavailable, canonical, deliveries, integrated, read_status, reference
 from .store import Error
 
 
@@ -112,6 +112,35 @@ def closure_problem(issue):
     return None
 
 
+def require_completed_discussions(manager, url, pulls=(), *, include_listed=False):
+    """Recheck the source and known delivery discussions before release."""
+    issue = manager.gh.issue(url, verify_counts=True)
+    if issue["state"] != "closed" or closure_problem(issue):
+        raise Unavailable("The prerequisite completion changed while reading its discussion")
+    if stop := publications.operator_stop(issue, manager.operator):
+        raise Error("Resolve the prerequisite work stop at " + stop)
+    if include_listed:
+        # This is a stop check. Read current declarations alongside any accepted set.
+        pulls = dict.fromkeys((*pulls, *intake_requirements.listed_deliveries(manager, issue)))
+    discussions = {}
+    for link in pulls:
+        discussion = manager.gh.pull(link, verify_counts=True)
+        if stop := publications.operator_stop(discussion, manager.operator):
+            raise Error("Resolve the prerequisite work stop at " + stop)
+        discussions[link] = discussion
+    return discussions
+
+
+def _landing(pull):
+    return (
+        pull.get("state"),
+        pull.get("merged"),
+        pull.get("merge_commit_sha"),
+        (pull.get("base") or {}).get("ref"),
+        (pull.get("head") or {}).get("sha"),
+    )
+
+
 def observe(manager, url, merge, pulls, heads):
     """Distinguish a known wait from missing proof or a conflicting publication."""
     cfg, gh = manager.cfg, manager.gh
@@ -123,6 +152,7 @@ def observe(manager, url, merge, pulls, heads):
         return problem
     targets = {repo["name"]: repo["branch"]}
     if not merge:
+        require_completed_discussions(manager, url, include_listed=True)
         return dict(verified=True, targets=targets, status="Completed on GitHub")
     return observe_merges(manager, url, dict.fromkeys(pulls), heads, targets)
 
@@ -134,7 +164,7 @@ def observe_merges(manager, url, pulls, heads, targets=None):
         targets = {}
     if not pulls:
         return dict(status="Waiting for the Manager to identify the delivery PRs", problem="inconsistent")
-    commits = {}
+    commits, landings = {}, {}
     for link, record in pulls.items():
         repo = reference(cfg, link, "pull")[0]
         name, branch = repo["name"], repo["branch"]
@@ -167,6 +197,10 @@ def observe_merges(manager, url, pulls, heads, targets=None):
             )
         targets[name] = branch
         commits[link] = commit
+        landings[link] = _landing(pull)
+    discussions = require_completed_discussions(manager, url, pulls)
+    if any(_landing(pull) != landings[link] for link, pull in discussions.items()):
+        raise Unavailable("A prerequisite delivery changed while reading its discussion")
     return dict(verified=True, targets=targets, commits=commits, status="Completed and merged")
 
 

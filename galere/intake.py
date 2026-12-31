@@ -293,6 +293,8 @@ def _propose(case):
     if case["problems"]:
         statuses = {problem["status"] for problem in case["problems"].values()}
         return problem_status(statuses)
+    if case.get("operator_stop"):
+        return "inconsistent"
     if "selected" in case:
         if not case["selected"]:
             return "stale"
@@ -431,6 +433,10 @@ def collect(manager, *, verify=None, limit=None):
             if row and not row["closed"]:
                 _related(reader, case, row, scan["heads"])
             _source(reader, case, row, scan["heads"])
+            for discussion in (case["issue"], *case.get("pulls", {}).values()):
+                if stop := publications.operator_stop(discussion, reader.operator):
+                    case["operator_stop"] = stop
+                    break
         except (Error, KeyError, TypeError) as exc:
             case["problems"][url] = _problem(exc)
         case["action"] = _propose(case)

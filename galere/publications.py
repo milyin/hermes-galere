@@ -22,6 +22,36 @@ MARKDOWN = MarkdownIt("commonmark")
 BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
 
+_HOLD_TITLE = re.compile(r"^\[hold\](?:\s|$)", re.I)
+_STOP_TITLE = re.compile(r"(?:please )?(?:hold|stop|pause) all work[.!]?", re.I)
+_WORK_STOP = re.compile(
+    r"^[ \t]*(?:please[ \t]+)?(?:\[hold\](?:\s|$)|hold[ \t]+until\b|"
+    r"(?:(?:hold|stop|pause)[ \t]+|(?:do not|don['’]t)[ \t]+(?:start|continue|resume|dispatch)[ \t]+)"
+    r"(?:(?:all|the|this|any|further|new|dependent)[ \t]+)*(?:work|tasks?|cards?|workers?|development|dependents?)"
+    r"(?=[ \t]*(?:$|[.!?])|[ \t]+(?:until|now|for now|yet)\b))",
+    re.I | re.M,
+)
+
+_INLINE_TAG = re.compile(r"<(/?)([a-z][a-z0-9-]*)\b", re.I)
+_INLINE_FORMAT = re.compile(r"</?(?:b|del|em|i|kbd|mark|s|small|span|strong|sub|sup)\s*>", re.I)
+_INLINE_BREAK = re.compile(r"<br\s*/?>", re.I)
+_VOID_TAGS = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
+
 
 def _lines(item):
     """Keep exact source text for signatures and links, using CommonMark for block boundaries."""
@@ -48,6 +78,68 @@ def _lines(item):
         elif line:
             lines.append(line)
     return lines
+
+
+def _inline_text(children, *, link_destinations):
+    parts = []
+    hidden_tag, depth = "", 0
+    in_link = False
+    for child in children:
+        if in_link:
+            if child.type == "link_close":
+                in_link = False
+            continue
+        if child.type == "html_inline":
+            content = child.content
+            tag = _INLINE_TAG.match(content)
+            if depth:
+                if tag and tag[2].casefold() == hidden_tag:
+                    depth += -1 if tag[1] else 1
+            elif _INLINE_BREAK.fullmatch(content):
+                parts.append("\n")
+            elif not (content.startswith("<!--") or _INLINE_FORMAT.fullmatch(content)):
+                # Opaque tags must not hide surrounding prose or expose their own contents.
+                parts.append("\ufffc")
+                if tag and not tag[1] and tag[2].casefold() not in _VOID_TAGS:
+                    hidden_tag, depth = tag[2].casefold(), 1
+        elif not depth:
+            if link_destinations and child.type == "link_open":
+                # A declaration names the linked publication even if its label looks like a URL.
+                parts.append(child.attrGet("href") or "\ufffc")
+                in_link = True
+            elif child.type == "text":
+                parts.append(child.content)
+            elif child.type in {"softbreak", "hardbreak"}:
+                parts.append("\n")
+            elif child.type in {"code_inline", "image"}:
+                parts.append("\ufffc")
+    return "".join(parts)
+
+
+def visible_text_blocks(body, *, link_destinations=False):
+    """Read ordinary Markdown text without interpreting quoted or opaque content."""
+    quoted = 0
+    for block in MARKDOWN.parse(body):
+        if block.type == "blockquote_open":
+            quoted += 1
+        elif block.type == "blockquote_close":
+            quoted -= 1
+        elif not quoted and block.type == "inline":
+            yield _inline_text(block.children, link_destinations=link_destinations)
+
+
+def operator_stop(record, operator):
+    """Locate a direct work stop in the current GitHub discussion."""
+    title = (record.get("title") or "").strip()
+    # GitHub reports the opener, not who last edited the title. An explicit
+    # marker can defer this source without authorizing any other action.
+    if _HOLD_TITLE.match(title) or (actor(record) == operator and _STOP_TITLE.fullmatch(title)):
+        return record["html_url"]
+    for item in [record, *record.get("comments_log", ()), *record.get("reviews", ())]:
+        if actor(item) == operator and item.get("state") != "PENDING":
+            if any(_WORK_STOP.search(block) for block in visible_text_blocks(item.get("body") or "")):
+                return item["html_url"]
+    return None
 
 
 def visible_reference(item, url):

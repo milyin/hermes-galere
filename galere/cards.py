@@ -392,7 +392,12 @@ def ci_blocked(parent):
 
 def _ci_block_run(tx, row):
     snap = row["snapshot"]
-    if not (row["phase"] == "blocked" and row["acceptance"] and current(row).get("operation") == "merge"):
+    # Keep the read receipt when a retry returns this same delivery to the queue.
+    if not (
+        row["phase"] in {"blocked", "delivery"}
+        and row["acceptance"]
+        and current(row).get("operation") == "merge"
+    ):
         return None
     attempt = tx.one(
         """SELECT r.id, r.kind, r.generation, r.result, r.metrics, e.details

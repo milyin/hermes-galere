@@ -558,10 +558,18 @@ class _CheckTransition:
 class _CheckStack:
     project: dict
     parent: dict
+    child: dict
 
     @property
     def key(self):
-        return self.project["revision"], self.parent["ci_block_run"], encode(self.parent["acceptance"])
+        return (
+            self.project["revision"],
+            self.parent["ci_block_run"],
+            encode(self.parent["acceptance"]),
+            self.child["id"],
+            self.child["generation"],
+            encode(self.child["links"]),
+        )
 
     def verify(self, store, apps, github):
         from .manager import Manager
@@ -569,7 +577,9 @@ class _CheckStack:
         cfg = self.project["config"]
         try:
             gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
-            Manager(store, self.project["id"], gh, cfg, apps=apps).verify_ci_blocked_stack(self.parent)
+            Manager(store, self.project["id"], gh, cfg, apps=apps).verify_ci_blocked_stack(
+                self.parent, child=self.child
+            )
         except (Error, KeyError, TypeError):
             return False
         return True
@@ -1235,11 +1245,11 @@ class Scheduler:
                     prerequisites = [
                         rows[key]
                         for key in card["dependencies"]
-                        if key in rows and cards.ci_blocked(rows[key])
+                        if key in rows and rows[key].get("ci_block_run")
                     ]
                     if any(parent["waiting"] for parent in prerequisites):
                         continue
-                    checks = [_CheckStack(proj, parent) for parent in prerequisites]
+                    checks = [_CheckStack(proj, parent, card) for parent in prerequisites]
                     if any(stacks.get(check.key) is False for check in checks):
                         continue
                     if request := next((check for check in checks if check.key not in stacks), None):

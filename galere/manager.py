@@ -1394,8 +1394,8 @@ class Manager:
         issue = self.gh.issue(row["source"], verify_counts=True)
         return self._approved_pulls(row, issue, review=review, retained_drafts=retained_drafts)
 
-    def verify_ci_blocked_stack(self, row, *, observed=None):
-        """Recheck review and scope for stacking without requiring a successful CI read."""
+    def verify_ci_blocked_stack(self, row, *, observed=None, child=None):
+        """Recheck holds, review and scope without requiring a successful CI read."""
         approval = row["acceptance"]
         if (
             not approval.get("pulls")
@@ -1403,10 +1403,21 @@ class Manager:
             or any("review" not in p or "operator_activity" not in p for p in approval["pulls"].values())
         ):
             raise InvalidAgreement("Check the prerequisite's independent review and approved scope.")
-        if observed is None:
-            self.preflight(row)
-        else:
-            self._approved_pulls(row, observed["issue"], observed=observed["pulls"])
+        if child and child["source"]:
+            discussions = [self.gh.issue(child["source"], verify_counts=True)]
+            discussions.extend(
+                self.gh.pull(url, verify_counts=True) for url in deliveries(self.cfg, child["links"])
+            )
+            for discussion in discussions:
+                if stop := publications.operator_stop(discussion, self.operator):
+                    raise InvalidAgreement("Resolve the operator work stop at " + stop)
+        issue = (
+            observed["issue"] if observed is not None else self.gh.issue(row["source"], verify_counts=True)
+        )
+        pulls = self._approved_pulls(row, issue, observed=observed["pulls"] if observed is not None else None)
+        for discussion in (issue, *pulls.values()):
+            if stop := publications.operator_stop(discussion, self.operator):
+                raise InvalidAgreement("Resolve the prerequisite work stop at " + stop)
 
     def _approved_pulls(self, row, issue, *, review=None, renew=False, retained_drafts=False, observed=None):
         pulls = {}

@@ -90,6 +90,8 @@ def _external(reader, scan, case, url, merge, previous, automatic):
 def _reviewed_parent(reader, scan, parent):
     """Do not start a new stack on a changed or partially observed delivery."""
     case = scan["cases"].get(parent["source"])
+    if case and case.get("operator_stop"):
+        raise Error("Resolve the prerequisite work stop at " + case["operator_stop"])
     if case and case["action"] in {"conflict", "manual_conversion", "inconsistent"}:
         raise Error("Check the prerequisite before stacking on it")
     if not case or case["problems"]:
@@ -164,13 +166,25 @@ def _checks(reader, scan, case, desired, external, tracked, prior):
                     problem = dict(
                         action="inconsistent", reason="Check the closed prerequisite's delivery targets"
                     )
-                elif merge:
+                else:
                     accepted = (parent["acceptance"] or {}).get("pulls", {})
-                    intake_requirements.deliveries(reader, source, accepted, automatic=False)
-                    check = issue_dependencies.observe_merges(reader, source, accepted, scan["heads"])
-                    if not check.get("verified"):
+                    try:
+                        if merge:
+                            intake_requirements.deliveries(reader, source, accepted, automatic=False)
+                            check = issue_dependencies.observe_merges(reader, source, accepted, scan["heads"])
+                            if not check.get("verified"):
+                                unresolved.append(parent["id"])
+                                problem = dict(
+                                    action=check.get("problem", "inconsistent"), reason=check["status"]
+                                )
+                        else:
+                            issue_dependencies.require_completed_discussions(
+                                reader, source, accepted, include_listed=True
+                            )
+                    except (Error, KeyError, TypeError) as exc:
+                        detail = intake._problem(exc)
                         unresolved.append(parent["id"])
-                        problem = dict(action=check.get("problem", "inconsistent"), reason=check["status"])
+                        problem = dict(action=detail["status"], reason=detail["reason"])
             elif not merge and cards.stackable(parent):
                 try:
                     # A hold can end before the next scan. Keep checking the
@@ -223,6 +237,8 @@ def _prepare(reader, scan, case, row, prior, tracked, authors, owners):
             return dict(action="check_authorization", reason="Check operator authorization on the issue")
     if row and row["hold"]:
         return dict(action="wait")
+    if stop := case.get("operator_stop"):
+        return dict(action="inconsistent", reason="Resolve the operator work stop at " + stop, pending=[])
     if not incoming and case["umbrella"] and not cards.tracking(row):
         return dict(action="manual_conversion", reason="Ask the operator to use Track as umbrella")
     objective = case.get("objective", {})
