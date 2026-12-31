@@ -173,7 +173,7 @@ export function Projects() {
 }
 
 export function Decisions({ scoped = false }) {
-  const { state, project, select, open } = useApp()
+  const { state, project, select, open, go } = useApp()
   return (
     <Panel name="Needs your decision" sub="Across all projects">
       {state.notices.map((n) => {
@@ -190,7 +190,15 @@ export function Decisions({ scoped = false }) {
               {n.kind === 'proposal' && (
                 <p>Reply on the issue to approve the plan, ask a question or suggest changes.</p>
               )}
+              {n.kind === 'GitHub permissions' && (
+                <p>Update the App’s permissions and accept them on its installation in GitHub. Then run Verify access.</p>
+              )}
               <div className="gl-row">
+                {n.kind === 'GitHub permissions' && (
+                  <button className="gl-text-btn" onClick={() => go('Project', 'GitHub access', n.project)}>
+                    Open GitHub access
+                  </button>
+                )}
                 {n.url && (
                   <Link url={n.url}>
                     {n.kind === 'proposal'

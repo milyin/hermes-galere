@@ -1,4 +1,4 @@
-const GALERE_BUILD = "d1a16de45501a576";
+const GALERE_BUILD = "4060a34d6880facf";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef13, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2137,10 +2137,10 @@ function Projects() {
   ) : /* @__PURE__ */ React6.createElement(Empty, null, "No projects match these filters.")), state.notices.length > 0 && /* @__PURE__ */ React6.createElement(Decisions, null));
 }
 function Decisions({ scoped = false }) {
-  const { state, project, select, open } = useApp();
+  const { state, project, select, open, go } = useApp();
   return /* @__PURE__ */ React6.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
     const other = state.projects.find((x) => x.id === n.project);
-    return /* @__PURE__ */ React6.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React6.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React6.createElement("span", { className: "gl-eyebrow" }, projectName(state, n.project), " \xB7 ", n.kind, n.card_name && " \xB7 " + n.card_name, n.decision_read != null && (n.decision_read ? " \xB7 Read" : " \xB7 Unread")), /* @__PURE__ */ React6.createElement("h4", null, n.title), /* @__PURE__ */ React6.createElement(DeliveryChecks, { results: n.ci, compact: true }), n.kind === "proposal" && /* @__PURE__ */ React6.createElement("p", null, "Reply on the issue to approve the plan, ask a question or suggest changes."), /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React6.createElement(Link, { url: n.url }, n.kind === "proposal" ? "Read proposal and reply" : n.kind === "approval" ? "Review result" : "Open source"), n.card && /* @__PURE__ */ React6.createElement(
+    return /* @__PURE__ */ React6.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React6.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React6.createElement("span", { className: "gl-eyebrow" }, projectName(state, n.project), " \xB7 ", n.kind, n.card_name && " \xB7 " + n.card_name, n.decision_read != null && (n.decision_read ? " \xB7 Read" : " \xB7 Unread")), /* @__PURE__ */ React6.createElement("h4", null, n.title), /* @__PURE__ */ React6.createElement(DeliveryChecks, { results: n.ci, compact: true }), n.kind === "proposal" && /* @__PURE__ */ React6.createElement("p", null, "Reply on the issue to approve the plan, ask a question or suggest changes."), n.kind === "GitHub permissions" && /* @__PURE__ */ React6.createElement("p", null, "Update the App\u2019s permissions and accept them on its installation in GitHub. Then run Verify access."), /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, n.kind === "GitHub permissions" && /* @__PURE__ */ React6.createElement("button", { className: "gl-text-btn", onClick: () => go("Project", "GitHub access", n.project) }, "Open GitHub access"), n.url && /* @__PURE__ */ React6.createElement(Link, { url: n.url }, n.kind === "proposal" ? "Read proposal and reply" : n.kind === "approval" ? "Review result" : "Open source"), n.card && /* @__PURE__ */ React6.createElement(
       "button",
       {
         className: "gl-text-btn",

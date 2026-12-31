@@ -21,6 +21,7 @@ import psutil
 
 from . import (
     VERSION,
+    activation,
     channel,
     codex,
     copilot,
@@ -29,6 +30,7 @@ from . import (
     host,
     logs,
     ollama,
+    permission_notices,
     profiles,
     prompts,
     protocol,
@@ -807,6 +809,7 @@ def pulse(store):
                 scheduler.review_repairs()
                 diagnostics.step("Dispatch eligible work and prune old logs")
                 scheduler.dispatch()
+                permission_notices.check(store, Apps(), activation.LOADED_BUILD)
                 if not pace_codex:
                     # Avoid delaying starts for optional network telemetry.
                     diagnostics.step("Record machine and quota readings")

@@ -27,7 +27,7 @@ from . import (
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
 from .github import LINK, Apps, GitHub, access_scope, canonical, deliveries, require_access
 from .manager import Manager
-from .projects import History, Projects, document_text
+from .projects import History, Projects, captured, document_text
 from .scheduler import check_scratch, pause_invalid_scratch, set_jobs
 from .store import Error
 
@@ -90,16 +90,7 @@ class Service:
     def captured(self, project):
         if project:
             with self.store.transaction(read=True) as tx:
-                snapshots = [
-                    row["snapshot"]
-                    for row in tx.all(
-                        """SELECT snapshot FROM cards WHERE project=? AND deleted IS NULL
-                             AND phase!='closed' AND snapshot IS NOT NULL
-                             GROUP BY json_extract(snapshot,'$.revision')""",
-                        project,
-                    )
-                ]
-            return snapshots
+                return captured(tx, project)
         return []
 
     def verify_project(self, project, cfg):

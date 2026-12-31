@@ -292,7 +292,10 @@ class Apps:
             raise Error("The App is suspended. Ask its owner to resume the installation on GitHub.")
         return App.parse({"id": app_id, "slug": slug, "installation": installation["id"]})
 
-    def _grant(self, app, repos, *, fresh=False, deadline=None):
+    def repository_permissions(self, app, repo, *, deadline):
+        return self._grant(app, [repo], fresh=True, deadline=deadline, require_permissions=True)[1]
+
+    def _grant(self, app, repos, *, fresh=False, deadline=None, require_permissions=False):
         owners = {r.split("/")[0].lower() for r in repos}
         if len(owners) != 1:
             raise Error("An installation must belong to one repository owner")
@@ -328,6 +331,8 @@ class Apps:
             token = result["token"]
             permissions = result.get("permissions")
             if not isinstance(permissions, dict):
+                if require_permissions:
+                    raise Error("GitHub did not report the installation permissions. Check again.")
                 permissions = {}
             self.cache[key] = (now + 3300, token, permissions)
         return token, permissions
