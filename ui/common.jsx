@@ -533,9 +533,9 @@ export function Heading({ name, note, children }) {
     </div>
   )
 }
-export function Panel({ name, action, children, sub }) {
+export function Panel({ name, action, children, sub, onFocus }) {
   return (
-    <section className="gl-panel">
+    <section className="gl-panel" onFocus={onFocus}>
       {name && (
         <div className="gl-panel-title">
           <div>
