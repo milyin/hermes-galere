@@ -663,6 +663,145 @@ def test_paced_timers_count_real_misses_within_a_one_minute_window(tmp_path):
         assert tx.option("counted-through") == lab.now()
 
 
+def test_priority_lapses_after_an_unclaimed_worker_fails_to_launch(tmp_path, monkeypatch):
+    lab = paced_lab(tmp_path, jobs={"work": dict(agent="Reviewer", cron="* * * * *")})
+    launch = lab.start
+
+    def fail_worker(run):
+        if run["worker"] == "Reviewer":
+            raise OSError("no supervisor")
+        launch(run)
+
+    monkeypatch.setattr(lab, "start", fail_worker)
+    lab.engine.tick()
+    assert lab.active("GitHubManager")["job"] == "scan"
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT heartbeat,state FROM runs WHERE worker='Reviewer'") == dict(
+            heartbeat=None, state="failed"
+        )
+
+
+@pytest.mark.parametrize("global_limit", [False, True])
+def test_priority_excludes_planning_that_cannot_fit_beside_an_urgent_turn(
+    tmp_path, monkeypatch, global_limit
+):
+    from .test_planning import PLAN_JOB, objective
+
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    lab = paced_lab(
+        tmp_path, jobs=PLAN_JOB, slots=2 if global_limit else 1, project_scratch_directory=str(disk)
+    )
+    if global_limit:
+        lab.operator("settings", settings=dict(codex_allowance_percent=100, global_slots=1))
+    card = objective(lab)
+    device = lab.store.root.stat().st_dev + 1
+    monkeypatch.setattr(scheduler, "workspace_device", lambda root: (disk, device))
+    monkeypatch.setattr(scheduler, "disk_free", lambda path: 100)
+    lab.engine.dispatch()
+    assert lab.board()[card]["eligible"]
+    with lab.store.transaction() as tx:
+        tx.event("plan.evidence", lab.project)
+    lab.engine.tick()
+    assert lab.board()[card]["eligible"]
+    assert lab.active("GitHubManager") and len(lab.pending) == 1
+
+
+def test_paced_scan_yields_to_pending_forum_and_skips_redundant_polls(tmp_path, monkeypatch):
+    lab = paced_lab(tmp_path)
+    topic = lab.operator("forum.create", title="Question", body="@GitHubManager Please check")
+    read = Mock(return_value={})
+    monkeypatch.setattr(staff_models, "codex_windows", read)
+    lab.engine.tick()
+    assert lab.active("GitHubManager")["context"]["forum"]["topic"] == topic
+    lab.t += 60
+    lab.engine.tick()
+    read.assert_not_called()
+    with lab.store.transaction(read=True) as tx:
+        assert [x["reason"] for x in tx.all("SELECT reason FROM occurrences")] == ["running", "running"]
+
+
+@pytest.mark.parametrize("already", [False, True])
+def test_paced_profile_not_polled_for_a_missed_or_consumed_timer(tmp_path, monkeypatch, already):
+    lab = paced_lab(tmp_path)
+    read = Mock(return_value={})
+    monkeypatch.setattr(staff_models, "codex_windows", read)
+    if already:
+        with lab.store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO occurrences VALUES(?,?,?,?,?,?)",
+                lab.project,
+                "scan",
+                tx.at,
+                "skipped",
+                "paused",
+                None,
+            )
+    lab.engine.start_work(checked_at=lab.now() if already else lab.now() + 100)
+    read.assert_not_called()
+    assert not lab.pending
+
+
+def test_priority_leaves_unrelated_providers_on_time_during_slow_dispatch(tmp_path, monkeypatch):
+    lab = paced_lab(tmp_path)
+    change(lab, lambda cfg: cfg["staff"]["GitHubManager"].update(provider="openai"))
+    due = lab.now()
+    monkeypatch.setattr(lab.engine, "dispatch", lambda: setattr(lab, "t", lab.t + 65))
+    lab.engine.start_work()
+    assert lab.active("GitHubManager")["due"] == due
+
+
+def test_priority_survives_timer_switching_from_worker_to_scan(tmp_path, monkeypatch):
+    lab = paced_lab(tmp_path, jobs={"work": dict(agent="Architect", cron="* * * * *")})
+    change(lab, lambda cfg: cfg["schedules"]["scan"].update(agent="Reviewer"))
+    probe = lab.engine.probe
+
+    def edit_once():
+        lab.engine.probe = probe
+        change(lab, lambda cfg: cfg["schedules"]["scan"].update(agent="GitHubManager"))
+        return probe()
+
+    monkeypatch.setattr(lab.engine, "probe", edit_once)
+    lab.engine.start_work()
+    assert lab.active("Architect") and len(lab.pending) == 1
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT reason FROM occurrences WHERE job='scan'")["reason"] == "codex_priority"
+
+
+def test_paced_unreadable_profile_keeps_explicit_provider_and_shared_limit(tmp_path, monkeypatch):
+    lab = paced_lab(tmp_path)
+    monkeypatch.setattr(staff_models.profiles, "is_managed", Mock(side_effect=PermissionError()))
+    window = dict(remaining=10, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    lab.engine.tick()
+    assert not lab.pending
+    assert lab.service.read("stats", {})["occurrences"][-1]["reason"] == "codex_quota"
+
+
+@pytest.mark.parametrize("changed", ["config.yaml", ".env", "auth.json"])
+def test_paced_profile_change_invalidates_the_prepared_reading(tmp_path, monkeypatch, changed):
+    lab = paced_lab(tmp_path)
+    folder = tmp_path / "profiles" / lab.profile["name"]
+    folder.mkdir(parents=True)
+    change(lab, lambda cfg: cfg["staff"]["GitHubManager"].update(provider=""))
+    monkeypatch.setattr(staff_models.profiles, "is_managed", lambda *args: True)
+    monkeypatch.setattr(staff_models, "_profile_uses_codex", lambda *args: True)
+    calls = []
+
+    def read(route):
+        calls.append(route)
+        if len(calls) == 1:
+            (folder / changed).write_text("{}")
+        return dict(
+            primary=dict(remaining=95 if len(calls) == 1 else 10, minutes=300, resets_at=lab.now() + 9000)
+        )
+
+    monkeypatch.setattr(staff_models, "codex_windows", read)
+    assert not lab.engine.now(lab.project, "scan")
+    assert len(calls) == 2
+    assert lab.service.read("stats", {})["occurrences"][-1]["reason"] == "codex_quota"
+
+
 @pytest.mark.parametrize("manual", [False, True])
 def test_staff_provider_change_during_admission_rechecks_the_current_route(tmp_path, monkeypatch, manual):
     lab = paced_lab(tmp_path)
@@ -761,6 +900,24 @@ def test_staff_pacing_reads_hermes_login_with_no_cli_or_a_different_login(
         assert stats["occurrences"][-1]["reason"] == "codex_quota"
         refusal = next(e for e in stats["timeline"] if e["kind"] == "refusal")
         assert refusal["used_percent"] == (profile_used if profile_used is not None else 100 - cli_remaining)
+
+
+@pytest.mark.parametrize("missing", ["minutes", "resets_at", "expired"])
+def test_paced_staff_fall_back_to_cli_for_an_unusable_hermes_reading(tmp_path, monkeypatch, missing):
+    lab = paced_lab(tmp_path)
+    window = dict(remaining=10, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    profile = dict(window, remaining=95)
+    if missing == "expired":
+        profile["resets_at"] = lab.now()
+    else:
+        del profile[missing]
+    monkeypatch.setattr(staff_models, "codex_windows", lambda route: {"primary": profile})
+    lab.engine.tick()
+    assert not lab.pending
+    with lab.store.transaction(read=True) as tx:
+        event = tx.one("SELECT details FROM events WHERE kind='admission.refused'")["details"]
+        assert event["reason"] == "codex_quota" and event["used_percent"] == 90
 
 
 def test_scheduled_staff_follow_the_managed_provider_even_without_codex_workers(tmp_path, monkeypatch):

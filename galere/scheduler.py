@@ -8,7 +8,6 @@ import re
 import shutil
 import sys
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,10 +73,13 @@ def slots(tx, project=None):
     return tx.one(query + " AND project=?", project)["used"]
 
 
-def slot_refusal(tx, proj, limits, *, keep_free=0):
-    if proj is not None and slots(tx, proj["id"]) + keep_free >= proj["config"]["slots"]:
+def slot_refusal(tx, proj, limits, *, keep_free=0, count_active=True):
+    def full(limit, project=None):
+        return keep_free + (slots(tx, project) if count_active else 0) >= limit
+
+    if proj is not None and full(proj["config"]["slots"], proj["id"]):
         return "slots"
-    if limits["global_slots"] and slots(tx) + keep_free >= limits["global_slots"]:
+    if limits["global_slots"] and full(limits["global_slots"]):
         return "global_slots"
     return ""
 
@@ -547,7 +549,8 @@ class WorkerPriority:
         # pulse. Its turn still consumed quota after the reading began.
         if tx.one(
             """SELECT 1 FROM runs WHERE project IN (SELECT id FROM projects)
-               AND start>=? AND kind='worker' AND json_extract(config,'$.harness')='codex' LIMIT 1""",
+               AND start>=? AND kind='worker' AND (handled=0 OR heartbeat IS NOT NULL)
+               AND json_extract(config,'$.harness')='codex' LIMIT 1""",
             since,
         ):
             return True
@@ -555,8 +558,14 @@ class WorkerPriority:
             board = cards.board(tx, proj["id"])
             cfg = proj["config"]
             request = planning_request(tx, proj, board)
-            if request and cfg["workers"][request[1]["agent"]]["harness"] == "codex":
-                return True
+            if request:
+                _, spec, _, _, urgent = request
+                # Active turns will finish, but the planner must still fit
+                # beside the slots reserved for urgent work.
+                if cfg["workers"][spec["agent"]]["harness"] == "codex" and not slot_refusal(
+                    tx, proj, limits, keep_free=urgent, count_active=False
+                ):
+                    return True
             # Keep priority while waiting for a slot, including operator
             # replies. A missing scratch disk or a quiet-host wait isn't ready.
             for card, message, _, _, worker in worker_candidates(tx, proj, board):
@@ -579,6 +588,12 @@ class CodexCheck:
 WORKER_CODEX = CodexCheck()
 
 
+@dataclass(frozen=True)
+class StaffCheck:
+    route: staff_models.QuotaRoute
+    codex: CodexCheck | None
+
+
 def quota_refusal(tx, limits, check=WORKER_CODEX):
     allowance = limits["codex_allowance_percent"]
     if not allowance:
@@ -587,18 +602,19 @@ def quota_refusal(tx, limits, check=WORKER_CODEX):
     metrics = sample["metrics"] if sample else {}
     at = sample["at"] if sample else tx.at
     since = metrics.get("quota_started_at", at)
-    windows = metrics.get("quotas", {}).get("codex", {})
-    if check.profile_windows:
-        # Even with a more recent Staff reading, Worker priority covers the
-        # whole pulse, starting before the shared quota poll.
-        windows, at = check.profile_windows, tx.at
-    measured = False
-    for key, window in windows.items():
-        threshold = quota_threshold(window, allowance, at, now=tx.at)
-        if threshold is None:
-            continue
-        measured = True
-        used = 100 - window["remaining"]
+
+    def readings(windows, sampled_at):
+        for key, window in (windows or {}).items():
+            threshold = quota_threshold(window, allowance, sampled_at, now=tx.at)
+            if threshold is not None:
+                yield key, 100 - window["remaining"], threshold
+
+    # Prefer the actual login. Fall back only if it has no usable window,
+    # so we never combine limits from different accounts.
+    measured = list(readings(check.profile_windows, tx.at)) or list(
+        readings(metrics.get("quotas", {}).get("codex"), at)
+    )
+    for key, used, threshold in measured:
         if used >= threshold:
             return dict(
                 reason="codex_quota",
@@ -606,6 +622,7 @@ def quota_refusal(tx, limits, check=WORKER_CODEX):
                 used_percent=used,
                 threshold_percent=round(threshold, 4),
             )
+    # A newer Staff reading does not erase starts during the shared poll.
     if measured and check.priority and check.priority.pending(tx, limits, since):
         return dict(reason="codex_priority")
     return None
@@ -1281,44 +1298,38 @@ class Scheduler:
         )
         return tx.run(run)
 
-    @staticmethod
-    def _staff_route(tx, project, name):
-        limits = settings(tx)
-        if not limits["codex_allowance_percent"]:
-            return None
-        if project:
-            row = scheduled_project(tx, project)
-            if not row:
-                return None
-            cfg = row["config"]
-            job = cfg["schedules"].get(name)
-        else:
-            cfg, job = limits, limits["technician"]
-        if not job or job["agent"] not in STAFF:
-            return None
-        role = job["agent"]
-        return staff_models.quota_route(tx, project, role, cfg["staff"][role]["provider"])
+    def _schedule_admission(self, reserve, *, manual=False, deferred=None):
+        """Only a ready Staff occurrence can ask for a provider check.
 
-    @contextmanager
-    def _schedule_admission(self, project, name, *, manual=False):
-        # Hermes may consult external settings. Resolve outside both read and
-        # write transactions, then validate the selection under the reservation lock.
-        for _ in range(2):
-            with self.store.transaction(read=True) as tx:
-                route = self._staff_route(tx, project, name)
-            windows = staff_models.codex_windows(route) if route and staff_models.uses_codex(route) else None
+        As in checked_transition, do external work without a transaction and
+        repeat the actual reservation with the result. A new selection cannot
+        reuse a previous reading or jump ahead of the Worker pass.
+        """
+        checked = None
+        metrics = self.probe()
+        for attempt in range(3):
+            with self.store.transaction("operator" if manual else "scheduler") as tx:
+                result = reserve(tx, metrics, checked)
+            if not isinstance(result, staff_models.QuotaRoute):
+                if result:
+                    self.launch(result)
+                return result["id"] if manual and result else None
+            if attempt == 2:
+                break
+            route = result
+            shared = route == deferred or staff_models.uses_codex(route)
+            if shared and not manual and deferred is None:
+                return route
+            windows = staff_models.codex_windows(route) if shared else None
             metrics = self.probe()
             check = None
-            if windows is not None:
+            if shared:
                 check = CodexCheck(windows, None if manual else WorkerPriority(self.store, metrics))
-            with self.store.transaction("operator" if manual else "scheduler") as tx:
-                if route == self._staff_route(tx, project, name):
-                    yield tx, metrics, check
-                    return
+            checked = StaffCheck(route, check)
         if manual:
             raise Error("The Staff provider changed during admission. Refresh and try again.")
         # Leave a repeatedly edited timer due for the next pulse.
-        yield None, None, None
+        return None
 
     def _admit(self, tx, proj, metrics, *, job, staff=False, check=None):
         limits = settings(tx)
@@ -1517,7 +1528,7 @@ class Scheduler:
         *,
         missed=False,
         trigger="schedule",
-        check=None,
+        checked=None,
     ):
         reason = "missed" if missed else ""
         agent = job["agent"]
@@ -1537,6 +1548,15 @@ class Scheduler:
         ):
             reason = "running"
         if not reason:
+            check = None
+            if agent in STAFF:
+                limits = settings(tx)
+                if limits["codex_allowance_percent"] and not refusal(metrics, limits):
+                    cfg = proj["config"] if proj else limits
+                    route = staff_models.quota_route(tx, project, agent, cfg["staff"][agent]["provider"])
+                    if not checked or checked.route != route:
+                        return route
+                    check = checked.codex
             reason = self._admit(
                 tx,
                 proj,
@@ -1617,28 +1637,30 @@ class Scheduler:
             # interval and a little CLI startup time, measured at pulse entry.
             interval = tx.option("cron", {}).get("minutes", 1) * 60
             cutoff = (tx.at if checked_at is None else checked_at) - interval - 15
-            scheduled, background = [], []
-            for timer in tx.all("SELECT * FROM schedules WHERE due<=? ORDER BY due,project,job", tx.at):
-                route = self._staff_route(tx, timer["project"], timer["job"])
-                (background if route else scheduled).append(timer)
+            scheduled = tx.all("SELECT * FROM schedules WHERE due<=? ORDER BY due,project,job", tx.at)
+        # A routine scan must not repeatedly take the same profile from a
+        # queued conversation. Recovery likewise gets the first available turn.
+        diagnostics.step("Deliver outstanding Forum mentions")
+        self.deliver_forum()
+        self.review_repairs()
+        background = []
         for timer in scheduled:
-            self._timer(timer, cutoff)
+            if route := self._timer(timer, cutoff):
+                background.append((timer, route))
         self.plan_changes()
         diagnostics.step("Dispatch eligible work")
         self.dispatch()
         # A routine scan shares the account across projects. Give ordinary
         # dispatch first use of the reading, regardless of cron or project order.
-        for timer in background:
-            self._timer(timer, cutoff)
+        for timer, route in background:
+            self._timer(timer, cutoff, deferred=route)
         self.health()
-        diagnostics.step("Deliver outstanding Forum mentions")
-        self.deliver_forum()
-        self.review_repairs()
 
-    def _timer(self, timer, cutoff):
+    def _timer(self, timer, cutoff, *, deferred=None):
         project, name = timer["project"], timer["job"]
-        with self._schedule_admission(project, name) as (tx, metrics, check):
-            if not tx or not tx.one(
+
+        def reserve(tx, metrics, checked):
+            if not tx.one(
                 "SELECT * FROM schedules WHERE project=? AND job=? AND due=?", project, name, timer["due"]
             ):
                 return
@@ -1646,8 +1668,8 @@ class Scheduler:
             due = timer["due"]
             # A long outage must not delay the first healthy pulse.
             # Summarize very old gaps and never replay a missed occurrence.
-            if due < tx.at - 86400:
-                tx.event("schedule.gap", project, job=name, start=due, finish=tx.at - 86400)
+            gap = due < tx.at - 86400
+            if gap:
                 due = next_due(job["cron"], tx.at - 86400)
             iterator = croniter(job["cron"], datetime.fromtimestamp(due, timezone.utc))
             run = None
@@ -1667,12 +1689,19 @@ class Scheduler:
                         due,
                         metrics,
                         missed=missed,
-                        check=check,
+                        checked=checked,
                     )
+                    if isinstance(run, staff_models.QuotaRoute):
+                        # The newest occurrence stays due until it has a
+                        # decision. Earlier misses are already recorded.
+                        return run
                 due = following
+            if gap:
+                tx.event("schedule.gap", project, job=name, start=timer["due"], finish=tx.at - 86400)
             tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
-        if run:
-            self.launch(run)
+            return run
+
+        return self._schedule_admission(reserve, deferred=deferred)
 
     def plan_changes(self):
         """One enabled Architect job per project reacts to new evidence within normal limits."""
@@ -1708,16 +1737,16 @@ class Scheduler:
 
     def now(self, project, name):
         pause_invalid_scratch(self.store, project)
-        with self._schedule_admission(project, name, manual=True) as (tx, metrics, check):
+
+        def reserve(tx, metrics, checked):
             job = tx.project(project)["config"]["schedules"].get(name)
             if not job:
                 raise Error("Choose a schedule listed in this project. Refresh Schedules if it was renamed.")
             if tx.one("SELECT * FROM occurrences WHERE project=? AND job=? AND at=?", project, name, tx.at):
                 raise Error("This occurrence has already been processed")
-            run = self._occurrence(tx, project, name, job, tx.at, metrics, trigger="manual", check=check)
-        if run:
-            self.launch(run)
-        return run and run["id"]
+            return self._occurrence(tx, project, name, job, tx.at, metrics, trigger="manual", checked=checked)
+
+        return self._schedule_admission(reserve, manual=True)
 
     def launch(self, run):
         try:

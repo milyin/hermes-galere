@@ -262,15 +262,36 @@ def _profile_uses_codex(directory, requested):
 class QuotaRoute:
     provider: str
     directory: Path | None
+    revision: tuple = ()
+
+
+def _revision(path):
+    # File identity and timestamps only. The profile can inherit the global
+    # login, and Hermes CLI edits need not update a Galère project revision.
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns
 
 
 def quota_route(tx, project, role, provider):
     """Capture the selection without loading a profile under a database transaction."""
     row = tx.one("SELECT * FROM profiles WHERE project=? AND role=? AND managed=1", project, role)
     if row:
-        directory = host.home(tx) / "profiles" / row["name"]
-        if profiles.is_managed(tx, directory, row) and not (directory / "config.yaml").is_symlink():
-            return QuotaRoute(provider, directory)
+        try:
+            home = host.home(tx)
+            directory = home / "profiles" / row["name"]
+            if profiles.is_managed(tx, directory, row) and not (directory / "config.yaml").is_symlink():
+                revision = tuple(
+                    _revision(folder / name)
+                    for folder in (directory, home)
+                    for name in ("config.yaml", ".env", "auth.json")
+                )
+                return QuotaRoute(provider, directory, revision)
+        except OSError:
+            # Keep the explicit selection and CLI fallback for this profile.
+            pass
     return QuotaRoute(provider, None)
 
 

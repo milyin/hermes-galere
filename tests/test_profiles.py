@@ -178,8 +178,11 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
 
     scheduler = runtime.Scheduler(store, Mock())
     scheduler.reconcile = reconcile
-    scheduler.plan_changes = lambda: events.append("timers")
-    scheduler.deliver_forum = lambda: events.append("repair")
+    scheduler.deliver_forum = lambda: events.append("forum")
+    scheduler.review_repairs = lambda: events.append("repair")
+    scheduler.plan_changes = lambda: events.append("planning")
+    scheduler.dispatch = lambda: events.append("dispatch")
+    scheduler.health = lambda: events.append("health")
 
     def refresh(*args):
         events.append("refresh")
@@ -188,7 +191,7 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
     reload.side_effect = refresh
     monkeypatch.setattr(runtime, "engine", lambda store: scheduler)
     runtime.pulse(store)
-    assert events == ["collect", "refresh", "refresh", "timers", "repair"]
+    assert events == ["collect", "refresh", "refresh", "forum", "repair", "planning", "dispatch", "health"]
 
 
 def test_only_registered_owned_profiles_are_reloaded(managed, tmp_path):
