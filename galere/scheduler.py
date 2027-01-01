@@ -1094,21 +1094,27 @@ class Scheduler:
         )
         return tx.run(run)
 
-    def _admit(self, tx, proj, metrics, *, job, scheduled_agent=None):
+    def _scheduled_staff_codex(self, project, name):
+        # Resolve inherited providers before the reservation's write transaction.
+        with self.store.transaction(read=True) as tx:
+            limits = settings(tx)
+            if not limits["codex_allowance_percent"]:
+                return False
+            cfg = tx.project(project)["config"] if project else limits
+            job = cfg["schedules"].get(name) if project else cfg["technician"]
+            if not job or job["agent"] not in STAFF:
+                return False
+            role = job["agent"]
+            return staff_models.uses_codex(tx, project, role, cfg["staff"][role]["provider"])
+
+    def _admit(self, tx, proj, metrics, *, job, staff=False, uses_codex=False):
         limits = settings(tx)
         project = proj["id"] if proj else ""
-        # Forum and repair handoffs have no scheduled agent. Recovery stays
-        # available without exempting routine calls from the same profile.
-        uses_codex = False
-        if scheduled_agent in STAFF:
-            if limits["codex_allowance_percent"]:
-                cfg = proj["config"] if proj else limits
-                provider = cfg["staff"][scheduled_agent]["provider"]
-                uses_codex = staff_models.uses_codex(tx, project, scheduled_agent, provider)
-        elif scheduled_agent:
+        if not staff:
             if reason := slot_refusal(tx, proj, limits):
                 return reason
-            uses_codex = proj["config"]["workers"][scheduled_agent]["harness"] == "codex"
+            cfg = proj["config"]
+            uses_codex = cfg["workers"][cfg["schedules"][job]["agent"]]["harness"] == "codex"
         return self._resources(tx, project, metrics, limits, job=job, uses_codex=uses_codex)
 
     def _resources(self, tx, project, metrics, limits, *, card=None, job=None, uses_codex=False):
@@ -1327,7 +1333,9 @@ class Scheduler:
             tx.notice(prompt_templates.STAFF_FILE, "configuration", str(exc))
             return None
 
-    def _occurrence(self, tx, project, name, job, due, metrics, *, missed=False, trigger="schedule"):
+    def _occurrence(
+        self, tx, project, name, job, due, metrics, *, missed=False, trigger="schedule", staff_codex=False
+    ):
         reason = "missed" if missed else ""
         agent = job["agent"]
         proj = tx.project(project) if project else None
@@ -1346,7 +1354,7 @@ class Scheduler:
         ):
             reason = "running"
         if not reason:
-            reason = self._admit(tx, proj, metrics, job=name, scheduled_agent=agent)
+            reason = self._admit(tx, proj, metrics, job=name, staff=agent in STAFF, uses_codex=staff_codex)
         run = None
         if not reason:
             run = self._automatic(
@@ -1423,6 +1431,7 @@ class Scheduler:
         for timer in timers:
             project, name = timer["project"], timer["job"]
             metrics = self.probe()
+            staff_codex = self._scheduled_staff_codex(project, name)
             with self.store.transaction() as tx:
                 if not tx.one(
                     "SELECT * FROM schedules WHERE project=? AND job=? AND due=?", project, name, timer["due"]
@@ -1449,7 +1458,9 @@ class Scheduler:
                         # Even within the tolerance, never reserve an old run
                         # when a more recent occurrence is already due.
                         missed = following <= tx.at or due < cutoff
-                        run = self._occurrence(tx, project, name, job, due, metrics, missed=missed)
+                        run = self._occurrence(
+                            tx, project, name, job, due, metrics, missed=missed, staff_codex=staff_codex
+                        )
                     due = following
                 tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
             if run:
@@ -1547,13 +1558,16 @@ class Scheduler:
     def now(self, project, name):
         pause_invalid_scratch(self.store, project)
         metrics = self.probe()
+        staff_codex = self._scheduled_staff_codex(project, name)
         with self.store.transaction("operator") as tx:
             job = tx.project(project)["config"]["schedules"].get(name)
             if not job:
                 raise Error("Choose a schedule listed in this project. Refresh Schedules if it was renamed.")
             if tx.one("SELECT * FROM occurrences WHERE project=? AND job=? AND at=?", project, name, tx.at):
                 raise Error("This occurrence has already been processed")
-            run = self._occurrence(tx, project, name, job, tx.at, metrics, trigger="manual")
+            run = self._occurrence(
+                tx, project, name, job, tx.at, metrics, trigger="manual", staff_codex=staff_codex
+            )
         if run:
             self.launch(run)
         return run and run["id"]
@@ -2023,7 +2037,7 @@ class Scheduler:
                 # These are independent Stats lanes. A project may also have
                 # a schedule literally called "forum".
                 job = "Forum · " + role
-                if self._admit(tx, proj, metrics, job=job) or not forum.can_start(tx, case):
+                if self._admit(tx, proj, metrics, job=job, staff=True) or not forum.can_start(tx, case):
                     continue
                 run = self._automatic(
                     tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case

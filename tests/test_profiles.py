@@ -3,6 +3,7 @@
 import json
 import sys
 import time
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -355,12 +356,17 @@ def test_staff_models_scoped_live_and_filtered(reasoning, setup_profiles, monkey
     assert reads == [tmp_path]
 
 
-def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, reasoning, monkeypatch, tmp_path):
+def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, monkeypatch, tmp_path):
     store, _, _, manager = managed
     directory = tmp_path / "profiles" / manager["name"]
-    model = dict(provider="chatgpt", default="shared-model-name")
-    read = Mock(return_value=dict(model=model))
-    monkeypatch.setattr(staff_models, "_config", read)
+    scope = Mock(return_value=nullcontext())
+    requested = Mock(return_value="chatgpt")
+    resolve = Mock(return_value="openai-codex")
+    monkeypatch.setitem(sys.modules, "agent.runtime_scope", SimpleNamespace(bind_profile_scope=scope))
+    monkeypatch.setitem(sys.modules, "hermes_cli.auth", SimpleNamespace(resolve_provider=resolve))
+    monkeypatch.setitem(
+        sys.modules, "hermes_cli.runtime_provider", SimpleNamespace(resolve_requested_provider=requested)
+    )
     aliases = {"chatgpt": "openai-codex"}
     models = SimpleNamespace(normalize_provider=lambda name: aliases.get(name, name))
     monkeypatch.setitem(sys.modules, "hermes_cli.models", models)
@@ -370,17 +376,24 @@ def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, reason
             return staff_models.uses_codex(tx, manager["project"], manager["role"], override)
 
         assert not paced("openai-api")
-        read.assert_not_called()
+        scope.assert_not_called()
         assert paced("")
-        read.assert_called_once_with(directory)
-        model["provider"] = "openai-api"
+        scope.assert_called_once_with(directory, hydrate_secrets=False)
+        requested.assert_called_once_with("")
+        resolve.assert_not_called()
+        requested.return_value = "auto"
+        assert paced("auto")
+        requested.assert_called_with("auto")
+        resolve.assert_called_once_with("auto")
+        requested.return_value = "openai-api"
         assert not paced("")
         assert paced("openai-codex")
-        model["provider"] = "openai-codex"
-        (directory / "plugins/galere").unlink()
-        read.reset_mock()
+        requested.side_effect = ValueError("private profile data")
         assert not paced("")
-        read.assert_not_called()
+        (directory / "plugins/galere").unlink()
+        scope.reset_mock()
+        assert not paced("")
+        scope.assert_not_called()
 
 
 def test_profile_seed_terminal_change_and_explicit_reconciliation(reasoning, managed, monkeypatch, tmp_path):

@@ -174,7 +174,7 @@ def schedule(scheduler):
             AND json_extract(details,'$.review_after')<=? ORDER BY created,rowid LIMIT 1""",
             tx.at,
         )
-        if not row or scheduler._admit(tx, None, metrics, job=JOB):
+        if not row or scheduler._admit(tx, None, metrics, job=JOB, staff=True):
             return
         key = row["id"]
         run = scheduler._automatic(

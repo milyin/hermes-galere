@@ -461,8 +461,8 @@ def test_scheduled_staff_follow_the_managed_provider_even_without_codex_workers(
     )
     lab.operator("settings", settings=dict(codex_allowance_percent=100))
     monkeypatch.setattr(staff_models.profiles, "is_managed", lambda tx, path, row: row == lab.profile)
-    profile = Mock(return_value=dict(provider="openai-codex"))
-    monkeypatch.setattr(staff_models, "read_selection", profile)
+    profile = Mock(return_value=True)
+    monkeypatch.setattr(staff_models, "_profile_uses_codex", profile)
     window = dict(remaining=20, minutes=300, resets_at=lab.now() + 9000)
     poll = Mock(return_value={"primary": window})
     monkeypatch.setattr(codex, "quota", poll)
@@ -471,9 +471,9 @@ def test_scheduled_staff_follow_the_managed_provider_even_without_codex_workers(
     lab.t = 60
     lab.engine.timers()
     assert not lab.pending
-    profile.assert_called_with(tmp_path / "profiles" / lab.profile["name"])
+    profile.assert_called_with(tmp_path / "profiles" / lab.profile["name"], "")
     # A CLI provider change takes effect at the next occurrence, even on the same quota sample.
-    profile.return_value = dict(provider="openai-api")
+    profile.return_value = False
     lab.t += 60
     lab.engine.timers()
     assert lab.active("GitHubManager")["job"] == "scan"
