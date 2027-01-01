@@ -9,6 +9,7 @@ import subprocess
 
 from . import cards, diagnostics, documents, host, ollama_shell, runs, staff_models
 from .config import App, BackupSource, Project
+from .prompt_templates import FollowUp
 from .safe_text import public
 from .scheduler import set_jobs
 from .store import Error, encode
@@ -132,14 +133,16 @@ class History:
         if merged is None:
             merged = {}
         if not isinstance(merged, dict) or merged.keys() - set(documents.FILES):
-            raise Error("Choose the template to accept.")
+            raise FollowUp(
+                "project_save_template", "Invalid merged mapping. Accepted keys are project and workflow."
+            )
         updates = {}
         for name in documents.FILES:
             updates[self._file(name)] = documents.checked(files[name])
             if creating or name in merged:
                 text = documents.installed(name)
                 if name in merged and merged[name] != documents.digest(text):
-                    raise Error("Galère’s template changed. Merge again before saving.")
+                    raise FollowUp("project_merge_again", "Galère’s template changed.")
                 updates[self._file(name, True)] = text
         names = [path.relative_to(self.path).as_posix() for path in updates]
         old = {path: path.read_bytes() if path.exists() else None for path in updates}
@@ -283,14 +286,14 @@ class Projects:
         merged=None,
     ):
         if files is not None and raw is not None:
-            raise Error("Save YAML files or a configuration object in one request.")
+            raise FollowUp("project_save_input", "The request contains both files and config.")
         cfg = documents.parse(files) if files is not None else Project.parse(raw)
         history = History(self.store, project)
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
                 saved = tx.project(project)
                 if saved["revision"] != revision:
-                    raise Error("Settings changed while you were editing. Reload before saving.")
+                    raise FollowUp("project_reload", "Settings changed while you were editing.")
                 old = saved["config"]["pipelines"]
                 new = cfg["pipelines"]
                 if rename_pipeline is not None:
@@ -302,7 +305,10 @@ class Projects:
                         or old.keys() - new.keys() != {rename_pipeline["from"]}
                         or new.keys() - old.keys() != {rename_pipeline["to"]}
                     ):
-                        raise Error("Rename one pipeline at a time or supply rename_pipelines.")
+                        raise FollowUp(
+                            "project_rename_pipeline",
+                            "The single rename does not match the submitted pipeline changes or uses invalid fields.",
+                        )
                     rename_pipelines = {rename_pipeline["from"]: rename_pipeline["to"]}
                 # A diagram save can also add copies or remove unused pipelines.
                 # Only explicitly renamed entries change the next start of a card.
@@ -319,7 +325,10 @@ class Projects:
                     )
                     or len(set(rename_pipelines.values())) != len(rename_pipelines)
                 ):
-                    raise Error("Rename each removed pipeline to a distinct new name and preserve its input.")
+                    raise FollowUp(
+                        "project_rename_pipelines",
+                        "The rename mapping does not match the submitted pipelines.",
+                    )
             if self.verify:
                 document_text(cfg)
                 self.verify(project, saved["config"], cfg, actor)

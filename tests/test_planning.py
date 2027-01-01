@@ -1341,3 +1341,53 @@ def test_idle_planner_waits_for_current_intake_but_keeps_its_evidence(tmp_path):
     lab.engine.tick()
     # Even a new intake every minute cannot starve the previous turn's evidence.
     assert lab.active("Architect")["config"]["trigger"] == "idle"
+
+
+@pytest.mark.parametrize(
+    "change_source,fact",
+    [
+        ("target", "The integrated revision changed."),
+        ("objective", "The objective or its evidence changed."),
+        ("review", "The independent review changed."),
+        ("child", "A required task is still outstanding."),
+        ("missing", "The signed plan is missing."),
+    ],
+)
+def test_reconciled_manager_first_read_has_only_observations(tmp_path, monkeypatch, change_source, fact):
+    from .test_cards import change
+    from .test_forum import registered_handler
+
+    lab, parent, note, report = candidate(tmp_path)
+    approve(lab, parent)
+
+    def schedule(cfg):
+        cfg["schedules"]["intake"] = dict(agent="GitHubManager", cron="* * * * *")
+        cfg["prompt_templates"]["github_targets"] = "Reserved instruction"
+
+    change(lab, schedule)
+    if change_source == "target":
+        lab.forge.targets["demo/project"] = "2" * 40
+    elif change_source == "objective":
+        lab.forge.issues[ISSUE]["body"] += "Added requirement"
+    elif change_source == "review":
+        report["body"] += "New findings"
+    elif change_source == "child":
+        lab.forge.issues[CHILD]["state"] = "open"
+    else:
+        lab.forge.issues[ISSUE]["comments_log"].remove(note)
+    lab.t = 60
+    lab.engine.tick()
+    run = lab.active("GitHubManager")
+    change(lab, lambda cfg: cfg["prompt_templates"].update(github_targets="Interactive instruction"))
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    handler = registered_handler(lab, lab.profile)
+    for _ in range(2):
+        first = json.loads(handler({"action": "help"}))["result"]["first_read"]
+        assert first == {"action": "cards"}
+        (card,) = json.loads(handler(first))["result"]
+        assert card["id"] == parent and card["reason"] == fact
+        assert card["node"] == ("tasks" if change_source == "child" else "assess")
+        assert not card["acceptance"]
+        if change_source == "child":
+            assert CHILD in card["unfinished"]
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)

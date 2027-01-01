@@ -39,18 +39,47 @@ def suite(head=HEAD, status="pending", jobs=0):
     )
 
 
+def dormant_suite(head=HEAD):
+    return dict(
+        suite(head, "queued"),
+        app={"name": "CodSpeed", "id": 99, "slug": "codspeed"},
+        updated_at="2026-12-31T12:00:00Z",
+    )
+
+
 class Actions:
     def __init__(self, forge):
         forge.pages = GitHub.pages.__get__(self)
+        original = getattr(forge, "api", None)
+        self.branches = {}
+        self.rules = {}
         self.checks = {REPO: [action()], SECOND: []}
         self.suites = {REPO: [], SECOND: []}
         self.statuses = {REPO: [], SECOND: []}
+
+        def direct(repo, path, *args):
+            if path == "branches/main" and (repo in self.branches or original is None):
+                result = self.branches.get(repo, dict(name="main", protected=False))
+            elif path.startswith("check-suites/"):
+                result = next(s for s in self.suites[repo] if s["id"] == int(path.rsplit("/", 1)[1]))
+            else:
+                result = original(repo, path, *args)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        forge.api = direct
 
     def api(self, repo, path):
         endpoint = urlsplit(path)
         query = parse_qs(endpoint.query)
         page = int(query["page"][0])
         assert query["per_page"] == ["100"]
+        if endpoint.path == "rules/branches/main":
+            rows = self.rules.get(repo, [])
+            if isinstance(rows, Exception):
+                raise rows
+            return rows[(page - 1) * 100 : page * 100]
         if endpoint.path.endswith("/check-runs"):
             assert query["filter"] == ["latest"]
             rows, key = self.checks[repo], "check_runs"
@@ -327,6 +356,274 @@ def completed_suite(head, number, jobs=1, conclusion="success"):
 
 def suite_job(head, number, job, name, conclusion="success"):
     return dict(action(job, name, conclusion, SECOND, head), check_suite={"id": number})
+
+
+def mark_dormant(lab, card, first, *, dormant=True):
+    [empty] = [p for p in first["problems"] if p.get("empty_suite")]
+    lab.operator(
+        "card.dormant_suite",
+        **decision(lab, card),
+        url=first["url"],
+        head=first["head"],
+        branch=first["branch"],
+        suite=empty["empty_suite"],
+        dormant=dormant,
+    )
+
+
+def withdraw_dormant(lab, card):
+    detail = lab.service.read("detail", dict(card=card))
+    [saved] = detail["dormant_suites"]
+    lab.operator(
+        "card.dormant_suite",
+        card=card,
+        generation=detail["card"]["generation"],
+        decision_revision=detail["decision_revision"],
+        url=saved["url"],
+        head=saved["head"],
+        branch=saved["branch"],
+        suite={key: saved[key] for key in ("id", "app", "updated_at")},
+        dormant=False,
+    )
+
+
+def dormant_queue(tmp_path, monkeypatch):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    api = Actions(lab.forge)
+    api.checks[REPO] = []
+    api.branches[SECOND] = dict(name="main", protected=False)
+    api.suites[SECOND] = [completed_suite(second.head, 40, jobs=6), dormant_suite(second.head)]
+    api.checks[SECOND] = [suite_job(second.head, 40, i, f"Build {i}") for i in range(100, 106)]
+    return first, second, lab, card, run, api
+
+
+@pytest.mark.parametrize("protected", [False, True])
+def test_operator_can_unblock_only_the_marked_dormant_suite(tmp_path, monkeypatch, protected):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    if protected:
+        checks = [dict(context="Build 100", app_id=15368)]
+        api.branches[SECOND] = dict(
+            name="main",
+            protected=True,
+            protection=dict(enabled=True, required_status_checks=dict(checks=checks, contexts=["Build 100"])),
+        )
+        api.rules[SECOND] = [
+            dict(
+                type="required_status_checks",
+                parameters=dict(required_status_checks=[dict(context="Build 101", integration_id=15368)]),
+            )
+        ]
+    for _ in range(4):
+        result, detail = run()
+        assert result["result"] == "ci_pending" and not lab.forge.writes, detail
+        assert not lab.board()[card]["failures"]
+        assert first.tip() == first.base and second.tip() == second.base
+        lab.t += 31
+    _, pending = lab.service.read("delivery_ci", dict(card=card))
+    assert pending["state"] == "Pending"
+    assert [p["name"] for p in pending["problems"]] == ["CodSpeed suite #42"]
+    mark_dormant(lab, card, pending)
+    _, passed = lab.service.read("delivery_ci", dict(card=card))
+    assert passed["state"] == "Passed"
+    assert passed["problems"][0]["state"] == "dormant"
+    mark_dormant(lab, card, passed, dormant=False)
+    result, detail = run()
+    assert result["result"] == "ci_pending" and not lab.forge.writes, detail
+    assert not lab.engine.reserve_next(lab.project)
+    mark_dormant(lab, card, pending)
+    result, detail = run()
+    assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+
+
+@pytest.mark.parametrize(
+    "cause,outcome,state",
+    [
+        ("classic", "ci_pending", "Pending"),
+        ("rules", "ci_pending", "Pending"),
+        ("unbound", "ci_pending", "Pending"),
+        ("code_quality", "ci_pending", "Pending"),
+        ("rules_read", "retry", "Unknown"),
+        ("jobs_read", "retry", "Unknown"),
+        ("statuses_read", "retry", "Unknown"),
+        ("refreshed", "ci_pending", "Pending"),
+        ("failed_job", "decline", "Failed"),
+        ("pending_status", "ci_pending", "Pending"),
+    ],
+)
+def test_marked_suite_keeps_required_pending_failed_and_unreadable_ci(
+    tmp_path, monkeypatch, cause, outcome, state
+):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=cause != "failed_job")
+    if cause == "classic":
+        checks = [dict(context="Benchmark", app_id=99)]
+        api.branches[SECOND] = dict(
+            name="main",
+            protected=True,
+            protection=dict(enabled=True, required_status_checks=dict(checks=checks, contexts=["Benchmark"])),
+        )
+    elif cause in {"rules", "unbound"}:
+        api.rules[SECOND] = [
+            dict(
+                type="required_status_checks",
+                parameters=dict(
+                    required_status_checks=[
+                        dict(context="Benchmark", **({"integration_id": 99} if cause == "rules" else {})),
+                    ]
+                ),
+            )
+        ]
+    elif cause == "rules_read":
+        api.rules[SECOND] = Unavailable("private error")
+    elif cause == "code_quality":
+        api.rules[SECOND] = [dict(type="code_quality", parameters=dict(severity="errors"))]
+        original = lab.forge.api
+
+        def enforce(repo, path, *args):
+            if repo == SECOND and path.endswith("/merge"):
+                raise Unavailable("Waiting for Code Quality analysis.")
+            return original(repo, path, *args)
+
+        lab.forge.api = enforce
+    elif cause == "jobs_read":
+        api.checks[SECOND] = Unavailable("private error")
+    elif cause == "statuses_read":
+        api.statuses[SECOND] = Unavailable("private error")
+    elif cause == "refreshed":
+        api.suites[SECOND][-1]["updated_at"] = "2026-12-31T12:30:00Z"
+    elif cause == "failed_job":
+        api.suites[SECOND][-1].update(status="completed", conclusion="failure", latest_check_runs_count=1)
+        api.checks[SECOND].append(suite_job(second.head, 42, 106, "Benchmark", "failure"))
+    else:
+        api.statuses[SECOND] = [dict(context="Release", state="pending")]
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    result, detail = run()
+    assert (result["result"], lab.forge.writes) == (outcome, []), detail
+    assert consumer["state"] == state and "private error" not in str(consumer)
+    assert first.tip() == first.base and second.tip() == second.base
+
+
+@pytest.mark.parametrize("confirm_newer", [False, True])
+def test_stale_suite_confirmation_preserves_current_choice(tmp_path, monkeypatch, confirm_newer):
+    _, _, lab, card, _, api = dormant_queue(tmp_path, monkeypatch)
+    original = lab.service.read("delivery_ci", dict(card=card))[1]
+    api.suites[SECOND][-1]["updated_at"] = "2026-12-31T12:30:00Z"
+    if confirm_newer:
+        mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    with pytest.raises(Error, match="suite changed"):
+        mark_dormant(lab, card, original)
+    latest = lab.service.read("delivery_ci", dict(card=card))[1]
+    assert latest["state"] == ("Passed" if confirm_newer else "Pending")
+
+
+def test_suite_confirmation_rechecks_decision_after_github_read(tmp_path, monkeypatch):
+    _, _, lab, card, _, api = dormant_queue(tmp_path, monkeypatch)
+    original = lab.service.read("delivery_ci", dict(card=card))[1]
+    request = lab.forge.api
+
+    def concurrent_mark(repo, path, *args):
+        response = request(repo, path, *args)
+        if repo == SECOND and path == "check-suites/42":
+            lab.forge.api = request
+            api.suites[SECOND][-1] = dict(response, updated_at="2026-12-31T12:30:00Z")
+            mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+        return response
+
+    lab.forge.api = concurrent_mark
+    with pytest.raises(Error, match="decision changed"):
+        mark_dormant(lab, card, original)
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    assert consumer["state"] == "Passed"
+
+
+def test_withdraw_dormant_suite_during_listing_outage_at_approval(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    api = Actions(lab.forge)
+    api.checks[REPO] = []
+    api.suites[REPO] = [dormant_suite()]
+    [pending] = lab.service.read("delivery_ci", dict(card=card))
+    mark_dormant(lab, card, pending)
+    api.suites[REPO] = Unavailable("Cannot list suites.")
+    [unavailable] = lab.service.read("delivery_ci", dict(card=card))
+    assert unavailable["state"] == "Unknown"
+    assert not any(problem.get("empty_suite") for problem in unavailable["problems"])
+    withdraw_dormant(lab, card)
+    assert not lab.service.read("detail", dict(card=card))["dormant_suites"]
+    api.suites[REPO] = [dormant_suite()]
+    [restored] = lab.service.read("delivery_ci", dict(card=card))
+    assert restored["state"] == "Pending"
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_queue_respects_withdrawal_during_suite_listing_outage(tmp_path, monkeypatch, withdraw):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    attempt, detail = run()
+    assert attempt["result"] == "retry" and not lab.forge.writes, detail
+    assert first.tip() == first.base and second.tip() == second.base
+    assert lab.board()[card]["phase"] == "delivery"
+    if withdraw:
+        withdraw_dormant(lab, card)
+        assert not lab.service.read("detail", dict(card=card))["dormant_suites"]
+    api.suites[SECOND] = suites
+    lab.t += 31
+    attempt, detail = run()
+    if withdraw:
+        assert attempt["result"] == "ci_pending" and not lab.forge.writes, detail
+        assert first.tip() == first.base and second.tip() == second.base
+    else:
+        assert attempt["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+
+
+def test_withdraw_dormant_suite_after_merge_verification_exhausts_retries(tmp_path, monkeypatch):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    consumer = lab.service.read("delivery_ci", dict(card=card))[1]
+    mark_dormant(lab, card, consumer)
+    api.rules[SECOND] = Unavailable("Cannot read destination rules.")
+    for outcome in ("retry", "retry", "blocked"):
+        attempt, detail = run()
+        assert attempt["result"] == outcome, detail
+        lab.t += 31
+    detail = lab.service.read("detail", dict(card=card))
+    assert not detail["ci_choice"] and detail["dormant_suites"][0]["id"] == 42
+    with pytest.raises(Error):
+        mark_dormant(lab, card, consumer)
+    withdraw_dormant(lab, card)
+    assert not lab.service.read("detail", dict(card=card))["dormant_suites"]
+    assert lab.board()[card]["phase"] == "blocked" and not lab.engine.reserve_next(lab.project)
+    assert not lab.forge.writes and first.tip() == first.base and second.tip() == second.base
+    lab.operator("card.retry", card=card)
+    attempt, detail = run()
+    assert attempt["result"] == "ci_pending" and not lab.forge.writes, detail
+
+
+@pytest.mark.parametrize("change_during_read", ["suite", "head"])
+def test_dormant_suite_rechecked_before_either_write(tmp_path, monkeypatch, change_during_read):
+    first, second, lab, card, run, api = dormant_queue(tmp_path, monkeypatch)
+    mark_dormant(lab, card, lab.service.read("delivery_ci", dict(card=card))[1])
+    original = lab.forge.api
+    observations = []
+
+    def direct(repo, path, *args):
+        if repo == SECOND and path == "check-suites/42":
+            observations.append(path)
+            if len(observations) == 2:
+                if change_during_read == "head":
+                    lab.forge.pulls[OTHER]["head"]["sha"] = "2" * 40
+                else:
+                    api.suites[SECOND][-1]["latest_check_runs_count"] = 1
+                    api.checks[SECOND].append(suite_job(second.head, 42, 106, "Benchmark", None))
+        return original(repo, path, *args)
+
+    lab.forge.api = direct
+    result, detail = run()
+    assert result["result"] == ("stale" if change_during_read == "head" else "ci_pending"), detail
+    assert not lab.forge.writes and first.tip() == first.base and second.tip() == second.base
 
 
 @pytest.mark.parametrize("ignore", [False, True])

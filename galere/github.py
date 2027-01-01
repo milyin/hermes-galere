@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from . import diagnostics, host, steps
 from .config import UMBRELLA, App, InvalidFields, Repository, selected_app
 from .keys import signing_key
+from .prompt_templates import FollowUp
 from .store import Error, encode
 
 API = "https://api.github.com"
@@ -42,10 +43,9 @@ def reference(cfg, link, kind=None):
         raise Error("Expected a GitHub link to a configured repository")
     repo = next((r for r in cfg["resources"] if r["name"].lower() == match[1].lower()), None)
     if not repo:
-        raise Error(
-            f"{match[1]} is outside this project. If required, add it under Project resources "
-            "with its destination branch and App. Installation access is unverified. "
-            "Use GitHub access → Find installation, then Verify access on the draft."
+        raise FollowUp(
+            "github_repository",
+            f"{match[1]} is outside this project. Installation access is unverified.",
         )
     return repo, match[2], int(match[3])
 
@@ -57,6 +57,10 @@ def canonical(cfg, link, kind):
 
 class InvalidAgreement(Error):
     """A verified external fact no longer supports delivery."""
+
+
+class AgreementFollowUp(FollowUp, InvalidAgreement):
+    """An agreement refusal with a separate instruction for the Manager."""
 
 
 def digest(item):
@@ -121,30 +125,33 @@ class Unavailable(Error):
     """Temporary failure while checking workspace evidence."""
 
 
-class MissingGrant(Error):
+class MissingGrant(FollowUp):
     def __init__(self, repo):
         super().__init__(
-            f"This run has no scoped grant for {repo}. Installation access is unverified. "
-            "Check the assigned App under GitHub access → Verify access."
+            "github_grant", f"This run has no scoped grant for {repo}. Installation access is unverified."
         )
 
 
-class GitHubResponseError(Error):
+class RetryLater(FollowUp, Unavailable):
+    """Temporary verification failure with a separate next step."""
+
+
+class GitHubResponseError(FollowUp):
     def __init__(self, status, method, path):
         self.status = status
-        hint = "Check installation access, permissions and rate limits."
+        hint = "github_access"
         if status == 401 and path == "/app":
-            hint = "Match the App ID to its private key. Check the gateway clock and import the key again if needed."
+            hint = "github_key"
         elif status == 403:
-            hint = "Check App permissions, pending organization approval and GitHub rate limits."
+            hint = "github_permissions"
         elif status == 429:
-            hint = "Wait for the GitHub rate limit to reset before retrying."
+            hint = "github_rate_limit"
         elif status in {404, 422} and path.endswith("/access_tokens"):
-            hint = (
-                "Installation access is unverified. Check the repository names and installation ID "
-                "with GitHub access → Find installation, then Verify access."
-            )
-        super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
+            hint = "github_installation"
+        fact = f"GitHub returned {status} for {method} {path.split('?')[0]}."
+        if hint == "github_installation":
+            fact += " Installation access is unverified."
+        super().__init__(hint, fact)
 
 
 def read_status(exc):
@@ -160,7 +167,7 @@ def request(client, method, path, token, body=None, *, deadline=None):
         raise Error("Invalid GitHub endpoint")
     timeout = 15 if deadline is None else min(15, deadline - time.monotonic())
     if timeout <= 0:
-        raise Error("The GitHub check timed out. Check again.")
+        raise FollowUp("github_timeout", "The GitHub check timed out.")
     try:
         response = client.request(
             method,
@@ -175,13 +182,11 @@ def request(client, method, path, token, body=None, *, deadline=None):
             if response.status_code == 403 and (
                 headers.get("x-ratelimit-remaining") == "0" or headers.get("retry-after")
             ):
-                raise Unavailable("GitHub rate limit reached. Wait before retrying this request.")
+                raise RetryLater("github_throttled", "GitHub rate limit reached.")
             raise GitHubResponseError(response.status_code, method, path)
         return response.json() if response.content else {}
     except (httpx.HTTPError, json.JSONDecodeError):
-        raise Unavailable(
-            "GitHub request failed. Check connectivity and reconcile before retrying a write."
-        ) from None
+        raise RetryLater("github_connection", "GitHub request failed.") from None
 
 
 class Apps:
@@ -203,10 +208,7 @@ class Apps:
         if secret is None:
             secret = self.credentials()
         if not secret:
-            raise Error(
-                "Import your GitHub App's .pem file in Galère or run hermes galere-import-key "
-                "in the default Hermes profile."
-            )
+            raise FollowUp("github_import")
         assertion = jwt(app_id, secret, self.clock())
         info = request(self.client, "GET", "/app", assertion, deadline=deadline)
         if (
@@ -215,7 +217,7 @@ class Apps:
             or not isinstance(info.get("slug"), str)
             or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", info["slug"])
         ):
-            raise Error("Check the App ID and key against the same GitHub App registration.")
+            raise FollowUp("github_registration")
         return assertion, info["slug"]
 
     def check_app(self, app_id, secret, deadline):
@@ -302,7 +304,7 @@ class Apps:
         if fresh or now >= expires:
             assertion, slug = self._identity(app["id"], deadline=deadline)
             if slug != app["slug"]:
-                raise Error(f"GitHub reports the App slug {slug}. Use that slug or check the App ID.")
+                raise FollowUp("github_slug", f"GitHub reports the App slug {slug}.")
             result = request(
                 self.client,
                 "POST",
@@ -312,7 +314,7 @@ class Apps:
                 deadline=deadline,
             )
             if not isinstance(result, dict) or not isinstance(result.get("repositories"), list):
-                raise Error("GitHub did not confirm repository access. Run GitHub access → Verify access.")
+                raise FollowUp("github_verify_access", "GitHub did not confirm repository access.")
             names = {
                 str(r.get("full_name", "")).lower() for r in result["repositories"] if isinstance(r, dict)
             }
@@ -321,10 +323,7 @@ class Apps:
                 or not isinstance(result.get("token"), str)
                 or not result["token"]
             ):
-                raise Error(
-                    "GitHub did not confirm the requested repository scope. "
-                    "Check GitHub access → Find installation, then Verify access."
-                )
+                raise FollowUp("github_scope", "GitHub did not confirm the requested repository scope.")
             token = result["token"]
             permissions = result.get("permissions")
             if not isinstance(permissions, dict):
@@ -371,7 +370,7 @@ class Apps:
                 try:
                     token, permissions = self._grant(app, [name], fresh=True, deadline=deadline)
                 except Error as exc:
-                    checks["app"] = dict(status="unknown", message=str(exc))
+                    checks["app"] = _unknown(exc)
                     token = None
                 else:
                     checks["app"] = dict(status="ready")
@@ -381,6 +380,7 @@ class Apps:
                         checks["permissions"] = dict(
                             status="missing",
                             message=f"Grant {app['slug']} " + ", ".join(missing) + f" on {name}.",
+                            missing=missing,
                         )
                     else:
                         checks["permissions"] = dict(status="ready")
@@ -435,13 +435,21 @@ class Apps:
         except Error as exc:
             if isinstance(exc, GitHubResponseError) and exc.status == 404:
                 return dict(status="missing", message=missing)
-            return dict(status="unknown", message=str(exc))
+            return _unknown(exc)
         if not isinstance(value, dict) or not matches(value):
             return dict(
                 status="unknown",
                 message=mismatch or "GitHub did not confirm the requested value. Check again.",
             )
         return dict(status="ready")
+
+
+def _unknown(exc):
+    # The operator sees the full message. Staff render the key after the owner RPC.
+    result = dict(status="unknown", message=str(exc))
+    if isinstance(exc, FollowUp):
+        result.update(follow_up=exc.key, fact=exc.fact)
+    return result
 
 
 def _workflow_duties(cfg, duties):
@@ -490,30 +498,62 @@ def access_scope(cfg):
     )
 
 
-def require_access(cfg, report):
+def require_access(cfg, report, *, staff=False):
     """Refuse incomplete results as well as missing permissions, even on a direct API write."""
     expected = [
         (i, repo["name"], app["slug"] + "[bot]", "GitHubManager" in roles)
         for i, repo in enumerate(cfg["resources"])
         for app, roles in assignments(cfg, repo)
     ]
-    incomplete = "Some repository checks are missing. Verify access again."
-    if not report or len(report) != len(expected):
-        raise InvalidFields({"prerequisites": incomplete})
+    incomplete = FollowUp("github_check_missing", "Some repository checks are missing.")
+    if (
+        not report
+        or len(report) != len(expected)
+        or any(
+            item.get("repository") != repo or item.get("identity") != identity
+            for (_, repo, identity, _), item in zip(expected, report)
+        )
+    ):
+        if staff:
+            raise incomplete
+        raise InvalidFields({"prerequisites": str(incomplete)})
     for (index, repo, identity, manager), item in zip(expected, report):
         required = ["app", "permissions", "branch", "operator"] + (["label", "umbrella"] if manager else [])
-        if item.get("repository") != repo or item.get("identity") != identity:
-            raise InvalidFields({"prerequisites": incomplete})
         for key in required:
             row = item.get("checks", {}).get(key, {})
-            if row.get("status") != "ready":
-                field = {
-                    "operator": "operator",
-                    "branch": f"resources.{index}.branch",
-                    "label": "label",
-                    "umbrella": "umbrella",
-                }.get(key, "prerequisites")
-                raise InvalidFields({field: row.get("message", incomplete)}, checks=report)
+            if row.get("status") == "ready":
+                continue
+            if staff:
+                raise _access_refusal(cfg, index, identity, key, row)
+            field = {
+                "operator": "operator",
+                "branch": f"resources.{index}.branch",
+                "label": "label",
+                "umbrella": "umbrella",
+            }.get(key, "prerequisites")
+            raise InvalidFields({field: row.get("message") or str(incomplete)}, checks=report)
+
+
+def _access_refusal(cfg, index, identity, key, row):
+    """Use evidence from Verify access, never its instructions for the settings form."""
+    resource = cfg["resources"][index]
+    repo = resource["name"]
+    if "follow_up" in row:
+        return FollowUp(row["follow_up"], f"{repo} · {row['fact']}".rstrip(" ·"))
+    if row.get("status") == "missing":
+        if key == "permissions" and row.get("missing"):
+            missing = ", ".join(row["missing"])
+            return FollowUp("github_permission_gap", f"{identity} on {repo} lacks {missing}.")
+        fields = {
+            "branch": ("github_branch", resource["branch"]),
+            "operator": ("github_login", cfg["operator"]),
+            "label": ("github_label", cfg["label"]),
+            "umbrella": ("github_umbrella_label", UMBRELLA),
+        }
+        if key in fields:
+            guidance, value = fields[key]
+            return FollowUp(guidance, f"{repo} · {key} {value} missing.")
+    return FollowUp("github_check_missing", f"{repo} · {key} unverified.")
 
 
 def permission_gaps(roles, grants):
@@ -660,13 +700,13 @@ class GitHub:
                 count = page["total_count"]
                 page = page.get(key)
             if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
-                raise Unavailable("GitHub returned an incomplete page. Retry the lookup.")
+                raise RetryLater("github_lookup", "GitHub returned an incomplete page.")
             result.extend(page)
             if len(page) < 100 or (key and len(result) == count):
                 if key and len(result) != count:
                     raise Unavailable("GitHub returned an incomplete result.")
                 return result
-        raise Error("GitHub result exceeds 10,000 entries. Narrow the intake label.")
+        raise FollowUp("github_page_limit", "GitHub result exceeds 10,000 entries.")
 
     def target(self, repo):
         return self.api(repo["name"], "branches/" + quote(repo["branch"], safe=""))["commit"]["sha"]
@@ -689,14 +729,14 @@ class GitHub:
             "diverged",
             "identical",
         }:
-            raise Unavailable("GitHub could not confirm the target history. Retry the comparison.")
+            raise RetryLater("github_history", "GitHub could not confirm the target history.")
         return comparison
 
     def advanced(self, repo, base, head, *, require_comparison=False):
         """Check that the reviewed commit is still integrated after the branch moved."""
         comparison = self.comparison(repo, base, head)
         if require_comparison and not comparison:
-            raise Unavailable("GitHub could not confirm the target history.")
+            raise RetryLater("github_history", "GitHub could not confirm the target history.")
         return comparison.get("status") == "ahead"
 
     def open_issues(self, repo):

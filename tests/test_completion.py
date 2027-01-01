@@ -621,6 +621,79 @@ def test_unavailable_merge_comparison_recovers_once(tmp_path, external, status):
     assert_recovery(replay, card, child, before, explicit=not external)
 
 
+@pytest.mark.parametrize(
+    "event,key,fact",
+    [
+        ("prerequisite", "github_verify", "GitHub could not confirm a prerequisite."),
+        ("target", "github_merge_history", "A target changed during verification."),
+        ("discussion", "github_discussion", "The task changed during closure."),
+        ("reopen", "github_reopen", "A close was already requested and the issue is open."),
+        ("history", "github_history", "GitHub could not confirm the target history."),
+    ],
+)
+def test_reserved_closure_guidance(tmp_path, monkeypatch, event, key, fact):
+    from galere import channel
+
+    from .test_forum import registered_error
+
+    lab = Lab(
+        tmp_path, resources=RESOURCES, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")}
+    )
+    card = landed_pair(lab, external=event == "prerequisite")
+    # Exercise explicit close independently of the pre-turn automatic scan.
+    monkeypatch.setattr(lab, "reconcile_sources", lambda: None)
+    lab.service.github = None
+
+    def policy(version):
+        change(lab, lambda cfg: cfg["prompt_templates"].update({key: version}))
+
+    policy("Saved")
+    for minute, wording in enumerate(("Saved", "Next"), 1):
+        lab.t = minute * 60
+        lab.engine.tick()
+        run = lab.active("GitHubManager")
+        if minute == 1:
+            policy("Next")
+        monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+        error = registered_error(lab, lab.profile)
+        replay = Landing(lab)
+        gh = replay.manager.gh
+        if event == "prerequisite":
+            replay.fail["demo/consumer/pulls/42", 1] = 503
+        elif event == "history":
+            tip = "3" * 40
+            replay.routes["demo/project/branches/main"]["commit"]["sha"] = tip
+            replay.routes[f"demo/project/compare/{HEAD}...{tip}"] = [] if minute == 1 else {}
+        elif event == "target":
+            original = gh.target
+
+            def target(repo):
+                if replay.reads["demo/project/branches/main", 1] and repo["name"] == "demo/project":
+                    return "3" * 40
+                return original(repo)
+
+            gh.target = target
+        else:
+            close = gh.close
+
+            def before_close(url, **kwargs):
+                if event == "discussion":
+                    replay.routes["demo/project/issues/1"] = dict(lab.forge.issues[ISSUE], title="Changed")
+                else:
+                    with lab.store.transaction() as tx:
+                        tx.set_option("close-request-" + card, tx.card(card)["generation"])
+                return close(url, **kwargs)
+
+            gh.close = before_close
+        with channel.serve(lab.store, run, replay.manager):
+            assert error("close", card=card) == f"{fact} {wording}"
+        assert not replay.writes and lab.board()[card]["phase"] == "verify"
+        if event == "reopen":
+            with lab.store.transaction() as tx:
+                tx.set_option("close-request-" + card, None)
+        lab.act("GitHubManager")
+
+
 @pytest.mark.parametrize("automatic", [True, False])
 @pytest.mark.parametrize("explicit", [True, False])
 @pytest.mark.parametrize(

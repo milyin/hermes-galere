@@ -1,15 +1,19 @@
 """Delivery decisions against disposable Git origins, before queue admission."""
 
+from unittest.mock import Mock
+
 import pytest
 
-from galere import workspace
-from galere.github import InvalidAgreement, Unavailable
+from galere import channel, prompts, workspace
+from galere.github import GitHub, InvalidAgreement, Unavailable
 from galere.manager import Manager
 from galere.merge_git import Candidate
 
 from .fake import ISSUE, PR, Lab, item
 from .queue_fixture import GENERATOR, REPO, SECOND, Repo, resource
-from .test_manager import OTHER, intake
+from .test_cards import change
+from .test_forum import registered_error
+from .test_manager import OTHER, intake, self_authored
 from .test_steps import defaults
 
 
@@ -332,3 +336,216 @@ def test_recheck_after_review_reply_is_saved(tmp_path, monkeypatch):
     lab.boot()
     lab.engine.tick()
     assert pending(lab, card) and lab.board()[card]["node"] == "decision"
+
+
+def manager_turn(lab, monkeypatch, *keys):
+    def edit(version):
+        change(lab, lambda cfg: cfg["prompt_templates"].update({key: version + " " + key for key in keys}))
+
+    edit("Reserved")
+    lab.operator("forum.create", body="@GitHubManager verify")
+    lab.engine.deliver_forum()
+    run = lab.active("GitHubManager")
+    edit("Interactive")
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    lab.service.github = None
+    return run, registered_error(lab, lab.profile)
+
+
+@pytest.mark.parametrize("reserved", [True, False])
+def test_manager_socket_conflict_guidance_and_worker_correction(tmp_path, monkeypatch, reserved):
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    if reserved:
+        paths = [f"configuration_section_{i:02d}_defaults.yaml" for i in range(1, 12)]
+        for branch in ("feature", "main"):
+            repo.git("-C", "src", "switch", branch)
+            sha = repo.commit(dict.fromkeys(paths, branch))
+            if branch == "feature":
+                repo.head = sha
+            repo.git("-C", "src", "push", repo.url, branch)
+    lab, card, pull = review(tmp_path, monkeypatch, repo)
+    lab.act("Reviewer", "accept")
+    pull.update(mergeable=False)
+    lab.forge.approve(head=repo.head)
+    run, error = manager_turn(lab, monkeypatch, "github_verify", "github_conflict")
+    if not reserved:
+        monkeypatch.delenv("GALERE_STAFF_RUN")
+    version = "Reserved" if reserved else "Interactive"
+    with channel.serve(lab.store, run, Manager(lab.store, lab.project, lab.forge)):
+        grants = lab.forge.grants
+        lab.forge.grants = {}
+        unavailable = error("confirm", card=card)
+        assert "Could not check the delivery" in unavailable and version + " github_verify" in unavailable
+        assert pending(lab, card)
+        lab.forge.grants = grants
+        conflict = error("confirm", card=card)
+    for fact in (
+        PR,
+        repo.head,
+        repo.tip(),
+        "main",
+        "src.txt",
+        "Returned for revision.",
+        version + " github_conflict",
+    ):
+        assert fact in conflict
+    if reserved:
+        assert len(conflict) > 500 and paths[-1] in conflict
+    assert "Update the delivery branch" not in conflict and "fixture-grant" not in conflict
+    assert lab.board()[card]["node"] == "develop" and not pending(lab, card)
+    lab.engine.dispatch()
+    correction = prompts.worker(lab.active("Developer"), "", [])
+    assert "Update the delivery branch" in correction and "github_conflict" not in correction
+
+
+def test_manager_socket_refusals_keep_status_and_reserved_guidance(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card, pull, old = self_authored(lab)
+    pull["comments_log"].append(item("operator", PR + "#issuecomment-4", "Wait"))
+    run, error = manager_turn(
+        lab,
+        monkeypatch,
+        "github_latest_approval",
+        "github_permissions",
+        "github_rate_limit",
+        "github_throttled",
+    )
+    manager = Manager(lab.store, lab.project, lab.forge)
+    client = Mock()
+    github = GitHub(manager.cfg, {REPO: "fixture-grant"}, client=client)
+    with channel.serve(lab.store, run, manager):
+        for version in ("Reserved", "Interactive"):
+            manager.gh = lab.forge
+            assert error("confirm", card=card, comment=old["html_url"]) == version + " github_latest_approval"
+            assert pending(lab, card) and not lab.board()[card]["acceptance"]
+            manager.gh = github
+            for status, key in [(403, "github_permissions"), (429, "github_rate_limit")]:
+                client.request.return_value = Mock(status_code=status, headers={}, text="private response")
+                message = error("intake", issue=ISSUE + "0")
+                assert (
+                    message
+                    == f"GitHub returned {status} for GET /repos/demo/project/issues/10. {version} {key}"
+                )
+            client.request.return_value = Mock(status_code=403, headers={"retry-after": "5"})
+            assert (
+                error("intake", issue=ISSUE + "0")
+                == "GitHub rate limit reached. " + version + " github_throttled"
+            )
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+def test_scheduled_repository_guidance_preserves_scope(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")})
+    lab.service.github = None
+
+    def policy(cfg):
+        cfg["base_prompts"]["GitHubManager"] = "Edited manager plan"
+        cfg["prompt_templates"].update(github_repository="Edit resources.", github_grant="Check run scope.")
+
+    for minute in (1, 2):
+        lab.t = minute * 60
+        lab.engine.tick()
+        run = lab.active("GitHubManager")
+        if minute == 1:
+            change(lab, policy)
+        monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+        error = registered_error(lab, lab.profile)
+        manager = Manager(lab.store, lab.project, lab.forge)
+        client = Mock()
+        manager.gh = GitHub(manager.cfg, {}, client=client)
+        with channel.serve(lab.store, run, manager):
+            absent = error("intake", issue="https://github.com/demo/workspace/issues/1")
+            missing = error("intake", issue=ISSUE)
+        assert "demo/workspace is outside this project. Installation access is unverified." in absent
+        assert "no scoped grant for demo/project. Installation access is unverified." in missing
+        assert ("Find installation" in absent) == (minute == 1)
+        assert ("Edit resources." in absent) == (minute == 2)
+        assert ("Check run scope." in missing) == (minute == 2)
+        assert not lab.board()
+        client.request.assert_not_called()
+        lab.act("GitHubManager")
+
+
+@pytest.mark.parametrize("key", ["github_targets", "github_child"])
+def test_manager_socket_reassessment_keeps_evidence(tmp_path, monkeypatch, key):
+    from . import test_planning as planning
+
+    lab, card, _, _ = planning.candidate(tmp_path)
+    planning.approve(lab, card)
+    run, error = manager_turn(lab, monkeypatch, key)
+    if key == "github_targets":
+        lab.forge.targets[REPO] = "2" * 40
+        fact = "The integrated revision changed."
+    else:
+        lab.forge.issues[planning.CHILD]["state"] = "open"
+        fact = "A required task is still open. " + planning.CHILD
+    with channel.serve(lab.store, run, Manager(lab.store, lab.project, lab.forge)):
+        for version in ("Reserved", "Interactive"):
+            assert error("confirm", card=card, comment=planning.DECISION) == f"{fact} {version} {key}"
+            assert not lab.board()[card]["acceptance"]
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+def test_manager_renewal_uses_reviewed_guidance_and_preserves_a_hold(tmp_path, monkeypatch):
+    from .test_approval_evidence import fresh_review, old_approval, renew
+    from .test_completion import Landing, events
+    from .test_intake import RESOURCES
+
+    lab = Lab(tmp_path, resources=RESOURCES)
+    card, child = old_approval(lab, "landed")
+    assert "renew_review=true" in lab.tool("help")["actions"]["confirm"]
+    run, error = manager_turn(
+        lab,
+        monkeypatch,
+        "github_help_confirm",
+        "github_renew_review",
+        "github_missing_scope",
+        "github_scope_reply",
+    )
+    lab.boot()
+    lab.service.github = None
+    with channel.serve(lab.store, run, Landing(lab).manager):
+        for version in ("Reserved", "Interactive"):
+            assert lab.tool("help")["actions"]["confirm"] == version + " github_help_confirm"
+            assert error("close", card=card) == f"Missing approved scope. {version} github_missing_scope"
+            assert (
+                error("confirm", card=card)
+                == f"Missing independent review evidence. {version} github_renew_review"
+            )
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    lab.service.github = lab.forge
+    lab.act("GitHubManager")
+    fresh_review(lab, card)
+    landing = Landing(lab)
+    note = renew(lab, landing.manager, card)
+    note["body"] += "."
+    assert registered_error(lab, lab.profile)("confirm", card=card, comment=note["html_url"]).endswith(
+        "Interactive github_scope_reply"
+    )
+    lab.forge.issues[ISSUE]["comments_log"].append(item("operator", ISSUE + "#issuecomment-82", "Hold"))
+    with pytest.raises(InvalidAgreement):
+        lab.tool("confirm", card=card)
+    assert not events(lab, card, "approval.scope") and not landing.writes
+    assert lab.board()[child]["waiting"] == [card]
+
+
+def test_manager_edited_report_guidance_and_reconciliation(tmp_path, monkeypatch):
+    from . import test_reports
+
+    lab = Lab(tmp_path)
+    card = test_reports.start(lab)
+    test_reports.propose(lab)
+    consent = test_reports.reply(lab)
+    run, error = manager_turn(lab, monkeypatch, "github_decide_again")
+    lab.forge.issues[ISSUE]["comments_log"][0]["body"] = (
+        "Changed evidence\n" + lab.forge.issues[ISSUE]["comments_log"][0]["body"]
+    )
+    manager = Manager(lab.store, lab.project, lab.forge)
+    fact = "The report or proposal changed, or the task was edited."
+    with channel.serve(lab.store, run, manager):
+        for version in ("Reserved", "Interactive"):
+            assert error("confirm", card=card, comment=consent) == f"{fact} {version} github_decide_again"
+            monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    manager.reconcile()
+    row = lab.board()[card]
+    assert row["phase"] == "report_review" and row["reason"] == fact and not row["acceptance"]

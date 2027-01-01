@@ -3662,3 +3662,30 @@
 .gl-root .gl-card-pulls .gl-field small {
   color: var(--ink);
 }
+
+.gl-instruction-preview {
+  min-width: 0;
+}
+.gl-instruction-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.gl-root .gl-instruction-preview pre {
+  padding: 10px;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gl-instruction-details > summary {
+  cursor: pointer;
+}
+.gl-instruction-sources {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.gl-instruction-sources .gl-row {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}

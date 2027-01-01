@@ -1,12 +1,13 @@
 # Configure the team and pipelines
 
-Open **Workflow**. All five tabs edit [one Git file](CONFIGURATION.md#edit-and-save) for this project.
+Open **Workflow** to edit [one Git file](CONFIGURATION.md#edit-and-save) and preview the instructions it supplies.
 
 - **Team** defines named agents, their models and overall goals.
 - **Operations** defines reusable Worker instructions and the choices each Worker can return. It also lists the inputs and outcomes of built-in checks and waits.
 - **Pipelines** places operations in order and decides what happens after each outcome. The same operation can lead to different destinations in different pipelines.
 - **Schedules** defines [recurring work](SCHEDULES.md#set-a-schedule).
-- **workflow.yaml** shows the file behind the other four tabs. Use it to compare, copy or [merge an updated template](CONFIGURATION.md#merge-a-template-update).
+- **Instructions** previews the draft or saved instructions for a simulated turn.
+- **workflow.yaml** shows the editable workflow file. Use it to compare, copy or [merge an updated template](CONFIGURATION.md#merge-a-template-update).
 
 Open **Cards** to follow a particular task. **Stats → Runs and skips** shows what actually ran.
 
@@ -164,6 +165,10 @@ Use this when temporary CPU contention is the only obstacle. The Worker saves pa
 The example allows at most one busy logical CPU across the host, equivalent to 12.5% overall on eight threads. CPUs 1 and 5 must each be at most 10% busy. Use the actual workload’s limits. Omit `per_cpu` for a host-wide check alone. On Linux, Galère matches logical CPU IDs across both counter readings and waits if the set changes. When the platform cannot identify individual CPUs, only host-wide checks can pass. The sample only determines when to schedule work. Keep the original benchmark and acceptance rules.
 
 This option is available on Worker choices that require only `reason`, have no publication check and lead to **Wait for resolution**. Keep operator questions and missing prerequisites separate. Scheduled jobs and merge queues have their own rules.
+
+## Review a complete prompt
+
+Choose **Workflow → Instructions** to inspect a draft or the saved workflow. Select a Worker position for its actual reply choices and conditional instructions. For an already-started card, open **Pipeline → Review captured instructions**. [Review instructions before a run](CONFIGURATION.md#review-instructions-before-a-run) covers Staff turns, Ollama tools and how to find each prompt source.
 
 ## Test a reply
 

@@ -109,7 +109,9 @@ class Integration:
         # Re-read all outstanding heads before each publication, including after
         # a stacked PR changes target. The override only applies to known failures.
         current = {url: p for url, p in pulls.items() if not p["merged"]}
-        results = ci.inspect(self.gh, self.manager.cfg, current)
+        results = ci.inspect(
+            self.gh, self.manager.cfg, current, marked=self.run["context"].get("dormant_suites", ())
+        )
         self.metrics["ci"] = results
         ignore = self.run["context"].get("ignore_failed_ci") is True
         known_failure = any(result["state"] == "Failed" for result in results)

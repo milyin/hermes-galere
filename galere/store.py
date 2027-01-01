@@ -27,6 +27,14 @@ class Error(ValueError):
     """User-facing refusal. No mutation was committed."""
 
 
+class ValidationFailure(Error):
+    """Validation facts for Staff, with a separate explanation for the operator."""
+
+    def __init__(self, fact, explanation):
+        self.fact = fact
+        super().__init__(explanation)
+
+
 def encode(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 

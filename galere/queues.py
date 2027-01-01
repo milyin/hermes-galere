@@ -216,6 +216,7 @@ def reserve(tx, proj, card):
     context = dict(
         project=project,
         ignore_failed_ci=tx.option("ignore-ci-" + card["id"], cfg.get("ignore_failed_ci", False)),
+        dormant_suites=tx.option("dormant-suites-" + card["id"], []),
         evidence=card["acceptance"],
         links=card["links"],
         destinations=sorted(set(card["targets"].values())),

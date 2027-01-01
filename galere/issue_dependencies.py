@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import intake_requirements, publications
 from .github import Unavailable, canonical, deliveries, integrated, read_status, reference
+from .prompt_templates import FollowUp
 from .store import Error
 
 
@@ -256,11 +257,11 @@ def refresh(manager, card=None, *, heads=None):
 def evidence(cfg, raw, targets):
     """Staff select the deliveries. Never accept a caller's assertion that they landed."""
     if not isinstance(raw, dict):
-        raise Error("Map each issue URL to its delivery PR URLs in merge_evidence")
+        raise FollowUp("github_merge_evidence")
     result = {}
     for issue, pulls in raw.items():
         url = canonical(cfg, issue, "issues")
         if url not in targets or url in result or not isinstance(pulls, list):
-            raise Error("Supply one PR list per selected issue without a card")
+            raise FollowUp("github_pr_list")
         result[url] = list(dict.fromkeys(canonical(cfg, link, "pull") for link in pulls))
     return result

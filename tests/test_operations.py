@@ -77,6 +77,7 @@ def test_technician_turns_worker_reason_into_one_wait_and_resumes_same_session(t
     trial = lab.act("Developer", "blocked", reason=reason)
     (problem,) = lab.service.staff(tech, "health", {})["problems"]
     assert problem["id"] == card and problem["reason"] == reason
+    assert "prompt_templates" not in problem["snapshot"] and "base_prompts" not in problem["snapshot"]
     assert (problem["active_pipeline"], problem["node"]) == ("develop", "develop")
     data = dict(project=problem["project"], card=card, dependencies=[ISSUE])
     if merge:
@@ -722,6 +723,8 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     path = Path(record["path"])
     assert (path / "ruff.toml").is_file() and (path / "scripts/catalog_entry.py").is_file()
     assert (path / "AGENTS.md").read_bytes() == (host.PACKAGE / "AGENTS.md").read_bytes()
+    for resource in ("prompts/staff-v1.yaml", "prompts/0.9/managers.yaml", "templates/workflow.yaml"):
+        assert (path / "galere" / resource).read_bytes() == (host.PACKAGE / "galere" / resource).read_bytes()
     original = host.PACKAGE / "galere/prompts/Technician.md"
     content = original.read_text()
     prompt_path = path / "galere/prompts/Technician.md"
