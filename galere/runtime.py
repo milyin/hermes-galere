@@ -818,13 +818,7 @@ def pulse(store):
                     diagnostics.step("Record machine and quota readings before admission")
                     scheduler.sample(quotas=_quotas(store))
                 diagnostics.step("Check machine limits, schedules and health")
-                scheduler.timers(checked_at=checked_at)
-                scheduler.health()
-                diagnostics.step("Deliver outstanding Forum mentions")
-                scheduler.deliver_forum()
-                scheduler.review_repairs()
-                diagnostics.step("Dispatch eligible work and prune old logs")
-                scheduler.dispatch()
+                scheduler.start_work(checked_at=checked_at)
                 if not pace_codex:
                     # Avoid delaying starts for optional network telemetry.
                     diagnostics.step("Record machine and quota readings")

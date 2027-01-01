@@ -377,7 +377,7 @@ def test_recurring_failure_keeps_one_open_discussion_and_all_run_records(tmp_pat
 
     def fail_intake():
         lab.t += 600
-        lab.engine.timers()
+        lab.engine.start_work()
         run = lab.active("GitHubManager")
         lab.pending.pop(run["request"])
         complete(lab.store, run["request"], error=reason)

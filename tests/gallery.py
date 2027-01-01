@@ -1309,8 +1309,20 @@ def gallery(w, folder):
     with diagnostics.operation(w.home.store, "run", {"project": project_id, "job": "plan"}) as operation:
         assert not w.home.engine.now(project_id, "plan")
         operation.outcome(None)
+    with patch.object(staff_models, "uses_codex", return_value=True):
+        assert not w.home.engine.now(project_id, "intake")
+        # Advance to the next regular scan with allowance available and
+        # eligible cards waiting behind the two running Workers.
+        w.home.now += 600 - w.home.now % 600
+        window = dict(remaining=95, minutes=300, resets_at=w.home.now + 9000)
+        w.home.engine.sample(quotas={"codex": {"primary": window}})
+        with w.home.store.transaction() as tx:
+            tx.execute("UPDATE schedules SET due=? WHERE project=? AND job='intake'", tx.at, project_id)
+        w.home.engine.start_work()
     w.nav("Runs")
     w.contains("All Worker slots")
+    w.contains("Codex usage reached the current allowance")
+    w.contains("Codex Workers had priority")
     capture("runs")
     history = w.root.locator(".gl-history-table tbody tr")
     history.filter(has_text="Support overlapping key rotation").get_by_role("button", name="View run").click()

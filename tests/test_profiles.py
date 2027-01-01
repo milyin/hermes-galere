@@ -176,10 +176,10 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
         with store.transaction() as tx:
             tx.execute("UPDATE runs SET handled=1")
 
-    scheduler = Mock()
-    scheduler.reconcile.side_effect = reconcile
-    scheduler.timers.side_effect = lambda checked_at: events.append("timers")
-    scheduler.deliver_forum.side_effect = lambda: events.append("repair")
+    scheduler = runtime.Scheduler(store, Mock())
+    scheduler.reconcile = reconcile
+    scheduler.plan_changes = lambda: events.append("timers")
+    scheduler.deliver_forum = lambda: events.append("repair")
 
     def refresh(*args):
         events.append("refresh")
@@ -364,9 +364,8 @@ def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, monkey
     resolve = Mock(return_value="openai-codex")
     monkeypatch.setitem(sys.modules, "agent.runtime_scope", SimpleNamespace(bind_profile_scope=scope))
     monkeypatch.setitem(sys.modules, "hermes_cli.auth", SimpleNamespace(resolve_provider=resolve))
-    monkeypatch.setitem(
-        sys.modules, "hermes_cli.runtime_provider", SimpleNamespace(resolve_requested_provider=requested)
-    )
+    routes = SimpleNamespace(resolve_requested_provider=requested, load_config=Mock(return_value={}))
+    monkeypatch.setitem(sys.modules, "hermes_cli.runtime_provider", routes)
     aliases = {"chatgpt": "openai-codex"}
     models = SimpleNamespace(normalize_provider=lambda name: aliases.get(name, name))
     monkeypatch.setitem(sys.modules, "hermes_cli.models", models)
@@ -382,6 +381,17 @@ def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, monkey
         requested.assert_called_once_with("")
         resolve.assert_not_called()
         requested.return_value = "auto"
+        local = {"base_url": "http://localhost:11434/v1"}
+        routes.load_config.return_value = {"model": local}
+        routes.uses_local_endpoint = Mock(return_value=True)
+        assert not paced("")
+        routes.uses_local_endpoint.assert_called_once_with(local)
+        del routes.uses_local_endpoint
+        routes._LOCAL_BYPASS_CLOUD_HOSTS = ("openai.com",)
+        routes.base_url_host_matches = Mock(return_value=False)
+        assert not paced("auto")
+        resolve.assert_not_called()
+        routes.load_config.return_value = {}
         assert paced("auto")
         requested.assert_called_with("auto")
         resolve.assert_called_once_with("auto")

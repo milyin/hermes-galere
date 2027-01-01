@@ -1083,7 +1083,7 @@ const limits = {
     'Codex quota allowance (%)',
     0,
     null,
-    'Applies to Codex Workers and scheduled Staff using the Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off.',
+    'Workers get priority over routine Staff checks on the same Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off.',
   ],
   retries: [
     'Resend attempts',
@@ -1096,7 +1096,7 @@ const limits = {
     'Misses before repair',
     2,
     null,
-    'Skipped or failed jobs across services. Pauses and Codex quota waits are excluded.',
+    'Skipped or failed jobs across services. Pauses and waits for Codex quota or Worker priority are excluded.',
   ],
   miss_minutes: [
     'Count misses over (minutes)',

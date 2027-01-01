@@ -211,6 +211,26 @@ def _codex_provider(provider):
     return normalize_provider(provider) == "openai-codex"
 
 
+def _auto_uses_local_endpoint():
+    # Inspect the route only. Resolving a full runtime may open a credential
+    # pool, refresh a login or send a request to a local model server.
+    from hermes_cli.runtime_provider import load_config
+
+    model = load_config().get("model")
+    if not isinstance(model, dict) or not model.get("base_url"):
+        return False
+    try:
+        from hermes_cli.runtime_provider import uses_local_endpoint
+    except ImportError:
+        # Hermes 1.0.7 implements this check inline in _local_endpoint_bypass.
+        from hermes_cli.runtime_provider import _LOCAL_BYPASS_CLOUD_HOSTS, base_url_host_matches
+
+        return str(model.get("provider") or "").strip().lower() in ("", "auto") and not any(
+            base_url_host_matches(model["base_url"], host) for host in _LOCAL_BYPASS_CLOUD_HOSTS
+        )
+    return uses_local_endpoint(model)
+
+
 def _profile_uses_codex(directory, requested):
     # Resolve in the same profile as Hermes chat. Keep expanded settings private:
     # the WebApp's read_selection deliberately hides environment substitutions.
@@ -221,6 +241,8 @@ def _profile_uses_codex(directory, requested):
     with bind_profile_scope(directory, hydrate_secrets=False):
         provider = resolve_requested_provider(requested)
         if provider == "auto":
+            if _auto_uses_local_endpoint():
+                return False
             provider = resolve_provider(provider)
         return _codex_provider(provider)
 
