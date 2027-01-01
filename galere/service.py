@@ -313,7 +313,17 @@ class Service:
             return workspace.usage(self.store, data.get("project", ""), data.get("card", ""))
         if action == "documents":
             return documents.edit(self.store, data)
+        if action == "installation_instructions":
+            from . import installation_prompts
+
+            if profile:
+                raise Error("Open the default Hermes profile to review installation instructions.")
+            return installation_prompts.read(self.store, data.get("kind"))
         with self.store.transaction(read=True) as tx:
+            if action == "instructions":
+                from . import instruction_preview
+
+                return instruction_preview.read(tx, self.store, data, profile)
             if action in forum.READS:
                 return forum.read(tx, action, data)
             if action == "merge.queues":
@@ -431,6 +441,10 @@ class Service:
 
     def operator(self, action, data):
         p = data.get("project", "")
+        if action == "installation_instructions":
+            from . import installation_prompts
+
+            return installation_prompts.save(self.store, data)
         if action == "remove_app":
             return app_settings.remove(self.store, data["app_id"])
         if action == "assign_app":

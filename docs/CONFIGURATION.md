@@ -194,6 +194,21 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 | `default_pipeline` | Name, `develop` | Selected for ordinary tasks unless a pipeline is chosen explicitly. |
 | `schedules` | Name to job map | The template enables `intake` and `plan`. Use `{}` to remove all project jobs. |
 
+## Review instructions before a run
+
+Open **Workflow → Instructions** and choose a Worker position and turn example. For a delivery Reviewer, switch from **Ordinary Worker turn** to **Conflict review** to see how Galère describes the approved, previous and corrected heads and when it asks whether to keep approval. **Retry after a rejected reply** offers corrections for the selected position and its reply fields. For example, choose **External** at a position that can publish a report. A saved or draft preview uses a local sample task and its reply requirements to show why the report needs an external issue. A captured preview uses the card's task type. **Required** appears when the position requires an extra named link. Select **Revisit a report after its evidence changes** at a report proposal, or **Reassess an umbrella after its evidence changes** at an umbrella assessment, to preview the Architect’s follow-up and open its template. Use **Operations → Preview prompt** to inspect an operation while editing it. The Instructions tab uses the selected pipeline position's routes, including eligibility for a quiet-host retry.
+
+![Conflict review preview with the selected workflow version and instruction sources](images/instruction-preview.png)
+
+[Report proposal preview after evidence changes](images/report-instruction-preview.png) · [Local report retry preview](images/retry-instruction-preview.png)
+
+- **Editable project draft** renders unsaved Workflow edits to the team, operations, pipelines and schedules. **Saved project version** uses the current project revision. If the editor reports a stale draft, review the saved version or reload the draft before previewing it again.
+- On a started card, open **Pipeline → Review captured instructions**. Choose any Worker position in its captured workflow. Future saves and plugin updates leave the captured wording in place. The source buttons open the corresponding current editors. A future card uses the workflow saved when it starts.
+- For project Staff, select a scheduled turn, chat or a Forum mention under **Workflow → Instructions**. Open **Settings → Services → Preview installation turns** for Technician, Repair Service, automatic reassessment, a YAML proposal or a standalone Ollama task. **Installation instructions** edits individual installation overrides. Restoring a packaged default removes that entry's override. Reload the page or instruction editor if another session updated the file.
+- Expand **Instruction sources** to find relevant edits in Team, Operations, Schedules, project settings or installation settings. A packaged fallback identifies wording used by an earlier workflow format. Review the workflow update before adopting the editable form of a fallback.
+
+Galère shows messages in order and labels sample runtime inputs. Actual repository commands, PRs and revisions, prior messages, project memory, Forum threads, repair evidence and merge YAML are private to the run. The preview uses placeholders, performs no model or GitHub call and leaves cards and settings untouched. It also shows Ollama tool definitions and any next user message after a routine command or at the command limit. The CPU runner shows its tool definition in the system message. Expand the follow-up to see how the system message changes when the tools are removed.
+
 ## Conditional prompts
 
 A Reviewer may be asked whether a conflict resolution preserves an earlier approval. To inspect that instruction, open **Workflow → Team → Conditional prompts** and select **conflict review**. For example, add a sentence asking the Reviewer to list every file affected by the resolution. Keep `{{choices}}` and `{{comparison}}` once each. Save the draft to use it on future cards.
@@ -265,7 +280,7 @@ Keep the role and general Forum policy in **Project base prompts**. Use **Team �
 
 The active installation resource is [staff-v1.yaml](../galere/prompts/staff-v1.yaml). It supplies tool descriptions, common action help and follow-up guidance across profiles. Its separate chat, mention, summary and role-specific entries serve only Technician and Repair Service. The packaged defaults for `Technician`, `RepairService` and `forum` come from [Technician.md](../galere/prompts/Technician.md), [RepairService.md](../galere/prompts/RepairService.md) and [forum-v1.md](../galere/prompts/forum-v1.md). **Settings → Services** still adds instructions for an individual profile.
 
-To override a default, create `plugin-data/galere/staff-v1.yaml` in the default Hermes profile, beside the Galère database. Keep this file private and outside project Git. Copy just the keys you want to replace. For example, to request the test name in every automatic review, use this file.
+To override a default, use **Settings → Services → Installation instructions**, or create `plugin-data/galere/staff-v1.yaml` in the default Hermes profile, beside the Galère database. Keep this file private and outside project Git. Copy just the keys you want to replace. For example, to request the test name in every automatic review, use this file.
 
 ```yaml
 repair_review: |-
@@ -321,7 +336,7 @@ The same entries appear under `prompt_templates` in **workflow.yaml**. Use these
 
 Editing text does not grant [shell access](SETUP.md#how-ollama-runs), change command limits or relax reply validation. Both backends run locally. Keep credentials and private histories out of templates.
 
-**Standalone tasks** use a separate [installation system prompt](../galere/prompts/ollama-v1.md). To replace it, save a private UTF-8 file named `ollama-v1.md` beside the Galère database in the default Hermes profile’s `plugin-data/galere` directory. Use 1–32,000 characters with no slots. Keep the instructions for `answer` and the `ready` and `blocked` statuses. An invalid override stops reservation. Remove the override to restore the packaged default. Each `hermes galere-local` task captures this text on reservation, even with multiple projects. It has no project or shell access.
+**Standalone tasks** use a separate [installation system prompt](../galere/prompts/ollama-v1.md). To replace it, choose **Standalone Ollama** in **Settings → Services → Installation instructions** or save a private UTF-8 file named `ollama-v1.md` beside the Galère database in the default Hermes profile’s `plugin-data/galere` directory. Use 1–32,000 characters with no slots. Keep the instructions for `answer` and the `ready` and `blocked` statuses. An invalid override stops reservation. Remove the override to restore the packaged default. Each `hermes galere-local` task captures this text on reservation, even with multiple projects. It has no project or shell access.
 
 ### Upgrading an existing workflow
 

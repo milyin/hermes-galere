@@ -27,7 +27,7 @@ def save(w):
 def workflow(w, history):
     w.nav("Workflow")
     expect(w.root.get_by_role("tablist", name="Workflow").get_by_role("tab")).to_have_text(
-        ["Team", "Operations", "Pipelines", "Schedules", "workflow.yaml"]
+        ["Team", "Operations", "Pipelines", "Schedules", "Instructions", "workflow.yaml"]
     )
     original = history.files()
     assert original["workflow"] == documents.installed("workflow")

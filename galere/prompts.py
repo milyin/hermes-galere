@@ -182,6 +182,10 @@ def staff_header(run_id):
     return f"[galere:staff:{run_id}]\n\n"
 
 
+def repair_review(texts, repair):
+    return prompt_templates.installed(texts, "repair_review", repair=repair, read_id=repair, replaces=repair)
+
+
 def staff(run, *, github_commands=None):
     cfg, ctx = run["config"], run["context"]
     header = staff_header(run["id"])

@@ -1487,6 +1487,52 @@ def pipeline_guide(w, folder):
     w.nav("Pipelines")
     w.has("Delivery decision")
     capture("pipeline")
+    w.nav("Instructions")
+    w.root.get_by_text("Instruction sources", exact=True).wait_for()
+
+    def instruction_example(position, mode, phrase, name, height=920, correction=None):
+        w.field("Worker position").select_option(position)
+        w.field("Turn example").select_option(mode)
+        if correction:
+            w.field("Reply correction").select_option(correction)
+        preview = w.root.get_by_label("User instructions", exact=True)
+        expect(preview).to_contain_text(phrase)
+        sources = w.root.get_by_text("Instruction sources", exact=True)
+        if not sources.evaluate("(summary) => summary.parentElement.open"):
+            sources.click()
+        w.page.set_viewport_size(dict(width=1280, height=height))
+        w.page.mouse.move(1, 1)
+        w.page.evaluate("document.activeElement?.blur()")
+        preview.evaluate(
+            """(element, {phrase, before}) => {
+            const offset = element.textContent.indexOf(phrase)
+            const range = document.createRange()
+            range.setStart(element.firstChild, offset)
+            range.setEnd(element.firstChild, offset + phrase.length)
+            element.scrollTop = range.getBoundingClientRect().top - element.getBoundingClientRect().top - before
+        }""",
+            {"phrase": phrase, "before": 220 if correction else 120},
+        )
+        w.audit(name)
+        w.root.get_by_role("region", name="Prompt preview").screenshot(path=folder / (name + ".png"))
+
+    instruction_example("develop / review", "conflict", "keep_approval", "instruction-preview")
+    instruction_example(
+        "report / propose",
+        "approval_changed",
+        "The previous agreement could not be verified.",
+        "report-instruction-preview",
+        height=1150,
+    )
+    instruction_example(
+        "develop / develop",
+        "retry",
+        "/links/task · A report discussion needs an external task.",
+        "retry-instruction-preview",
+        height=1150,
+        correction="external",
+    )
+    w.nav("Pipelines")
     w.click("Open operation for develop")
     w.contains("develop / develop")
     capture("step")

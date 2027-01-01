@@ -1,3 +1,4 @@
+import { InstructionPreview } from './instruction-preview'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -805,6 +806,9 @@ function Captured({ row, events, target }) {
           </Button>
         )}
       </p>
+      {snapshot.workers && (
+        <CapturedInstructions row={row} snapshot={snapshot} />
+      )}
       {snapshot.instructions && (
         <details className="gl-graph-details">
           <summary>Project instructions</summary>
@@ -835,6 +839,22 @@ function Captured({ row, events, target }) {
         </details>
       ))}
     </div>
+  )
+}
+
+function CapturedInstructions({ row, snapshot }) {
+  const { go } = useApp()
+  const [visible, show] = useState(false)
+  const open = (group, key) => {
+    if (group === 'Project settings') go('Project', 'General')
+    else if (group === 'installation') go('Settings', { instruction: key })
+    else go('Workflow', { instructionSource: { group, key } })
+  }
+  return (
+    <details className="gl-graph-details" onToggle={(event) => show(event.currentTarget.open)}>
+      <summary>Review captured instructions</summary>
+      {visible && <InstructionPreview captured={snapshot} card={{ id: row.id, local: !row.source }} open={open} />}
+    </details>
   )
 }
 

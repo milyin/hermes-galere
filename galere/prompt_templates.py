@@ -1,6 +1,8 @@
 """Named instruction fragments. Callers select conditions and supply only declared facts."""
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,6 +12,20 @@ from .staff_actions import COMMANDS, COMMON, help_key
 from .store import Error, ValidationFailure, encode
 
 ROOT = Path(__file__).with_name("prompts")
+_rendered = ContextVar("galere_rendered_templates", default=None)
+
+
+@contextmanager
+def rendered_templates():
+    """Collect template names for source navigation. Never collect text or slot values."""
+    names = {}
+    token = _rendered.set(names)
+    try:
+        yield names
+    finally:
+        _rendered.reset(token)
+
+
 # This is a schema, independent of the installed wording. Each slot occurs once.
 STAFF = {"staff_chat": (), "staff_summary": (), "staff_mention": ("topic",)}
 
@@ -430,6 +446,8 @@ def render(texts, name, values=None, *, schema=PROJECT):
     result = TOKEN.sub(expand, text)
     if required:
         raise TemplateFailure(name, "Missing slot " + ", ".join(sorted(required)) + ".")
+    if (names := _rendered.get()) is not None:
+        names[name] = "installation" if schema is INSTALLATION or name == "ollama" else "project"
     return result
 
 
@@ -532,6 +550,10 @@ def installation(root=None):
         return texts
     except (OSError, Error):
         raise InvalidOverride(f"{STAFF_FILE} · Invalid or unreadable Staff configuration.") from None
+    return {**texts, **staff_overrides(edits)}
+
+
+def staff_overrides(edits):
     for name in edits:
         if name not in INSTALLATION:
             raise InvalidOverride(f"{STAFF_FILE} · Unknown Staff template.")
@@ -544,8 +566,7 @@ def installation(root=None):
             raise InvalidOverride(
                 f"{STAFF_FILE} · Invalid {name} template. Expected slots · {expected}."
             ) from None
-    texts.update(edits)
-    return texts
+    return edits
 
 
 def interactive(root):
@@ -579,17 +600,21 @@ def reserved_installation(context):
 
 def local_instructions(root):
     """Select the installation override at reservation. Never consult a project."""
-    from .logs import redact
-    from .safe_text import public
-
     try:
         text = (root / OLLAMA_FILE).read_text(encoding="utf-8").strip()
     except FileNotFoundError:
         text = (ROOT / OLLAMA_FILE).read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         raise Error(f"Cannot read {OLLAMA_FILE}. Check permissions and UTF-8 encoding.") from None
+    return {"ollama": standalone_text(text)}
+
+
+def standalone_text(text):
+    from .logs import redact
+    from .safe_text import public
+
     validate({"ollama": public(text)}, {"ollama": ()})
-    return {"ollama": redact(text)}
+    return redact(text)
 
 
 def local_system(context):
