@@ -12,8 +12,7 @@ from .usability import run_browser_tasks
 
 def scenarios(w):
     home = w.home
-    forge = Forge(lambda *args, **kw: None)
-    home.service.github = forge
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
     project = home.create(name="Portside")
     home.service.projects.pause(project, False)
     home.scheduler(None, True, 1)

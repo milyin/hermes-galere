@@ -772,6 +772,7 @@ class _CheckTransition:
     retained: dict | None = None
     problems: list | None = None
     drafts: tuple | None = None
+    blocking_findings: list | None = None
 
     @classmethod
     def request(cls, tx, row, review, destination, checked, links=None):
@@ -878,9 +879,12 @@ def _rejected(tx, row, run, reply):
     )
 
 
-def _retry(tx, row, run, reason, fault, *, approval_changed=False):
+def _retry(tx, row, run, reason, fault, *, approval_changed=False, blocking_findings=None):
     # Keep prior findings across failures, replacing only the correction for this attempt.
     feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)
+    if blocking_findings:
+        feedback["blocking_findings"] = blocking_findings
+        feedback.pop("fault")
     if approval_changed:
         feedback["approval_changed"] = True
     if fault.get("code") == "draft_delivery" and "reply_draft_delivery" not in run["context"].get(
@@ -928,6 +932,14 @@ def _restore_review(tx, row, review):
     # Intervening steps reset failures. Keep the original review's correction budget.
     cards.change(tx, row, failures=cfg.get("attempt", 1) - 1)
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
+
+
+def reopen_review_for_findings(tx, row, reason, findings):
+    review = _last_review(tx, row)
+    if review and review["metrics"].get("review_evidence"):
+        _restore_review(tx, row, review)
+        feedback = dict(protocol.turn_feedback(review["context"]), blocking_findings=findings)
+        cards.change(tx, row, failures=0, reason=reason, feedback=feedback)
 
 
 def request_scope_review(tx, row):
@@ -1019,12 +1031,18 @@ def checked_transition(store, apps, apply, *, github=None):
                     checked.code = exc.code
                 continue
         if checked.delivery:
-            from .manager import Manager
+            from .manager import BlockingReviewFindings, Manager
 
             card, generation, source, links, proposed = checked.delivery
+            receipts = (checked.review or {}).get("metrics", {}).get("review_evidence", {})
             try:
                 gh = github or GitHub(cfg, apps.grants(cfg, "GitHubManager"), apps.client)
                 manager = Manager(store, checked.project["id"], gh, cfg, apps=apps)
+            except Error:
+                if receipts:
+                    return None
+                continue
+            try:
                 checked.conflict, pulls = conflicts.find(manager, card, source, links)
                 if proposed and not checked.conflict:
                     row = manager.card(card)
@@ -1036,9 +1054,20 @@ def checked_transition(store, apps, apply, *, github=None):
                     if any(p["draft"] for p in checked.problems):
                         checked.drafts = manager, pulls
             except Error:
-                # An inaccessible PR cannot establish a conflict. The Manager
-                # still has to verify the complete delivery before confirmation.
-                continue
+                # CI and conflict checks can be retried after the transition.
+                pass
+            if not checked.conflict and receipts:
+                try:
+                    row = manager.card(card)
+                    if row["generation"] == generation and row["source"] == source:
+                        manager.check_review_findings(row, receipts)
+                except BlockingReviewFindings as exc:
+                    checked.error, checked.code = str(exc), "blocking_review_findings"
+                    checked.blocking_findings = exc.findings
+                    checked.drafts = None
+                except Error:
+                    # Leave the completion in place. Retry live evidence on the next tick.
+                    return None
 
 
 def _retain_approval(tx, row, proof):
@@ -1075,7 +1104,15 @@ def before_approval(tx, store, row, destination, checked, reason=""):
     _restore_review(tx, row, review)
     fault = {"field": "/status", "category": "evidence", "code": checked.code}
     failure(tx, store, review, {"raw": "", "metrics": {}}, fault, reason)
-    _retry(tx, row, review, reason, fault, approval_changed=approval_changed)
+    _retry(
+        tx,
+        row,
+        review,
+        reason,
+        fault,
+        approval_changed=approval_changed,
+        blocking_findings=checked.blocking_findings,
+    )
     return False
 
 
@@ -1984,6 +2021,7 @@ class Scheduler:
                 publications = (proof or reply["metrics"]).pop("published_lists", {})
                 fault = reply["metrics"].get("validation")
                 correction = None
+                blocking_findings = None
                 if not reason:
                     tx.execute("SAVEPOINT apply_reply")
                     try:
@@ -2013,6 +2051,7 @@ class Scheduler:
                                 return pending
                             if pending and pending.error:
                                 correction = review
+                                blocking_findings = pending.blocking_findings
                                 raise protocol.InvalidReply(
                                     "/status", pending.error, "evidence", code=pending.code
                                 )
@@ -2113,7 +2152,7 @@ class Scheduler:
                     if not fault:
                         code = "lost" if lost_reply else "interrupted"
                         fault = {"field": "/", "category": "execution", "code": code}
-                    _retry(tx, row, correction or run, reason, fault)
+                    _retry(tx, row, correction or run, reason, fault, blocking_findings=blocking_findings)
             if reason and state != "cancelled":
                 state = "failed"
             # A cancelled check or lost retry can complete without a supervisor.

@@ -5,11 +5,15 @@ identities inferred from the text. Keep the original discussions for judgment.
 """
 
 import re
+from collections import defaultdict
+from datetime import datetime
+from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
 
 from . import steps
-from .github import canonical, digest, reference, signed_by
+from .config import selected_app
+from .github import actor, canonical, digest, edited, reference, signed_by
 from .store import Error
 
 INITIAL = "## Prerequisites"
@@ -20,12 +24,32 @@ HTML = re.compile(r"<!--|<(?:pre|code|blockquote|script|style|textarea)\b", re.I
 INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
 BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
+FINDING = re.compile(r"Blocking finding (\S+) ([0-9a-f]{40})", re.I)
+DISPOSITION = "Finding addressed {} — "
+DISPOSITION_LINE = re.compile(DISPOSITION.format(r"(\S+)") + r"(\S.*)")
+FINDING_SIGNATURE = re.compile(r"(\S+) \S+\+\w+, [^,]+, [^,]+, [^,]+")
 
 
-def _lines(item):
+class _Details(HTMLParser):
+    """Track collapsible logs even when Markdown splits them into several blocks."""
+
+    depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "details":
+            self.depth += 1
+
+    def handle_endtag(self, tag):
+        if tag == "details" and self.depth:
+            self.depth -= 1
+
+
+def _lines(item, *, skip_html=False):
     """Keep exact source text for signatures and links, using CommonMark for block boundaries."""
     body = (item.get("body") or "").replace("\r\n", "\n").replace("\r", "\n")
     examples = set()
+    details = _Details() if skip_html else None
+    log_start = None
     for token in BLOCKS.parse(body):
         if token.level >= BLOCKS.options["maxNesting"] - 1:
             # Beyond the parser's nesting limit we cannot establish visibility.
@@ -33,17 +57,28 @@ def _lines(item):
         if token.type in {"blockquote_open", "fence", "code_block"}:
             examples.update(range(*token.map))
         elif token.type == "html_block" and token.map[0] not in examples:
-            # Raw HTML has its own visibility rules, even for apparent fences.
-            return None
+            if details is None:
+                # Raw HTML has its own visibility rules, even for apparent fences.
+                return None
+            start, end = token.map
+            examples.update(range(start, end))
+            details.feed(token.content)
+            if details.depth and log_start is None:
+                log_start = start
+            elif not details.depth and log_start is not None:
+                examples.update(range(log_start, end))
+                log_start = None
 
     lines = []
     for index, line in enumerate(body.split("\n")):
         line = line.rstrip()
-        if index in examples:
+        if index in examples or (log_start is not None and index >= log_start):
             # A hidden block must not join two fragments of a declaration.
             lines.append("#")
         elif HTML.search(INLINE_CODE.sub("", line)):
-            return None
+            if not skip_html:
+                return None
+            lines.append("#")
         elif line:
             lines.append(line)
     return lines
@@ -188,6 +223,11 @@ def delivery_references(cfg, source, links, pulls, developer, heads, *, stack_ba
     return result
 
 
+def review_revision(note, head):
+    """Capture the timestamp of the authenticated review body."""
+    return dict(head=head, review=note["html_url"], review_digest=digest(note), review_at=edited(note))
+
+
 def review_reference(cfg, pull, note, reviewer):
     """Identify a signed review of this head. Its meaning and freshness are separate checks."""
     url = _url(cfg, pull["html_url"], "pull")
@@ -217,4 +257,112 @@ def review_reference(cfg, pull, note, reviewer):
         )
     if not matches:
         raise Error("Expected a review on this PR and head")
-    return dict(head=head, review=link, review_digest=digest(note))
+    return review_revision(note, head)
+
+
+def _published_by(note, repo, signature, runs):
+    """Honor the publishing turn's App after rotation. A later post needs its own authority."""
+    try:
+        created = datetime.fromisoformat(note.get("created_at") or "")
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        return False
+    posted = created.timestamp()
+    return any(
+        run["config"]["signature"] == signature
+        and signed_by(note, run["config"], repo)
+        and int(run["start"]) <= posted
+        and (run["finish"] is None or posted <= run["finish"])
+        for run in runs
+    )
+
+
+def review_publication(record):
+    """Keep the authenticated time with the permalink and digest when copying review evidence."""
+    return {key: record[key] for key in ("review", "review_digest", "review_at") if key in record}
+
+
+def _review_dispositions(cfg, pulls, receipts, review_runs, excluded):
+    """Read dispositions from intact receipts for each current delivery revision."""
+    dispositions = {}
+    for url, receipt in receipts.items():
+        head = receipt["head"]
+        if (pull := pulls.get(url)) is None or pull["head"]["sha"] != head:
+            continue
+        pinned = defaultdict(list)
+        pinned[receipt["review"]].append((receipt, None))
+        for run in review_runs:
+            prior = run["metrics"].get("review_evidence", {}).get(url)
+            if prior and prior["head"] == head and prior["review"] not in excluded:
+                pinned[prior["review"]].append((prior, run["config"]))
+        repo = reference(cfg, url, "pull")[0]["name"]
+        for note in pull["comments_log"] + pull["reviews"]:
+            if (
+                not (candidates := pinned.get(note["html_url"]))
+                or note.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}
+                or actor(note) == cfg["operator"].casefold()
+                or note.get("commit_id") not in (None, head)
+            ):
+                continue
+            observed = digest(note)
+            # Legacy receipts have no saved timestamp. Creation or submission is
+            # the conservative bound. A live edit cannot renew the same bytes.
+            original = note.get("submitted_at") or note.get("created_at") or ""
+            times = [
+                record.get("review_at", original)
+                for record, signer in candidates
+                if observed == record["review_digest"] and (signer is None or signed_by(note, signer, repo))
+            ]
+            if not times:
+                continue
+            authenticated = min(times)
+            for line in _lines(note, skip_html=True) or []:
+                if match := DISPOSITION_LINE.fullmatch(line):
+                    key = (url, match[1].casefold())
+                    dispositions[key] = max(dispositions.get(key, ""), authenticated)
+    return dispositions
+
+
+def open_review_findings(cfg, issue, pulls, receipts, publishing_runs, review_runs, excluded):
+    """Find explicit blockers for reviewed deliveries whose pinned receipts lack a disposition."""
+    heads = {
+        (url.casefold(), pull["head"]["sha"].lower()): url for url, pull in pulls.items() if url in receipts
+    }
+    if not heads:
+        return []
+    dispositions = _review_dispositions(cfg, pulls, receipts, review_runs, excluded)
+    pending = set()
+    operator = cfg["operator"].casefold()
+    planners = {name for name, worker in cfg.get("workers", {}).items() if worker.get("role") == "Architect"}
+    planners.update(job["agent"] for job in cfg.get("schedules", {}).values() if job["assignment"] == "plan")
+    for discussion in (issue, *pulls.values()):
+        source = discussion["html_url"]
+        repo = reference(cfg, source)[0]
+        authors = {name: selected_app(cfg, repo, name)["slug"].casefold() + "[bot]" for name in planners}
+        conversation = re.compile(re.escape(source) + r"#issuecomment-[1-9][0-9]*", re.I)
+        for note in discussion["comments_log"]:
+            link = note["html_url"]
+            author = actor(note)
+            if not conversation.fullmatch(link):
+                continue
+            lines = _lines(note, skip_html=True)
+            if not lines:
+                continue
+            signature = FINDING_SIGNATURE.fullmatch(lines[-1])
+            observed = edited(note)
+            for line in lines:
+                match = FINDING.fullmatch(line)
+                url = heads.get((match[1].casefold(), match[2].lower())) if match else None
+                if not url or (observed and dispositions.get((url, link.casefold()), "") > observed):
+                    continue
+                if author != operator and (
+                    not signature
+                    or (
+                        authors.get(signature[1]) != author
+                        and not _published_by(note, repo["name"], lines[-1], publishing_runs)
+                    )
+                ):
+                    break
+                pending.add((url, link))
+    return sorted(pending)

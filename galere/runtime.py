@@ -32,6 +32,7 @@ from . import (
     profiles,
     prompts,
     protocol,
+    publications,
     reassessment,
     reports,
     roadmap,
@@ -378,7 +379,7 @@ def _review_receipt(run, result, reviews):
     pulls = {}
     for url, old in previous["pulls"].items():
         fresh = reviews[url]
-        resolution = {key: fresh[key] for key in ("head", "review", "review_digest")}
+        resolution = dict(publications.review_publication(fresh), head=fresh["head"])
         if (
             not fresh["published"]
             or not fresh["task_revision"]
@@ -398,7 +399,7 @@ def _review_receipt(run, result, reviews):
             resolution["pushed_at"] = fresh["pushed_at"]
         record = dict(old, approved_head=old.get("approved_head", old["head"]), **resolution)
         if "review" in old:
-            prior = {key: old[key] for key in ("head", "review", "review_digest")}
+            prior = dict(publications.review_publication(old), head=old["head"])
             record["prior_reviews"] = [*old.get("prior_reviews", []), prior]
         pulls[url] = record
     receipt["retained"] = dict(previous, pulls=pulls, conflict_run=conflict["run"], conflict_review=run["id"])

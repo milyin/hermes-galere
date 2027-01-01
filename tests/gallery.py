@@ -771,7 +771,7 @@ def issue_wait(w, folder):
 
 def approval_reply(w, folder, *, proposal):
     home = w.home
-    home.service.github = forge = Forge(lambda *args, **kw: None)
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
     project = home.create(name="Portside")
     home.service.projects.pause(project, False)
     home.scheduler(None, True, 1)

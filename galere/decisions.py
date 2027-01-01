@@ -174,6 +174,7 @@ def _deliveries(case, operator):
     if (
         not pulls
         or case["review"].keys() != pulls.keys()
+        or case.get("blocking_findings")
         or case["issue"]["state"] != "open"
         or any(
             proof["task_revision"] != roadmap.scope_revision(case["issue"])

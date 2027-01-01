@@ -1455,7 +1455,7 @@ def cards_and_sessions(w):
     w.home.engine.dispatch()
     assert w.home.pending[0]["worker"] == "Developer"
     source = w.home.pending[0]["context"]["source"]
-    w.home.service.github = forge = Forge(lambda *args, **kw: None)
+    w.home.engine.github = w.home.service.github = forge = Forge(lambda *args, **kw: None)
     pull = source.replace("/issues/", "/pull/")
     forge.open(source)
     forge.publish(w.home.pending[0], pull, source)
