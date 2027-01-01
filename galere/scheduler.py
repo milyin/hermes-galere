@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1745,11 +1746,13 @@ class Scheduler:
                     if isinstance(run, (staff_models.QuotaRoute, ForumRequest)):
                         # The newest occurrence stays due until it has a
                         # decision. Earlier misses are already recorded.
-                        return run
+                        break
                 due = following
             if gap:
                 tx.event("schedule.gap", project, job=name, start=timer["due"], finish=tx.at - 86400)
-            tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
+            if due != timer["due"]:
+                tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
+                timer["due"] = due
             return run
 
         return self._schedule_admission(reserve, deferred=deferred, worker_quota=worker_quota)
@@ -2222,15 +2225,24 @@ class Scheduler:
                 "DELETE FROM options WHERE name GLOB 'merge-proposal-*' AND json_extract(settings,'$.at')<=?",
                 tx.at - 86400,
             )
-            # A slow launch or account poll must not age this check's misses
-            # out of a short observation window.
+            # A slow launch can span several windows. Check the peak in any
+            # one window since pulse entry without combining distant misses.
             since = tx.at if checked_at is None else checked_at
-            cursor = max(since - limits["miss_minutes"] * 60, tx.option("counted-through", 0))
-            count = tx.one(
-                """SELECT count(*) AS n FROM occurrences WHERE at>? AND
-                 ((outcome='skipped' AND reason NOT IN ('paused','codex_quota','codex_priority')) OR outcome='failed')""",
+            window = limits["miss_minutes"] * 60
+            cursor = max(since - window, tx.option("counted-through", 0))
+            count = 0
+            recent = deque()
+            for hit in tx.execute(
+                """SELECT at FROM occurrences WHERE at>? AND at<=? AND
+                   ((outcome='skipped' AND reason NOT IN ('paused','codex_quota','codex_priority'))
+                    OR outcome='failed') ORDER BY at""",
                 cursor,
-            )["n"]
+                tx.at,
+            ):
+                while recent and recent[0] <= hit["at"] - window:
+                    recent.popleft()
+                recent.append(hit["at"])
+                count = max(count, len(recent))
             if count >= limits["miss_limit"]:
                 incident(tx, None, f"{count} missed or failed occurrences across services", repair=True)
                 tx.set_option("counted-through", tx.at)

@@ -667,6 +667,27 @@ def test_paced_timers_count_real_misses_within_a_one_minute_window(tmp_path, mon
         assert tx.option("counted-through") == lab.now()
 
 
+@pytest.mark.parametrize("second,escalate", [(119, True), (120, False), (180, False)])
+def test_paced_timers_keep_the_configured_miss_window_during_slow_checks(tmp_path, second, escalate):
+    lab = paced_lab(tmp_path)
+    lab.operator("settings", settings=dict(codex_allowance_percent=100, miss_minutes=1, miss_limit=2))
+    with lab.store.transaction() as tx:
+        for at in (60, second):
+            tx.execute(
+                "INSERT INTO occurrences VALUES(?,?,?,?,?,?)",
+                lab.project,
+                "scan",
+                lab.epoch + at,
+                "skipped",
+                "memory",
+                None,
+            )
+    lab.t = 185
+    lab.engine.health(checked_at=lab.epoch + 119)
+    with lab.store.transaction(read=True) as tx:
+        assert bool(tx.option("counted-through")) == escalate
+
+
 def test_priority_lapses_after_an_unclaimed_worker_fails_to_launch(tmp_path, monkeypatch):
     lab = paced_lab(tmp_path, jobs={"work": dict(agent="Reviewer", cron="* * * * *")})
     launch = lab.start
@@ -737,8 +758,10 @@ def test_priority_only_competes_for_the_same_quota(tmp_path, monkeypatch, accoun
         assert stats["occurrences"][-1]["reason"] == "codex_priority"
 
 
-def test_priority_includes_worker_schedule_edited_while_dispatching(tmp_path, monkeypatch):
+@pytest.mark.parametrize("late", [0, 60])
+def test_priority_includes_worker_schedule_edited_while_dispatching(tmp_path, monkeypatch, late):
     lab = paced_lab(tmp_path, jobs={"second": dict(agent="GitHubManager", cron="* * * * *")})
+    lab.t += late
     monkeypatch.setattr(
         lab.engine,
         "dispatch",
@@ -747,7 +770,12 @@ def test_priority_includes_worker_schedule_edited_while_dispatching(tmp_path, mo
     lab.engine.start_work()
     assert lab.active("Reviewer") and len(lab.pending) == 1
     with lab.store.transaction(read=True) as tx:
-        assert tx.one("SELECT reason FROM occurrences WHERE job='scan'")["reason"] == "codex_priority"
+        assert (
+            tx.one("SELECT reason FROM occurrences WHERE job='scan' AND at=?", tx.at)["reason"]
+            == "codex_priority"
+        )
+        if late:
+            assert tx.one("SELECT count(*) n FROM occurrences WHERE reason='missed'")["n"] == 2
 
 
 def test_paced_scan_yields_to_a_forum_reply_queued_during_the_reading(tmp_path, monkeypatch):
