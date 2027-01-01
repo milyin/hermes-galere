@@ -241,12 +241,14 @@ def _profile_uses_codex(directory, requested):
         model = load_config().get("model")
         model = model if isinstance(model, dict) else {}
         default = model.get("default") or model.get("model")
-        if isinstance(default, dict) and not model.get("provider"):
+        nested = ""
+        if isinstance(default, dict):
             from hermes_cli.config import split_model_config_default
 
-            _, provider = split_model_config_default(default)
-            model = dict(model, provider=provider)
-        provider = (requested or model.get("provider") or "").strip().lower()
+            _, nested = split_model_config_default(default)
+        # Hermes chat gives a structured default's provider precedence over
+        # the profile's merged provider, but never over --provider.
+        provider = (requested or nested or model.get("provider") or "").strip().lower()
         if not provider:
             from agent.secret_scope import get_secret_str
 

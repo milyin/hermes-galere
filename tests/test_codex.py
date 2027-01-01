@@ -755,7 +755,30 @@ def test_priority_only_competes_for_the_same_quota(tmp_path, monkeypatch, accoun
     stats = lab.service.read("stats", {})
     assert "cli-account" not in repr(stats) and "another-account" not in repr(stats)
     if not lab.pending:
-        assert stats["occurrences"][-1]["reason"] == "codex_priority"
+        expected = "codex_quota" if account == "cli-account" else "codex_priority"
+        assert stats["occurrences"][-1]["reason"] == expected
+
+
+@pytest.mark.parametrize("account", ["same", "other", None])
+@pytest.mark.parametrize("weekly", ["missing", "expired", "unknown_duration"])
+def test_paced_staff_keep_all_windows_for_a_confirmed_shared_account(tmp_path, monkeypatch, account, weekly):
+    lab = paced_lab(tmp_path)
+    short = dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)
+    long = dict(remaining=10, minutes=10080, resets_at=lab.now() + 302400)
+    cli = codex.Quota(dict(primary=short, secondary=long), "same")
+    lab.engine.sample(quotas={"codex": cli.windows})
+    windows = {"primary": short}
+    if weekly == "expired":
+        windows["secondary"] = dict(long, resets_at=lab.now())
+    if weekly == "unknown_duration":
+        windows["secondary"] = dict(remaining=10, resets_at=long["resets_at"])
+    monkeypatch.setattr(staff_models, "codex_quota", lambda route: codex.Quota(windows, account))
+    lab.engine.start_work(worker_quota=cli)
+    assert bool(lab.pending) == (account != "same")
+    if account == "same":
+        with lab.store.transaction(read=True) as tx:
+            details = tx.one("SELECT details FROM events WHERE kind='admission.refused'")["details"]
+            assert details["reason"] == "codex_quota" and details["quota_window"] == "secondary"
 
 
 @pytest.mark.parametrize("late", [0, 60])

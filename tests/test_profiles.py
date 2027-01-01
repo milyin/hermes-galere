@@ -421,6 +421,17 @@ def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, monkey
     routes.load_config.return_value = {"model": {"default": structured}}
     assert paced("")
     split.assert_called_once_with(structured)
+    resolve.return_value = "openai-api"
+    routes.load_config.return_value = {"model": {"default": structured, "provider": "auto"}}
+    assert paced("")
+    assert not paced("openai-api")
+    assert not paced("auto")
+    split.return_value = ("model", "openai-api")
+    routes.load_config.return_value = {
+        "model": {"default": {"provider": "openai-api", "model": "model"}, "provider": "openai-codex"}
+    }
+    assert not paced("")
+    assert paced("openai-codex")
     routes.load_config.return_value = {"model": {"provider": "openai-api"}}
     assert not paced("")
     assert paced("openai-codex")

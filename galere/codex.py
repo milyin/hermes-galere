@@ -364,8 +364,10 @@ class Quota:
     windows: dict
     account: str | None = field(default=None, repr=False)
 
-    def shared_with(self, other):
-        return not (self.account and other and other.account) or self.account == other.account
+    def same_account(self, other) -> bool | None:
+        if not (self.account and other and other.account):
+            return None
+        return self.account == other.account
 
 
 def quota(store):

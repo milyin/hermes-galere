@@ -625,7 +625,7 @@ class CodexCheck:
     # the shared pulse reading, including during an operator wake-up.
     profile_windows: dict | None = None
     priority: WorkerPriority | None = None
-    separate_account: bool = False
+    same_account: bool | None = None
 
 
 WORKER_CODEX = CodexCheck()
@@ -657,11 +657,12 @@ def quota_refusal(tx, limits, check=WORKER_CODEX):
             if threshold is not None:
                 yield key, 100 - window["remaining"], threshold
 
-    # Prefer the actual login. Fall back only if it has no usable window,
-    # so we never combine limits from different accounts.
+    # A profile can report just the short window. For a confirmed match,
+    # preserve every valid Worker limit, even if Hermes omits the weekly one.
+    # For unknown identities use a single source, preferring the Staff login.
     measured = list(readings(check.profile_windows, tx.at))
-    if not measured and not check.separate_account:
-        measured = list(readings(metrics.get("quotas", {}).get("codex"), at))
+    if check.same_account or (check.same_account is None and not measured):
+        measured.extend(readings(metrics.get("quotas", {}).get("codex"), at))
     for key, used, threshold in measured:
         if used >= threshold:
             return dict(
@@ -1376,9 +1377,9 @@ class Scheduler:
             metrics = self.probe()
             check = None
             if report:
-                shared = report.shared_with(worker_quota)
-                priority = WorkerPriority(self.store, metrics) if shared and not manual else None
-                check = CodexCheck(report.windows, priority, separate_account=not shared)
+                same = report.same_account(worker_quota)
+                priority = WorkerPriority(self.store, metrics) if same is not False and not manual else None
+                check = CodexCheck(report.windows, priority, same_account=same)
             checked = StaffCheck(route, check)
         if manual:
             raise Error("The Staff provider changed during admission. Refresh and try again.")
