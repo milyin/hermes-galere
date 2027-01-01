@@ -3,6 +3,7 @@
 import json
 import sys
 import time
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -175,10 +176,10 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
         with store.transaction() as tx:
             tx.execute("UPDATE runs SET handled=1")
 
-    scheduler = Mock()
-    scheduler.reconcile.side_effect = reconcile
-    scheduler.timers.side_effect = lambda checked_at: events.append("timers")
-    scheduler.deliver_forum.side_effect = lambda: events.append("repair")
+    scheduler = runtime.Scheduler(store, Mock())
+    scheduler.reconcile = reconcile
+    scheduler.plan_changes = lambda: events.append("timers")
+    scheduler.deliver_forum = lambda: events.append("repair")
 
     def refresh(*args):
         events.append("refresh")
@@ -353,6 +354,56 @@ def test_staff_models_scoped_live_and_filtered(reasoning, setup_profiles, monkey
     reads.clear()
     assert app.read("staff_models", dict(project=project))["profiles"] == {gm: None}
     assert reads == [tmp_path]
+
+
+def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, monkeypatch, tmp_path):
+    store, _, _, manager = managed
+    directory = tmp_path / "profiles" / manager["name"]
+    scope = Mock(return_value=nullcontext())
+    requested = Mock(return_value="chatgpt")
+    resolve = Mock(return_value="openai-codex")
+    monkeypatch.setitem(sys.modules, "agent.runtime_scope", SimpleNamespace(bind_profile_scope=scope))
+    monkeypatch.setitem(sys.modules, "hermes_cli.auth", SimpleNamespace(resolve_provider=resolve))
+    routes = SimpleNamespace(resolve_requested_provider=requested, load_config=Mock(return_value={}))
+    monkeypatch.setitem(sys.modules, "hermes_cli.runtime_provider", routes)
+    aliases = {"chatgpt": "openai-codex"}
+    models = SimpleNamespace(normalize_provider=lambda name: aliases.get(name, name))
+    monkeypatch.setitem(sys.modules, "hermes_cli.models", models)
+    with store.transaction(read=True) as tx:
+
+        def paced(override):
+            return staff_models.uses_codex(tx, manager["project"], manager["role"], override)
+
+        assert not paced("openai-api")
+        scope.assert_not_called()
+        assert paced("")
+        scope.assert_called_once_with(directory, hydrate_secrets=False)
+        requested.assert_called_once_with("")
+        resolve.assert_not_called()
+        requested.return_value = "auto"
+        local = {"base_url": "http://localhost:11434/v1"}
+        routes.load_config.return_value = {"model": local}
+        routes.uses_local_endpoint = Mock(return_value=True)
+        assert not paced("")
+        routes.uses_local_endpoint.assert_called_once_with(local)
+        del routes.uses_local_endpoint
+        routes._LOCAL_BYPASS_CLOUD_HOSTS = ("openai.com",)
+        routes.base_url_host_matches = Mock(return_value=False)
+        assert not paced("auto")
+        resolve.assert_not_called()
+        routes.load_config.return_value = {}
+        assert paced("auto")
+        requested.assert_called_with("auto")
+        resolve.assert_called_once_with("auto")
+        requested.return_value = "openai-api"
+        assert not paced("")
+        assert paced("openai-codex")
+        requested.side_effect = ValueError("private profile data")
+        assert not paced("")
+        (directory / "plugins/galere").unlink()
+        scope.reset_mock()
+        assert not paced("")
+        scope.assert_not_called()
 
 
 def test_profile_seed_terminal_change_and_explicit_reconciliation(reasoning, managed, monkeypatch, tmp_path):

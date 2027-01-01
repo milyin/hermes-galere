@@ -128,6 +128,7 @@ export function skipReason(reason) {
     cpu: 'CPU usage reached the installation limit.',
     cpu_temperature: 'CPU temperature reached the installation limit.',
     codex_quota: 'Codex usage reached the current allowance. Check Shared statistics in Stats.',
+    codex_priority: 'Codex Workers had priority. This check can run at its next scheduled time.',
   }
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason
 }

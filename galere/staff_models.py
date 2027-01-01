@@ -201,6 +201,70 @@ def read_selection(directory, *, custom=False):
     return current
 
 
+def _codex_provider(provider):
+    # Hermes aliases such as chatgpt use the subscription. A model name alone
+    # cannot distinguish it from the separately billed OpenAI API.
+    try:
+        from hermes_cli.models import normalize_provider
+    except ImportError:
+        return provider.lower() == "openai-codex"
+    return normalize_provider(provider) == "openai-codex"
+
+
+def _auto_uses_local_endpoint():
+    # Inspect the route only. Resolving a full runtime may open a credential
+    # pool, refresh a login or send a request to a local model server.
+    from hermes_cli.runtime_provider import load_config
+
+    model = load_config().get("model")
+    if not isinstance(model, dict) or not model.get("base_url"):
+        return False
+    try:
+        from hermes_cli.runtime_provider import uses_local_endpoint
+    except ImportError:
+        # Hermes 1.0.7 implements this check inline in _local_endpoint_bypass.
+        from hermes_cli.runtime_provider import _LOCAL_BYPASS_CLOUD_HOSTS, base_url_host_matches
+
+        return str(model.get("provider") or "").strip().lower() in ("", "auto") and not any(
+            base_url_host_matches(model["base_url"], host) for host in _LOCAL_BYPASS_CLOUD_HOSTS
+        )
+    return uses_local_endpoint(model)
+
+
+def _profile_uses_codex(directory, requested):
+    # Resolve in the same profile as Hermes chat. Keep expanded settings private:
+    # the WebApp's read_selection deliberately hides environment substitutions.
+    from agent.runtime_scope import bind_profile_scope
+    from hermes_cli.auth import resolve_provider
+    from hermes_cli.runtime_provider import resolve_requested_provider
+
+    with bind_profile_scope(directory, hydrate_secrets=False):
+        provider = resolve_requested_provider(requested)
+        if provider == "auto":
+            if _auto_uses_local_endpoint():
+                return False
+            provider = resolve_provider(provider)
+        return _codex_provider(provider)
+
+
+def uses_codex(tx, project, role, provider):
+    """Return only the quota decision, never the resolved profile settings."""
+    if provider and provider.lower() != "auto":
+        return _codex_provider(provider)
+    row = tx.one("SELECT * FROM profiles WHERE project=? AND role=? AND managed=1", project, role)
+    if not row:
+        return False
+    directory = host.home(tx) / "profiles" / row["name"]
+    try:
+        if not profiles.is_managed(tx, directory, row) or (directory / "config.yaml").is_symlink():
+            return False
+        return _profile_uses_codex(directory, provider)
+    except Exception:
+        # An unavailable provider cannot confirm a shared quota. Do not expose
+        # configuration errors or prevent other schedules from running.
+        return False
+
+
 def inspect(store, project):
     """Read only the two registered roles in the selected scope, outside overview polling."""
     root = host.home(store)

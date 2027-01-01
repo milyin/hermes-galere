@@ -1,4 +1,4 @@
-const GALERE_BUILD = "2120dcfc40802d25";
+const GALERE_BUILD = "f35a6acacf274eed";
 // main.jsx
 import React24, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef14, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -182,7 +182,8 @@ function skipReason(reason) {
     workspace_unavailable: "Check the project scratch directory, mount and write permissions on the gateway.",
     cpu: "CPU usage reached the installation limit.",
     cpu_temperature: "CPU temperature reached the installation limit.",
-    codex_quota: "Codex usage reached the current allowance. Check Shared statistics in Stats."
+    codex_quota: "Codex usage reached the current allowance. Check Shared statistics in Stats.",
+    codex_priority: "Codex Workers had priority. This check can run at its next scheduled time."
   };
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason;
 }
@@ -5178,6 +5179,7 @@ var titles = {
 };
 function reasonLabel(reason) {
   if (reason === "codex_quota") return "Codex quota allowance reached";
+  if (reason === "codex_priority") return "Codex Workers had priority";
   if (reason === "workspace_disk") return "Low free space on the project scratch disk";
   if (reason === "workspace_unavailable") return "Project scratch directory unavailable";
   return reason === "cpu" ? "CPU" : String(reason);
@@ -9297,7 +9299,7 @@ var limits = {
     "Codex quota allowance (%)",
     0,
     null,
-    "At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped."
+    "Workers get priority over routine Staff checks on the same Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off."
   ],
   retries: [
     "Resend attempts",
@@ -9310,7 +9312,7 @@ var limits = {
     "Misses before repair",
     2,
     null,
-    "Skipped or failed jobs across services. Pauses and Codex quota waits are excluded."
+    "Skipped or failed jobs across services. Pauses and waits for Codex quota or Worker priority are excluded."
   ],
   miss_minutes: [
     "Count misses over (minutes)",

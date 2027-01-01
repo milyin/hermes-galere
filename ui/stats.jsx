@@ -67,6 +67,7 @@ const titles = {
 }
 function reasonLabel(reason) {
   if (reason === 'codex_quota') return 'Codex quota allowance reached'
+  if (reason === 'codex_priority') return 'Codex Workers had priority'
   if (reason === 'workspace_disk') return 'Low free space on the project scratch disk'
   if (reason === 'workspace_unavailable') return 'Project scratch directory unavailable'
   return reason === 'cpu' ? 'CPU' : String(reason)

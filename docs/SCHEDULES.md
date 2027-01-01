@@ -67,13 +67,17 @@ To spread Codex use over time, set [**Codex quota allowance (%)**](images/machin
 
 For example, after one day of a seven-day window, suppose you have used 10%. An allowance of 100% permits about 14.29% by then, so the weekly check passes. At 50% the threshold is about 7.14%, so the Worker waits. Values above 100% let you use quota earlier. They do not increase the provider’s quota.
 
-The gateway polls once per scheduler check. Between checks, **Run now** and card starts use the latest reading and the current time. A missing reading, unknown duration or missing or expired reset time skips that window’s check. Active turns can finish, and several starts can share a reading, so usage can exceed the line. Waiting cards keep their place without occupying slots. Scheduled occurrences and **Run now** requests are skipped. Other harnesses and Staff can still start.
+Codex Workers, scheduled GitHub Manager scans and scheduled Technician checks share the same allowance when Staff use the ChatGPT or Codex subscription (`openai-codex`). Galère checks the Staff provider override first. For a blank or `auto` selection, Hermes resolves the provider in the managed profile. Galère uses the installation’s Codex quota reading even if only Staff use Codex. Other providers, Forum replies and local repair reviews can still start.
+
+When pacing is on and Galère has a valid reading, Codex Workers across all projects have priority over routine Staff schedules. Galère skips an automatic check if a Codex Worker has just started on that reading or an eligible Codex turn is waiting for a slot. **Stats → Runs and skips** shows **Codex Workers had priority**. With a fresh reading and no waiting work, a scan can run alongside an active Worker. **Run now** still checks the allowance and can request a turn directly.
+
+The gateway polls once per scheduler check. Between checks, **Run now** and card starts use the latest reading and the current time. A missing reading, unknown duration or missing or expired reset time skips that window’s check. Active turns can finish, and several starts can share a reading, so usage can exceed the line. Waiting cards keep their place without occupying slots. **Stats → Runs and skips** shows quota waits for schedules and **Run now** requests. Galère checks again at the next scheduled time. It does not replay skipped scans.
 
 A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, local checkouts and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
 An explicit Codex policy rejection stops a card immediately. Galère alerts the operator in Forum and skips automatic resends. [Check the rejection and recover any published work](CARDS.md#retry-park-restart-or-delete) before proceeding.
 
-Galère counts scheduled failures and skips across services, excluding pauses and Codex quota waits. By default six misses in 60 minutes trigger a [Repair Service](TEAM.md#repair-service) incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.
+Galère counts scheduled failures and skips across services, excluding pauses and waits for Codex quota or Worker priority. By default six misses in 60 minutes trigger a [Repair Service](TEAM.md#repair-service) incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.
 
 ## Activity and Stats
 

@@ -29,7 +29,7 @@ def test_scratch_draft_save_and_start(tmp_path, monkeypatch):
     assert lab.service.read("check_scratch", {"project_scratch_directory": str(root)}) == {"ok": True}
     revision = change(lab, lambda cfg: cfg.update(project_scratch_directory=str(root)))
     root.rmdir()
-    lab.engine.timers()
+    lab.engine.start_work()
     with pytest.raises(Error, match="mounted"):
         lab.operator("resume", revision=revision)
     assert lab.service.read("overview", {})["project"]["paused"]

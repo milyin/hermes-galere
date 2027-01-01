@@ -755,6 +755,23 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         return raw
 
 
+def _codex_staff_configured(tx):
+    # A project may use Copilot or Ollama for every Worker and still schedule
+    # intake through a Codex profile. Disabled project jobs also support Run now.
+    limits = settings(tx)
+    if limits["technician"]["enabled"] and staff_models.uses_codex(
+        tx, "", "Technician", limits["staff"]["Technician"]["provider"]
+    ):
+        return True
+    managers = tx.all("""
+        SELECT id, json_extract(config,'$.staff.GitHubManager.provider') AS provider
+        FROM projects WHERE removed IS NULL AND EXISTS (
+            SELECT 1 FROM json_each(config,'$.schedules') j
+            WHERE json_extract(j.value,'$.agent')='GitHubManager'
+        )""")
+    return any(staff_models.uses_codex(tx, row["id"], "GitHubManager", row["provider"]) for row in managers)
+
+
 def _quotas(store):
     # All projects share the gateway account. Never hold a transaction during CLI I/O.
     with store.transaction(read=True) as tx:
@@ -765,8 +782,8 @@ def _quotas(store):
             SELECT 1 FROM workflows f JOIN projects p ON p.id=f.project, json_each(f.payload, '$.workers') w
             WHERE p.removed IS NULL AND json_extract(w.value, '$.harness')='codex' LIMIT 1
         """)
-    if not configured:
-        return {}
+        if not configured and not _codex_staff_configured(tx):
+            return {}
     try:
         return {"codex": codex.quota(store)}
     except Exception:
@@ -801,13 +818,7 @@ def pulse(store):
                     diagnostics.step("Record machine and quota readings before admission")
                     scheduler.sample(quotas=_quotas(store))
                 diagnostics.step("Check machine limits, schedules and health")
-                scheduler.timers(checked_at=checked_at)
-                scheduler.health()
-                diagnostics.step("Deliver outstanding Forum mentions")
-                scheduler.deliver_forum()
-                scheduler.review_repairs()
-                diagnostics.step("Dispatch eligible work and prune old logs")
-                scheduler.dispatch()
+                scheduler.start_work(checked_at=checked_at)
                 if not pace_codex:
                     # Avoid delaying starts for optional network telemetry.
                     diagnostics.step("Record machine and quota readings")
