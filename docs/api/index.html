@@ -237,7 +237,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>delivery_ci</code></td>
-<td><code>card</code>. Read current GitHub delivery heads. Each entry includes <code>pull</code>, <code>url</code>, <code>head</code>, nullable <code>draft</code>, <code>state</code> and any <code>problems</code> with name, state and link. A failed lookup gives <code>Unknown</code> or <code>{&quot;unavailable&quot;:true}</code> for the whole request.</td>
+<td><code>card</code>. Read current GitHub delivery heads. Each entry includes <code>pull</code>, <code>url</code>, <code>head</code>, destination <code>branch</code>, nullable <code>draft</code>, <code>state</code> and any <code>problems</code> with name, state and link. A queued third-party suite with no jobs can carry an <code>empty_suite</code> object with <code>id</code>, <code>app</code> and <code>updated_at</code>. An operator designation adds <code>marked_dormant</code>. When fresh evidence permits it, the suite has state <code>dormant</code>. A failed lookup gives <code>Unknown</code> or <code>{&quot;unavailable&quot;:true}</code> for the whole request.</td>
 </tr>
 <tr>
 <td><code>detail</code></td>
@@ -543,6 +543,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>While <code>detail.ci_choice</code> is true at approval or in the queue, pass <code>generation</code>, <code>decision_revision</code> and <code>ignore_failed_ci</code> as <code>true</code>, <code>false</code> or <code>null</code> to inherit. The <code>detail</code> response includes this override and <code>project_ignore_failed_ci</code>. Wait for any active merge attempt to finish before changing the override.</td>
 </tr>
 <tr>
+<td><code>card.dormant_suite</code></td>
+<td>Pass <code>generation</code> and <code>decision_revision</code> from <code>detail</code> when no merge attempt is running. To confirm a dormant suite while <code>detail.ci_choice</code> is true, use <code>dormant: true</code>, pass <code>url</code>, <code>head</code> and <code>branch</code> from <code>delivery_ci</code>, and use the selected problem’s <code>empty_suite</code> as <code>suite</code>. To withdraw during approval, between merge attempts or on a blocked merge card, use <code>dormant: false</code> and select the entry from <code>detail.dormant_suites</code>. Pass its <code>url</code>, <code>head</code> and <code>branch</code>, and use its <code>id</code>, <code>app</code> and <code>updated_at</code> as <code>suite</code>. Withdrawal uses the saved entry and works even when live CI data is unavailable. After a change, refresh <code>detail</code> for the latest decision revision.</td>
+</tr>
+<tr>
 <td><code>card.track</code></td>
 <td><code>project</code>, <code>card</code>. Convert an idle, open GitHub card with the <code>umbrella</code> label and no operator agreement into an umbrella card. Preserves its ID and history. Releases checkouts and withdraws the previous approval request.</td>
 </tr>
@@ -592,7 +596,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
-<p>For both controls, refresh <code>detail</code> after a transition and let the operator confirm any new choice. For example, an earlier <code>card.ci</code> request with <code>{&quot;generation&quot;:1,&quot;ignore_failed_ci&quot;:true}</code> now requires <code>{&quot;generation&quot;:1,&quot;decision_revision&quot;:4,&quot;ignore_failed_ci&quot;:true}</code> if the displayed revision is 4. A delayed request cannot mark the next decision read or change its CI setting, even if the PR URL and generation stay the same.</p>
+<p>For these decision controls, refresh <code>detail</code> after a transition and let the operator confirm any new choice. For example, an earlier <code>card.ci</code> request with <code>{&quot;generation&quot;:1,&quot;ignore_failed_ci&quot;:true}</code> now requires <code>{&quot;generation&quot;:1,&quot;decision_revision&quot;:4,&quot;ignore_failed_ci&quot;:true}</code> if the displayed revision is 4. A delayed request cannot mark the next decision read or change its CI setting, even if the PR URL and generation stay the same.</p>
 <p>If <code>card.park</code>, <code>card.restart</code> or <code>card.delete</code> reports a saved result or a running Ollama background command, the action did not take effect. Retry after the scheduler collects the reply and the card’s commands exit.</p>
 <h3 id="coding-tool-checks">Coding tool checks<a class="permalink" href="#coding-tool-checks" aria-label="Link to Coding tool checks">#</a></h3>
 <p>A single-tool <code>check_tools</code> result includes <code>model</code>, <code>approval: &quot;never&quot;</code> and <code>access</code> (<code>dangerFullAccess</code> for <a href="/hermes-galere/docs/setup/#how-codex-runs">Codex</a>, <code>allow-all</code> for <a href="/hermes-galere/docs/setup/#how-copilot-runs">Copilot</a>). Both CLIs return <code>models</code>, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is <code>{&quot;harnesses&quot;:{&quot;codex&quot;:{…},&quot;copilot&quot;:{…}}}</code>.</p>
