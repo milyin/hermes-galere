@@ -20,6 +20,7 @@ from croniter import croniter
 from . import (
     cards,
     ci,
+    codex,
     conflicts,
     diagnostics,
     forum,
@@ -621,11 +622,11 @@ class WorkerPriority:
 
 @dataclass(frozen=True)
 class CodexCheck:
-    # Only scheduled Staff can have a separate managed login. Workers use
-    # the shared pulse reading, including during an operator wake-up.
-    profile_windows: dict | None = None
+    # Keep only numeric readings here, never account identifiers. Workers
+    # use the shared pulse reading, including during an operator wake-up.
+    sources: tuple[dict, ...] = ()
     priority: WorkerPriority | None = None
-    same_account: bool | None = None
+    fallback_to_sample: bool = True
 
 
 WORKER_CODEX = CodexCheck()
@@ -657,12 +658,9 @@ def quota_refusal(tx, limits, check=WORKER_CODEX):
             if threshold is not None:
                 yield key, 100 - window["remaining"], threshold
 
-    # A profile can report just the short window. For a confirmed match,
-    # preserve every valid Worker limit, even if Hermes omits the weekly one.
-    # For unknown identities use a single source, preferring the Staff login.
-    measured = list(readings(check.profile_windows, tx.at))
-    if check.same_account or (check.same_account is None and not measured):
-        measured.extend(readings(metrics.get("quotas", {}).get("codex"), at))
+    measured = [reading for source in check.sources for reading in readings(source, tx.at)]
+    if not measured and check.fallback_to_sample:
+        measured = list(readings(metrics.get("quotas", {}).get("codex"), at))
     for key, used, threshold in measured:
         if used >= threshold:
             return dict(
@@ -1374,12 +1372,19 @@ class Scheduler:
             if paced and not manual and deferred is None:
                 return route
             report = staff_models.codex_quota(route) if paced else None
+            # Run now has no pulse to supply the CLI login. Compare the
+            # current reports without storing identity in the sample.
+            if manual and report and report.account:
+                worker_quota = codex.quota(self.store)
             metrics = self.probe()
             check = None
             if report:
                 same = report.same_account(worker_quota)
                 priority = WorkerPriority(self.store, metrics) if same is not False and not manual else None
-                check = CodexCheck(report.windows, priority, same_account=same)
+                # Hermes may report only the short window. Keep all valid
+                # limits on a confirmed match, including CLI-only windows.
+                sources = (report.windows, worker_quota.windows) if same else (report.windows,)
+                check = CodexCheck(sources, priority, fallback_to_sample=same is None)
             checked = StaffCheck(route, check)
         if manual:
             raise Error("The Staff provider changed during admission. Refresh and try again.")

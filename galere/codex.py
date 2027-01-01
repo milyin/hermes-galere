@@ -372,11 +372,16 @@ class Quota:
 
 def quota(store):
     """Read the default Codex bucket without opening a thread."""
-    with _probe(store, 5) as (client, _):
-        client.initialize()
-        reply = client.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})
-    limits = (reply.get("rateLimitsByLimitId") or {}).get("codex") or reply["rateLimits"]
-    return quota_report(limits, reply.get("accountId"))
+    try:
+        with _probe(store, 5) as (client, _):
+            client.initialize()
+            reply = client.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})
+        limits = (reply.get("rateLimitsByLimitId") or {}).get("codex") or reply["rateLimits"]
+        return quota_report(limits, reply.get("accountId"))
+    except Exception:
+        # Optional telemetry can be unavailable, including for a Staff-only
+        # installation with no Codex CLI. Keep independent Hermes readings.
+        return Quota({})
 
 
 def quota_report(limits, account, *, hermes=False):

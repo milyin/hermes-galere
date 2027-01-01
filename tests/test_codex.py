@@ -761,20 +761,33 @@ def test_priority_only_competes_for_the_same_quota(tmp_path, monkeypatch, accoun
 
 @pytest.mark.parametrize("account", ["same", "other", None])
 @pytest.mark.parametrize("weekly", ["missing", "expired", "unknown_duration"])
-def test_paced_staff_keep_all_windows_for_a_confirmed_shared_account(tmp_path, monkeypatch, account, weekly):
+@pytest.mark.parametrize("mode", ["schedule", "manual", "before_first_poll"])
+def test_paced_staff_keep_all_windows_for_a_confirmed_shared_account(
+    tmp_path, monkeypatch, account, weekly, mode
+):
     lab = paced_lab(tmp_path)
     short = dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)
     long = dict(remaining=10, minutes=10080, resets_at=lab.now() + 302400)
     cli = codex.Quota(dict(primary=short, secondary=long), "same")
-    lab.engine.sample(quotas={"codex": cli.windows})
+    if mode == "before_first_poll":
+        with lab.store.transaction() as tx:
+            tx.execute("DELETE FROM samples")
+    else:
+        lab.engine.sample(quotas={"codex": cli.windows})
     windows = {"primary": short}
     if weekly == "expired":
         windows["secondary"] = dict(long, resets_at=lab.now())
     if weekly == "unknown_duration":
         windows["secondary"] = dict(remaining=10, resets_at=long["resets_at"])
     monkeypatch.setattr(staff_models, "codex_quota", lambda route: codex.Quota(windows, account))
-    lab.engine.start_work(worker_quota=cli)
+    probe = Mock(return_value=cli)
+    monkeypatch.setattr(codex, "quota", probe)
+    if mode == "schedule":
+        lab.engine.start_work(worker_quota=cli)
+    else:
+        lab.engine.now(lab.project, "scan")
     assert bool(lab.pending) == (account != "same")
+    assert probe.call_count == int(mode != "schedule" and account is not None)
     if account == "same":
         with lab.store.transaction(read=True) as tx:
             details = tx.one("SELECT details FROM events WHERE kind='admission.refused'")["details"]
@@ -1007,6 +1020,8 @@ def test_staff_pacing_reads_hermes_login_with_no_cli_or_a_different_login(
     lab = paced_lab(tmp_path)
     window = dict(remaining=cli_remaining, minutes=300, resets_at=lab.now() + 9000)
     lab.engine.sample(quotas={"codex": {"primary": window} if cli_remaining is not None else {}})
+    cli = codex.Quota({"primary": window}, "other") if cli_remaining is not None else codex.Quota({})
+    monkeypatch.setattr(codex, "quota", lambda store: cli)
     monkeypatch.setattr(staff_models.profiles, "is_managed", lambda tx, folder, row: row == lab.profile)
     scope = Mock(return_value=nullcontext())
     monkeypatch.setitem(sys.modules, "agent.runtime_scope", SimpleNamespace(bind_profile_scope=scope))

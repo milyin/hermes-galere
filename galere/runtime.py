@@ -784,12 +784,7 @@ def _codex_quota(store):
         routes = [] if configured else list(_scheduled_staff_routes(tx))
     if not configured and not any(map(staff_models.uses_codex, routes)):
         return None
-    try:
-        return codex.quota(store)
-    except Exception:
-        # Optional telemetry must never prevent dispatch. Providers without
-        # account limits and missed polls both leave a gap in the series.
-        return codex.Quota({})
+    return codex.quota(store)
 
 
 def _sample(scheduler):
