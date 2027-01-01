@@ -45,9 +45,6 @@ PYTHON = {
         "interactive",
         "reserved_installation",
         "installed",
-        "FollowUp.__init__",
-        "FollowUp.installation_instruction",
-        "FollowUp.__str__",
         "failure",
         "refusal",
     ),
@@ -96,7 +93,6 @@ PYTHON = {
 COMPOSERS = {
     "galere/ollama_prompts.py": ("components",),
     "galere/ollama_shell.py": ("tool",),
-    "galere/prompt_templates.py": ("FollowUp.installation_instruction",),
     "galere/prompts.py": ("worker", "staff", "staff_chat"),
     "galere/protocol.py": ("schedule", "correction", "operation_instructions"),
     "galere/staff.py": ("tool_schema", "action_help"),
@@ -197,17 +193,51 @@ def _model_entries(tree):
                     yield node
 
 
-def _staff_follow_ups(tree):
-    # These typed refusals present their fact to Staff alongside scoped guidance.
-    # Include calls with no fact so adding one later also requires review.
-    names = {"FollowUp", "AgreementFollowUp"}
+def _imports(module, tree):
+    aliases = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        target = node.func
-        if isinstance(target, ast.Name) and target.id in names:
-            yield node
-        elif isinstance(target, ast.Attribute) and target.attr in names:
+        if isinstance(node, ast.ImportFrom):
+            package = module.split(".")[: -node.level] if node.level else []
+            prefix = [*package, *([node.module] if node.module else [])]
+            for name in node.names:
+                aliases[name.asname or name.name] = ".".join([*prefix, name.name])
+        elif isinstance(node, ast.Import):
+            for name in node.names:
+                if name.asname:
+                    aliases[name.asname] = name.name
+                else:
+                    root = name.name.split(".")[0]
+                    aliases[root] = root
+    return aliases
+
+
+def _reference(node, module, aliases):
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id, f"{module}.{node.id}")
+    if isinstance(node, ast.Attribute):
+        head = _reference(node.value, module, aliases)
+        if head:
+            return f"{head}.{node.attr}"
+    return None
+
+
+def _follow_up_types(trees, aliases):
+    bases = {
+        f"{module}.{node.name}": {_reference(base, module, aliases[module]) for base in node.bases}
+        for module, tree in trees.items()
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+    }
+    types = {"galere.prompt_templates.FollowUp"}
+    while derived := {name for name, parents in bases.items() if parents & types} - types:
+        types.update(derived)
+    return types
+
+
+def _staff_follow_ups(tree, module, aliases, types):
+    # A constructor can introduce a model-visible fact even when the renderer is unchanged.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _reference(node.func, module, aliases) in types:
             yield node
 
 
@@ -229,27 +259,44 @@ def _digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def surfaces(root=ROOT, *, overrides=None):
-    """Return locations and executable shapes without importing a plugin or opening a store."""
+def _inventory(root, overrides):
+    """Inspect executable shapes without importing a plugin or opening a store."""
     overrides = overrides or {}
     result = {}
+    literal_problems = []
     paths = sorted(
         set(PYTHON) | {path.relative_to(root).as_posix() for path in (root / "galere").rglob("*.py")}
     )
-    for path in paths:
+    modules = {path: path.removesuffix(".py").replace("/", ".") for path in paths}
+    trees = {}
+    for path, module in modules.items():
         source = overrides.get(path) if path in overrides else (root / path).read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=path)
+        trees[module] = ast.parse(source, filename=path)
+    aliases = {module: _imports(module, tree) for module, tree in trees.items()}
+    types = _follow_up_types(trees, aliases)
+    for path, module in modules.items():
+        tree = trees[module]
         definitions = dict(_definitions(tree.body))
-        for name in PYTHON.get(path, ()):
+        members = {name for name in definitions if "." in name and f"{module}.{name.split('.')[0]}" in types}
+        for name in sorted(set(PYTHON.get(path, ())) | members):
             if name in definitions:
                 node = definitions[name]
                 result[path, name] = (node.lineno, _tree(node))
-        for name, scan in (
-            ("classified feedback", _feedback_edges),
-            ("model entry", _model_entries),
-            ("Staff follow-up", _staff_follow_ups),
+
+        composers = set(COMPOSERS.get(path, ())) | {
+            name for name in members if name.endswith((".installation_instruction", ".__str__"))
+        }
+        for name in sorted(composers & definitions.keys()):
+            for literal in _executable_strings(definitions[name]):
+                if not STRUCTURE.fullmatch(literal.value):
+                    literal_problems.append(f"{path}:{literal.lineno} · literal in {name}")
+
+        for name, entries in (
+            ("classified feedback", _feedback_edges(tree)),
+            ("model entry", _model_entries(tree)),
+            ("Staff follow-up", _staff_follow_ups(tree, module, aliases[module], types)),
         ):
-            edges = list(scan(tree))
+            edges = list(entries)
             if edges:
                 # The order of independent routes in a file is immaterial.
                 result[path, name] = (
@@ -267,37 +314,23 @@ def surfaces(root=ROOT, *, overrides=None):
                     source.count("\n", 0, first) + 1,
                     [line for line in lines if line and not line.startswith("//")],
                 )
-    return result
+    return result, literal_problems
 
 
 def reviewed(root=ROOT, *, overrides=None):
-    return {
-        f"{path} · {name}": _digest(shape)
-        for (path, name), (_, shape) in surfaces(root, overrides=overrides).items()
-    }
-
-
-def prose(root=ROOT, *, overrides=None):
-    overrides = overrides or {}
-    for path, names in COMPOSERS.items():
-        source = overrides.get(path) if path in overrides else (root / path).read_text(encoding="utf-8")
-        definitions = dict(_definitions(ast.parse(source, filename=path).body))
-        for name in names:
-            if name in definitions:
-                for literal in _executable_strings(definitions[name]):
-                    if not STRUCTURE.fullmatch(literal.value):
-                        yield f"{path}:{literal.lineno} · literal in {name}"
+    shapes, _ = _inventory(root, overrides)
+    return {f"{path} · {name}": _digest(shape) for (path, name), (_, shape) in shapes.items()}
 
 
 def problems(root=ROOT, *, overrides=None):
     expected = json.loads(REVIEWED.read_text(encoding="utf-8"))
-    actual = surfaces(root, overrides=overrides)
+    actual, literal_problems = _inventory(root, overrides)
     for (path, name), (line, shape) in actual.items():
         if expected.pop(f"{path} · {name}", None) != _digest(shape):
             yield f"{path}:{line} · {name}"
     for name in expected:
         yield f"{name} · missing"
-    yield from prose(root, overrides=overrides)
+    yield from literal_problems
 
 
 if __name__ == "__main__":

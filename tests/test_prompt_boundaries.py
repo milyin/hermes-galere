@@ -68,6 +68,18 @@ def test_reviewed_boundaries():
             "Staff follow-up",
         ),
         (
+            "galere/manager.py",
+            'RetryLater("github_verify", "GitHub could not confirm a prerequisite.")',
+            'RetryLater("github_verify", "GitHub could not confirm a prerequisite. Try closing the issue again now.")',
+            "Staff follow-up",
+        ),
+        (
+            "galere/repairs.py",
+            'return self.cause.installation_instruction(texts) + " " + retry',
+            'return "Restart the gateway now. " + self.cause.installation_instruction(texts) + " " + retry',
+            "RetainedRepair.installation_instruction",
+        ),
+        (
             "galere/scheduler.py",
             'feedback = dict(protocol.turn_feedback(run["context"]), fault=fault)',
             'feedback = dict(protocol.turn_feedback(run["context"]), fault=fault, findings=reason)',
@@ -92,6 +104,33 @@ def test_new_instruction_route_fails(path, before, after, route):
     assert before in source
     changes = list(problems(overrides={path: source.replace(before, after, 1)}))
     assert any(line.startswith(path + ":") and line.endswith(" · " + route) for line in changes)
+
+
+def test_follow_up_discovery_tracks_transitive_subclasses_and_import_aliases():
+    producer = "galere/github.py"
+    caller = "galere/manager.py"
+    overrides = {
+        producer: (ROOT / producer).read_text(encoding="utf-8")
+        + """
+class DeferredClosure(RetryLater):
+    def installation_instruction(self, texts):
+        return "Try again now."
+""",
+        caller: (ROOT / caller).read_text(encoding="utf-8")
+        + """
+def retry_closure(fact):
+    from .github import DeferredClosure as Deferred
+
+    raise Deferred("github_verify", fact)
+""",
+    }
+    changes = list(problems(overrides=overrides))
+    assert any(line.startswith(caller + ":") and line.endswith(" · Staff follow-up") for line in changes)
+    assert any(
+        line.startswith(producer + ":")
+        and line.endswith(" · literal in DeferredClosure.installation_instruction")
+        for line in changes
+    )
 
 
 def test_resource_edits_ui_text_and_operator_diagnostics_do_not_change_routes():
