@@ -888,6 +888,43 @@ def test_paced_profile_not_polled_for_a_missed_or_consumed_timer(tmp_path, monke
     assert not lab.pending
 
 
+def test_paced_slow_profile_polls_leave_unread_timers_due_and_reach_health(tmp_path, monkeypatch):
+    # All eight profiles have an eligible occurrence in this pulse. Simulate
+    # slow independent reads without making any network requests.
+    config = dict(
+        schedules={"scan": dict(agent="GitHubManager", cron="* * * * *")},
+        staff={"GitHubManager": {"provider": "openai-codex"}, "ProjectManager": {}},
+    )
+    lab = Lab(tmp_path, **config)
+    for i in range(7):
+        lab.service.projects.create(project(name=f"Project {i}", **config), paused=False)
+    lab.operator("settings", settings=dict(codex_allowance_percent=100))
+    lab.t = 60
+    due = lab.now()
+    window = dict(remaining=10, minutes=300, resets_at=due + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+
+    def slow(route):
+        lab.t += 15
+        return codex.Quota({})
+
+    monkeypatch.setattr(staff_models, "codex_quota", slow)
+    health = Mock(wraps=lab.engine.health)
+    monkeypatch.setattr(lab.engine, "health", health)
+    lab.engine.start_work(checked_at=due - 15)
+    health.assert_called_once()
+    assert lab.now() - (due - 15) <= 60
+    with lab.store.transaction(read=True) as tx:
+        waiting = {r["project"] for r in tx.all("SELECT project FROM schedules WHERE due=?", due)}
+        decided = {r["project"] for r in tx.all("SELECT project FROM occurrences WHERE at=?", due)}
+        assert waiting and decided and waiting.isdisjoint(decided) and len(waiting | decided) == 8
+    monkeypatch.setattr(staff_models, "codex_quota", lambda route: codex.Quota({}))
+    lab.engine.start_work()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM schedules WHERE due=?", due)
+        assert tx.one("SELECT count(*) n FROM occurrences WHERE at=? AND reason='codex_quota'", due)["n"] == 8
+
+
 def test_priority_leaves_unrelated_providers_on_time_during_slow_dispatch(tmp_path, monkeypatch):
     lab = paced_lab(tmp_path)
     change(lab, lambda cfg: cfg["staff"]["GitHubManager"].update(provider="openai"))

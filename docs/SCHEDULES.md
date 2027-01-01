@@ -73,6 +73,8 @@ When pacing is on and Galère has a valid reading, Codex Workers across all proj
 
 The gateway polls the Codex CLI once per scheduler check for the shared statistics and Worker starts. When a scheduled Staff turn or **Run now** request is ready to start, Galère also checks usage through the managed Hermes profile. **Run now** checks the CLI directly when Hermes identifies the account. Quota checks do not start a model turn.
 
+To leave time for health checks before Hermes stops the scheduler process, Galère starts routine profile checks during the first minute of each scheduler pass. If several checks are slow, the remaining schedules stay due. Galère considers them oldest first on the next pass, using the usual rules for missed occurrences.
+
 Galère compares account IDs in memory during the scheduler check. It saves only the numeric quota windows from the CLI. When the IDs match, all valid limits from both readings apply. For example, a short window reported by Hermes cannot cancel a weekly limit reported by the CLI. Different accounts follow their own usage. If either ID is unavailable, Galère gives Workers priority and uses the Hermes reading, falling back to the CLI when Hermes has no usable window.
 
 A missing reading, unknown duration or missing or expired reset time skips that window’s check. Active turns can finish, and several starts can share a reading, so usage can exceed the line. Waiting cards keep their place without occupying slots. **Stats → Runs and skips** shows quota waits for schedules and **Run now** requests. Galère checks again at the next scheduled time. It does not replay skipped scans.

@@ -1710,7 +1710,13 @@ class Scheduler:
         self.dispatch()
         # A routine scan shares the account across projects. Give ordinary
         # dispatch first use of the reading, regardless of cron or project order.
+        # The managed Hermes pulse has a 100 s timeout. Start optional profile
+        # reads only in its first minute, leaving time for an in-flight call
+        # and health checks. Unread timers remain due, oldest first.
+        deadline = checked_at + 60
         for timer, route in background:
+            if self.store.now() >= deadline:
+                break
             self._timer(timer, cutoff, deferred=route, worker_quota=worker_quota)
         self.health(checked_at=checked_at)
 
