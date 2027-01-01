@@ -292,6 +292,22 @@ def test_manager_requires_the_registered_project_suffix(managed):
     reload.assert_not_called()
 
 
+@pytest.mark.parametrize("invalid", ["invalid/name", 42])
+def test_staff_quota_ignores_invalid_profile_ownership_without_holding_up_other_profiles(managed, invalid):
+    store, reload, repair, manager = managed
+    with store.transaction() as tx:
+        tx.set_option("profile-suffix-" + manager["project"], invalid)
+        route = staff_models.quota_route(tx, manager["project"], manager["role"], "openai-codex")
+        assert route.directory is None
+        assert not host.owns_profile_name(tx, manager)
+    assert staff_models.uses_codex(route) and not staff_models.codex_quota(route).windows
+    profiles.refresh_idle(store)
+    reload.assert_called_once()
+    with store.transaction(read=True) as tx:
+        assert tx.option("profile-build-" + repair["name"]) == BUILD
+        assert tx.option("profile-build-" + manager["name"]) == OLD
+
+
 @pytest.fixture
 def reasoning(monkeypatch):
     monkeypatch.setattr(staff_models, "_resolve", resolve_reasoning)
