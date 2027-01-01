@@ -25,6 +25,7 @@ from galere import (
     updates,
     workspace,
 )
+from galere.github import Unavailable
 from galere.manager import Manager
 from galere.prompts import signature
 from galere.scheduler import complete
@@ -34,7 +35,18 @@ from .browser_engine import add_browser_options, browser_target
 from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .stats_browser import check_quota_polling
-from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
+from .test_ci import (
+    OTHER,
+    REPO,
+    SECOND,
+    Actions,
+    action,
+    completed_suite,
+    dormant_suite,
+    resource,
+    suite,
+    suite_job,
+)
 from .token_stats_browser import forum_turns, standalone
 from .update_browser import scenarios as overview_recovery
 from .usability import browser
@@ -438,6 +450,46 @@ def delivery_ci(w, folder):
     w.audit("delivery-ci-phone")
     w.close()
     w.page.set_viewport_size(dict(width=1280, height=1000))
+    failed = api.checks[SECOND]
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    w.click("View card")
+    w.field("Failed CI at merge").select_option("false")
+    mark = dialog.get_by_role("button", name="Mark suite dormant · CodSpeed suite #42")
+    expect(mark).to_be_enabled()
+    mark.focus()
+    w.page.keyboard.press("Enter")
+    confirmation = w.dialog("Mark suite dormant")
+    expect(confirmation).to_contain_text("from an inactive integration")
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    restore = dialog.get_by_role("button", name="Wait for suite · Suite #42")
+    expect(restore).to_be_visible()
+    expect(dialog.get_by_text("CI · Passed", exact=True)).to_have_count(2)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("dormant-check-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "dormant-check-suite.png")
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    w.close()
+    w.click("Refresh")
+    w.click("View card")
+    expect(dialog).to_contain_text("CI · Unknown")
+    expect(restore).to_be_enabled()
+    expect(mark).to_have_count(0)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("dormant-suite-listing-outage")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "dormant-suite-listing-outage.png")
+    restore.click()
+    expect(restore).to_have_count(0)
+    api.suites[SECOND] = suites
+    w.close()
+    w.click("Refresh")
+    w.click("View card")
+    expect(mark).to_be_visible()
+    expect(dialog).to_contain_text("CI · Pending")
+    api.suites[SECOND] = []
+    api.checks[SECOND] = failed
+    w.close()
     w.nav("Project")
     policy = w.field("Ignore failed CI by default when merging")
     expect(policy).not_to_be_checked()
@@ -472,6 +524,60 @@ def delivery_ci(w, folder):
     w.page.evaluate("document.activeElement?.blur()")
     w.audit("delivery-rework")
     dialog.screenshot(path=folder / "delivery-rework.png")
+    w.close()
+
+    api.suites[REPO] = []
+    api.checks[REPO][0].pop("check_suite")
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    for url in (PR, OTHER):
+        forge.report(home.pending[0], url)
+    home.finish("accept")
+    manager.reconcile()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(mark).to_be_enabled()
+    mark.click()
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    expect(restore).to_be_visible()
+    for url in (PR, OTHER):
+        forge.approve(url=url)
+    manager.confirm(dict(card=card))
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(dialog).to_contain_text("CI · Unknown")
+    expect(restore).to_be_enabled()
+    restore.click()
+    expect(restore).to_have_count(0)
+    api.suites[SECOND] = suites
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(mark).to_be_enabled()
+    mark.click()
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    expect(restore).to_be_visible()
+    with home.store.transaction("supervisor") as tx:
+        cards.advance(tx, tx.card(card), "blocked", reason="Cannot verify CI for the consumer.")
+    api.rules[SECOND] = Unavailable("Cannot read destination rules.")
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(restore).to_be_enabled()
+    expect(dialog).to_contain_text("CI · Unknown")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("blocked-dormant-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "blocked-dormant-suite.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("blocked-dormant-suite-phone")
+    restore.click()
+    expect(restore).to_have_count(0)
+    expect(dialog).to_contain_text("CI · Pending")
+    with home.store.transaction(read=True) as tx:
+        assert tx.card(card)["phase"] == "blocked"
     assert not w.failures
 
 

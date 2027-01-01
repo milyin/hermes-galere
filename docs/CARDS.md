@@ -338,7 +338,19 @@ If the queue returns work for failed CI, the Developer receives the failing PR, 
 
 In project settings the operator can enable **Ignore failed CI by default when merging**. Use **Require passing CI** on a card to enforce checks even in that project. The queue checks all outstanding revisions before preparation and again before each publication. Neither override bypasses approvals, branch protection or the queue’s own tests. Galère does not diagnose or rerun failed jobs.
 
-**What if CI hasn’t started?** A pending check defers the attempt for 30 seconds without consuming a retry. This includes a GitHub check suite waiting to start its first job. Follow the suite link to the PR’s checks page. If Lint fails while another suite is pending, the card shows **Failed** and links to both results. **Ignore failures** waives the Lint failure. The queue still waits for the suite. **Unknown** blocks publication until GitHub returns complete results. **No checks** means GitHub returned no suites, check runs or commit statuses for this revision.
+**What if CI hasn’t started?** A pending check defers the attempt for 30 seconds without consuming a retry. This includes a GitHub check suite waiting to start its first job. Follow the suite link to the PR’s checks page. If Lint fails while another suite is pending, the card shows **Failed** and links to both results. **Ignore failures** waives the Lint failure. The queue still waits for the suite. **Unknown** blocks publication until GitHub returns complete results. **No checks** means there are no suites, runs or commit statuses to evaluate for this revision. A dormant suite is still listed separately.
+
+**What if an inactive integration leaves a suite queued?** In **Pull requests**, choose **Mark suite dormant** while the card awaits approval or between merge attempts. For example, use it after confirming that a leftover CodSpeed suite with zero jobs belongs to an integration that will do no work for this PR. A queued suite with zero jobs can still be waiting for its first job, so check the integration before confirming. Choose **Wait for suite** to withdraw the designation.
+
+Galère verifies the suite again when you confirm. If GitHub shows a newer suite update, refresh CI before confirming it. The designation covers one suite on one PR revision and destination. The queue checks its jobs and active destination requirements before publishing, including rules that require Code Quality analysis. A required check with no confirmed provider or unreadable CI or branch rules can still hold a delivery.
+
+![The card shows a dormant CodSpeed suite and the control to resume waiting for it](images/dormant-check-suite.png)
+
+**Wait for suite** uses the saved designation, so it remains available during approval and between merge attempts even when GitHub’s suite listing is unavailable. If CI verification exhausts its retries, withdraw the designation on the blocked card and use **Retry step** to have the queue read CI again.
+
+![An approval card offers to withdraw a saved designation during a GitHub suite listing outage](images/dormant-suite-listing-outage.png)
+
+![A blocked card offers to withdraw the saved suite designation while CI is unknown](images/blocked-dormant-suite.png)
 
 **What if GitHub reports a failed suite but only shows passing jobs?** The card links to the failed suite on the PR checks page and flags the incomplete results. The queue checks each completed suite against its own latest jobs. It retries an incomplete lookup under either policy. Once the results agree, the current CI policy applies.
 
