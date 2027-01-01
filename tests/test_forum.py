@@ -2,14 +2,19 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from unittest.mock import Mock
 
 import pytest
 
-from galere import api, documents, forum, host, prompts, staff
+from galere import api, channel, documents, forum, host, owner, prompt_templates, prompts, staff
+from galere.config import settings
+from galere.manager import Manager
 from galere.scheduler import complete, slots
 from galere.store import Error
 
 from .fake import ISSUE, Lab, project
+from .test_cards import change
 
 
 def member(lab, role, scope=""):
@@ -372,7 +377,7 @@ def test_recurring_failure_keeps_one_open_discussion_and_all_run_records(tmp_pat
 
     def fail_intake():
         lab.t += 600
-        lab.engine.timers()
+        lab.engine.start_work()
         run = lab.active("GitHubManager")
         lab.pending.pop(run["request"])
         complete(lab.store, run["request"], error=reason)
@@ -623,8 +628,6 @@ def test_malformed_filters_and_references_are_refused_in_both_interfaces(tmp_pat
 
 
 def test_project_staff_prompts_match_chat_and_forum_and_keep_extra_guidance(tmp_path, monkeypatch):
-    from .test_cards import change
-
     lab = Lab(tmp_path)
     actor = member(lab, "ProjectManager", lab.project)
 
@@ -646,3 +649,727 @@ def test_project_staff_prompts_match_chat_and_forum_and_keep_extra_guidance(tmp_
     tech = member(lab, "Technician")
     monkeypatch.setattr(host, "installation", lambda: (lab.store, tech.profile))
     assert "Forum policy" not in staff.context()["context"]
+
+
+def install_overrides(lab, **edits):
+    path = lab.store.root / prompt_templates.STAFF_FILE
+    path.write_text(json.dumps(edits))
+
+
+def manager_text(version):
+    return dict(
+        staff_assignment=version + " scope {{name}} @{{operator}}",
+        staff_chat=version + " chat",
+        staff_summary=version + " summary",
+        staff_mention=version + " topic {{topic}}",
+        staff_project=version + " facts {{project}}",
+        github_commands=version + " commands {{commands}}",
+        github_query=version + " query {{label}}",
+        github_help_intake=version + " intake",
+        project_help_label=version + " label",
+    )
+
+
+@pytest.mark.parametrize("role,action", [("ProjectManager", "label"), ("GitHubManager", "intake")])
+def test_two_projects_chat_mention_and_help(tmp_path, monkeypatch, role, action):
+    lab = Lab(tmp_path)
+    monkeypatch.setattr(host, "configure_profile", Mock())
+
+    def customize(cfg, version):
+        cfg["base_prompts"].update({role: version + " policy", "forum": version + " Forum"})
+        cfg["staff"][role]["prompt"] = version + " addition"
+        cfg["prompt_templates"].update(manager_text(version))
+
+    change(lab, lambda cfg: customize(cfg, "First"))
+    second = project(name="Another", **documents.seed())
+    customize(second, "Second")
+    other = lab.service.projects.create(second, paused=False)
+    first = member(lab, role, lab.project).profile
+    second = member(lab, role, other).profile
+    install_overrides(lab, staff_chat="Service chat", help_cards="Shared before")
+    topic = lab.operator("forum.create", title="Question", body="Private request", mentions=[role])
+    lab.engine.tick()
+    ident = lab.active(role)["id"]
+    change(lab, lambda cfg: customize(cfg, "Revised"))
+    install_overrides(lab, staff_chat="Revised service", help_cards="Shared after")
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(ident)
+    commands = {"demo/project": "gh {{label}}"} if role == "GitHubManager" else None
+    text = prompts.staff(run, github_commands=commands)
+    for part in ("policy", "Forum", "addition", "topic " + topic, "summary", "facts"):
+        assert text.count("First " + part) == 1
+    assert "First query" not in text and "First chat" not in text and "Private request" not in text
+    assert "Second" not in text and "Revised" not in text
+    if commands:
+        assert "First commands demo/project  gh {{label}}" in text
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, first))
+    assert staff.context(user_message=text) is None
+    monkeypatch.setenv("GALERE_STAFF_RUN", ident)
+    assert staff.context() is None
+    help = lab.service.staff(first, "help", {})
+    assert help["first_read"] == {"action": "forum.read", "data": {"topic": topic}}
+    assert help["actions"][action] == "First " + action
+    assert help["actions"]["cards"] == "Shared before"
+    assert lab.service.staff(second, "help", {})["actions"][action] == "Second " + action
+    monkeypatch.delenv("GALERE_STAFF_RUN")
+    for profile, version, name in [(first, "Revised", "Test"), (second, "Second", "Another")]:
+        monkeypatch.setattr(host, "installation", lambda: (lab.store, profile))
+        chat = staff.context(user_message=text if profile == second else "New question")["context"]
+        for part in ("policy", "Forum", "addition", "chat", "scope " + name + " @operator"):
+            assert chat.count(version + " " + part) == 1
+        assert "summary" not in chat and "service" not in chat and "First" not in chat
+        actions = lab.service.staff(profile, "help", {})["actions"]
+        assert actions[action] == version + " " + action and actions["cards"] == "Shared after"
+        assert "prepare" not in actions
+
+
+@pytest.mark.parametrize("role", ["Technician", "RepairService"])
+def test_installation_chat_mention_and_registered_tool(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    profile = member(lab, role).profile
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, profile))
+
+    def edit(version):
+        install_overrides(
+            lab,
+            **{role: version + " role"},
+            staff_chat=version + " chat",
+            staff_summary=version + " summary",
+            staff_mention=version + " topic {{topic}}",
+            forum=version + " policy",
+            repair_postponed=version + " postponed",
+            technician_help_health=version + " diagnostics",
+            repair_help_health=version + " incidents",
+            tool_description=version + " tool",
+            tool_object=version + " invalid data",
+            tool_fields=version + " invalid fields",
+            tool_blocked=version + " blocked",
+            tool_scope=version + " scope {{role}}",
+        )
+        with lab.store.transaction() as tx:
+            cfg = settings(tx)
+            cfg["staff"][role]["prompt"] = version + " addition"
+            tx.set_option("settings", cfg)
+
+    edit("Old")
+    topic = lab.service.operator("forum.create", {"body": "@" + role + " investigate"})
+    lab.engine.tick()
+    run = lab.active(role)
+    edit("New")
+    lab.boot()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(run["id"])
+    assert run["config"]["staff_resource"] == "staff-v1.yaml"
+    text = prompts.staff(run)
+    for part in ("role", "policy", "addition", "topic " + topic, "summary"):
+        assert text.count("Old " + part) == 1
+    assert ("Old postponed" in text) == (role == "RepairService")
+    assert "New" not in text and "Old chat" not in text
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    assert staff.context() is None
+    for version in ("Old", "New"):
+        ctx = Mock()
+        staff.register_tool(ctx)
+        call = ctx.register_tool.call_args.kwargs
+        assert call["schema"]["description"] == version + " tool"
+        assert call["schema"]["parameters"]["properties"]["action"]["type"] == "string"
+        assert staff.restrict_tools(tool_name="write_file") == {
+            "action": "block",
+            "message": version + " blocked",
+        }
+        assert staff.restrict_tools(tool_name="terminal") is None
+        handler = call["handler"]
+        help = json.loads(handler({"action": "help"}))["result"]
+        assert help["actions"]["health"] == version + (
+            " diagnostics" if role == "Technician" else " incidents"
+        )
+        assert "intake" not in help["actions"]
+        assert json.loads(handler({"action": "help", "data": []}))["error"] == version + " invalid data"
+        assert json.loads(handler({"action": "forum.read"}))["error"] == "Forum topic not found."
+        action = "terminate" if role == "Technician" else "propose"
+        assert json.loads(handler({"action": action}))["error"] == version + " invalid fields"
+        assert json.loads(handler({"action": "intake"}))["error"] == version + " scope " + role
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    chat = staff.context()["context"]
+    assert all(chat.count("New " + name) == 1 for name in ("role", "policy", "addition", "chat"))
+    assert "Old" not in chat and "postponed" not in chat and "summary" not in chat
+
+
+def test_invalid_staff_override_does_not_stall_dispatch_or_claim_mentions(tmp_path):
+    lab = Lab(tmp_path, schedules={"intake": {"agent": "GitHubManager", "cron": "*/10 * * * *"}})
+    member(lab, "Technician")
+    topic = lab.operator("forum.create", body="@Technician investigate")
+    other = lab.service.projects.create(project(name="Another"), paused=False)
+    card = lab.service.operator("card.create", dict(project=other, title="Task", links={"task": "work:X"}))
+    install_overrides(lab, staff_mention="private value")
+    lab.t = 600
+    for _ in range(3):
+        lab.engine.tick()
+        lab.t += 60
+    assert lab.active("Developer")["card"] == card
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT reason FROM occurrences WHERE job='intake'")["reason"] == "staff-v1.yaml"
+        assert [x["topic"] for x in forum.pending(tx)] == [topic]
+        notices = tx.all("SELECT title FROM notices WHERE resolved IS NULL AND kind='configuration'")
+        assert len(notices) == 1
+        assert "staff_mention" in notices[0]["title"] and "private value" not in str(notices)
+        assert not tx.one("SELECT 1 FROM runs WHERE kind='staff'")
+    install_overrides(lab, staff_mention="Restored {{topic}}")
+    lab.engine.tick()
+    assert "Restored " + topic in prompts.staff(lab.active("Technician"))
+    lab.act("Technician")
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        assert not forum.pending(tx)
+        assert not tx.one("SELECT 1 FROM notices WHERE resolved IS NULL AND kind='configuration'")
+        assert len(tx.all("SELECT id FROM runs WHERE worker='Technician'")) == 1
+    lab.t = 1200
+    lab.engine.tick()
+    assert lab.active("GitHubManager")["job"] == "intake"
+
+
+@pytest.mark.parametrize("role", ["Technician", "RepairService"])
+def test_invalid_staff_override_preserves_chat_and_recovers(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    profile = member(lab, role).profile
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, profile))
+    with lab.store.transaction() as tx:
+        cfg = settings(tx)
+        cfg["staff"][role]["prompt"] = "Profile addition"
+        tx.set_option("settings", cfg)
+    baseline = staff.context()["context"]
+    install_overrides(lab, staff_mention="{{private_name}}", forum="Partial edit")
+    chat = staff.context(user_message="Help")["context"]
+    assert baseline in chat and "Profile addition" in chat and "staff-v1.yaml" in chat
+    assert "private_name" not in chat and "Partial edit" not in chat
+    assert staff.restrict_tools(tool_name="write_file")["action"] == "block"
+    assert lab.service.staff(profile, "help", {})["actions"]["health"]
+    install_overrides(lab, staff_mention="Fixed {{topic}}", forum="Restored policy")
+    chat = staff.context(user_message="Help")["context"]
+    assert "Restored policy" in chat and "Profile addition" in chat and "staff-v1.yaml" not in chat
+
+
+def registered_handler(lab, profile):
+    ctx = Mock()
+    staff.register_tool(ctx, resolver=lambda: (lab.service, profile))
+    return ctx.register_tool.call_args.kwargs["handler"]
+
+
+def registered_error(lab, profile):
+    handler = registered_handler(lab, profile)
+
+    def error(action, **data):
+        response = json.loads(handler(dict(action=action, data=data)))
+        assert not response["ok"]
+        return response["error"]
+
+    return error
+
+
+def test_manager_and_shared_follow_ups_use_reserved_or_live_resources(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    lab.service.github = None
+
+    def edit(version):
+        install_overrides(lab, forum_closed=version + " reopen", forum_stale=version + " read")
+        change(
+            lab,
+            lambda cfg: cfg["prompt_templates"].update(
+                github_schedule=version + " schedule", github_review=version + " review"
+            ),
+        )
+
+    edit("Old")
+    topic = lab.operator("forum.create", body="@GitHubManager investigate")
+    lab.engine.tick()
+    run = lab.active("GitHubManager")
+    earlier = lab.tool("forum.read", topic=topic)["latest"]
+    lab.operator("forum.reply", topic=topic, body="More evidence")
+    edit("New")
+    card = lab.create()
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    error = registered_error(lab, lab.profile)
+    for version in ("Old", "New"):
+        assert (
+            error("forum.close", topic=topic, through=earlier) == "A new reply arrived. " + version + " read"
+        )
+        assert error("intake", issue=ISSUE) == version + " schedule"
+        with channel.serve(lab.store, run, Manager(lab.store, lab.project, lab.forge)):
+            assert error("confirm", card=card) == version + " review"
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    lab.operator("forum.close", topic=topic)
+    assert error("forum.reply", topic=topic, body="Late") == "This topic is closed. New reopen"
+    monkeypatch.setenv("GALERE_STAFF_RUN", run["id"])
+    assert error("forum.reply", topic=topic, body="Late") == "This topic is closed. Old reopen"
+    with pytest.raises(Error, match="Start a new topic"):
+        lab.operator("forum.reply", topic=topic, body="Late")
+
+
+def test_repair_follow_ups_include_owner_refusals(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    profile = member(lab, "RepairService").profile
+
+    def edit(version):
+        install_overrides(
+            lab, repair_state_topic=version + " state", repair_upstream_topic=version + " upstream"
+        )
+
+    edit("Old")
+    lab.service.operator("forum.create", {"body": "@RepairService investigate"})
+    lab.engine.tick()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active("RepairService")["id"])
+    monkeypatch.setattr(host, "hermes", lambda store, cmd, flag, key, **kw: owner.apply(store, key))
+    edit("New")
+    error = registered_error(lab, profile)
+    for version in ("Old", "New"):
+        assert error("state.apply", topic="unknown", extra="no") == version + " state"
+        assert error("upstream.publish", topic="unknown") == version + " upstream"
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_stale_settings_follow_ups_use_callers_scope(tmp_path, monkeypatch, role):
+    lab = Lab(tmp_path)
+    profile = member(lab, role, lab.project if role == "ProjectManager" else "").profile
+
+    def customize(version):
+        install_overrides(lab, project_reload=version + " installation", repair_reload=version + " files")
+        change(lab, lambda cfg: cfg["prompt_templates"].update(project_reload=version + " project"))
+
+    customize("Saved")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active(role)["id"])
+    stale = lab.tool("configuration")
+    customize("Live")
+    current = lab.tool("configuration")
+    error = registered_error(lab, profile)
+    for version in ("Saved", "Live"):
+        scope = " project" if profile["project"] else " installation"
+        assert error("configure", project=lab.project, **stale) == (
+            "Settings changed while you were editing. " + version + scope
+        )
+        if role == "RepairService":
+            assert error(
+                "documents", project=lab.project, op="merge", file="workflow", revision=stale["revision"]
+            ) == ("Configuration changed while you were editing. " + version + " files")
+        assert lab.tool("configuration") == current
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+def test_registered_repair_validation_and_retries(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    profile = member(lab, "RepairService").profile
+    card = lab.create()
+    handler = registered_handler(lab, profile)
+
+    def call(action, **data):
+        response = json.loads(handler(dict(action=action, data=data)))
+        assert response["ok"], response
+        return response["result"]
+
+    error = registered_error(lab, profile)
+    docs = dict(project=lab.project)
+    help_text = call("help")["actions"]["documents"]
+    assert "file" in help_text and "project or workflow without" in help_text
+    assert "project or workflow without" in error("documents", op="compare", **docs)
+    saved = call("documents", **docs)
+
+    def edit(version):
+        keys = (
+            "repair_help_documents",
+            "repair_file",
+            "repair_files",
+            "repair_operation",
+            "repair_yaml",
+            "repair_conflicts",
+            "repair_setting",
+            "repair_field",
+            "repair_state_key",
+            "repair_state_value",
+            "forum_text",
+            "forum_type",
+            "repair_project",
+        )
+        install_overrides(lab, **{key: f"{version} {key}" for key in keys})
+
+    edit("Reserved")
+    lab.operator("forum.create", body="@RepairService investigate")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active("RepairService")["id"])
+    edit("Interactive")
+    for version in ("Reserved", "Interactive"):
+        assert call("help")["actions"]["documents"] == version + " repair_help_documents"
+        for op in ("compare", "merge"):
+            for bad in ({}, {"file": "project.yaml"}, {"file": "workflow.yaml"}):
+                assert error("documents", op=op, **docs, **bad) == (
+                    "Invalid file selector. " + version + " repair_file"
+                )
+            for name in ("project", "workflow"):
+                result = call("documents", op=op, file=name, **docs)
+                if op == "compare":
+                    assert not result["changes"]
+                else:
+                    assert not result["conflicts"] and result["text"] == saved["files"][name]
+        assert (
+            error("documents", op="unknown", **docs)
+            == f"Unknown document operation. {version} repair_operation"
+        )
+        assert (
+            error("documents", op="validate", files={}, **docs)
+            == f"Invalid files mapping. {version} repair_files"
+        )
+        for text, key in (
+            ("version: 1\nlabel: [", "repair_yaml"),
+            ("version: 1\nunknown: true", "repair_setting"),
+            ("<<<<<<< Project", "repair_conflicts"),
+        ):
+            draft = dict(saved["files"], project=text)
+            message = error("documents", op="validate", files=draft, **docs)
+            assert message.startswith("project.yaml · Line ") and message.endswith(f"{version} {key}")
+        assert call("documents", **docs) == saved
+        for title in ("", "x" * 201):
+            assert (
+                error("prepare", title=title) == f"title requires 1 to 200 characters. {version} repair_field"
+            )
+        assert error("prepare", title="Wrong source", source="hermes-agent", **docs).endswith(
+            version + " repair_project"
+        )
+        record = call("prepare", title=version + " investigation")
+        assert call("repairs", id=record["id"])["title"] == version + " investigation"
+        assert error("state.inspect", kind="cards", key={}) == (
+            f"Required key fields for cards · id. {version} repair_state_key"
+        )
+        target = dict(kind="cards", key={"id": card})
+        view = call("state.inspect", **target)
+        assert view["card"] == card
+        assert error(
+            "state.propose", **target, revision=view["revision"], reason="Test", changes={"priority": "wrong"}
+        ) == (f"priority is unchanged or has the wrong type. {version} repair_state_value")
+        assert error("forum.list", unread=1) == f"unread requires true or false. {version} forum_type"
+        assert error("forum.create") == f"body requires 1 to 8,000 characters. {version} forum_text"
+        body = "@Operator " + version
+        topic = call("forum.create", body=body)
+        assert call("forum.read", topic=topic)["posts"][0]["body"] == body
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_delegated_validation_keeps_ui_directions_private(tmp_path, monkeypatch, role):
+    from galere.config import InvalidFields
+
+    lab = Lab(tmp_path)
+    profile = member(lab, role, lab.project if role == "ProjectManager" else "").profile
+    install_overrides(lab, forum_text="Saved message")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    monkeypatch.setenv("GALERE_STAFF_RUN", lab.active(role)["id"])
+    install_overrides(lab, forum_text="Live message")
+    error = registered_error(lab, profile)
+    saved = lab.tool("configuration")
+    draft = lab.tool("configuration")
+    draft["config"]["workers"]["Developer"]["model"] = "example-1..0"
+    field = "workers.Developer.model"
+    body = "@Operator https://fixture:sample@example.invalid"
+    with pytest.raises(InvalidFields, match="Check the exact identifier") as failure:
+        lab.operator("configure", **draft)
+    assert field in failure.value.fields
+    with pytest.raises(Error, match="Import .pem"):
+        lab.operator("forum.create", body=body)
+    files = documents.render(draft["config"])
+    for version in ("Saved", "Live"):
+        assert (
+            error("configure", project=lab.project, **draft)
+            == field + " · The model version has consecutive dots."
+        )
+        if role == "RepairService":
+            message = error("documents", op="validate", project=lab.project, files=files)
+            assert message.startswith("workflow.yaml · Line ") and message.endswith(
+                field + " · The model version has consecutive dots."
+            )
+        assert error("forum.create", body=body) == "This looks like a credential."
+        assert error("forum.create").endswith(version + " message")
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                lab.service,
+                "configure",
+                Mock(side_effect=InvalidFields({"slots": "Operator-only instruction"})),
+            )
+            assert error("configure", project=lab.project, **draft) == "slots · Invalid value."
+        assert lab.tool("configuration") == saved
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_shared_yaml_refusals_use_saved_guidance_and_preserve_safe_facts(tmp_path, monkeypatch, role):
+    from galere.projects import History
+
+    lab = Lab(tmp_path)
+    scope = lab.project if role == "ProjectManager" else ""
+    member(lab, role, scope)
+    keys = (
+        "repair_files",
+        "repair_version",
+        "repair_templates",
+        "repair_conflicts",
+        "repair_setting",
+        "repair_yaml",
+        "project_save_template",
+        "project_rename_pipeline",
+        "project_rename_pipelines",
+    )
+    install_overrides(lab, **{key: "Reserved " + key for key in keys})
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    run = lab.active(role)["id"]
+    install_overrides(lab, **{key: "Current " + key for key in keys})
+    lab.boot()
+    profile = member(lab, role, scope).profile
+    error = registered_error(lab, profile)
+    handler = registered_handler(lab, profile)
+    history = History(lab.store, lab.project)
+    saved = history.files()
+    revision = history.revision()
+    workflow = saved["workflow"]
+    settings = dict(project=lab.project, revision=revision)
+    malformed = []
+    for field in ("workers", "staff", "operations", "pipelines", "schedules"):
+        draft = documents._yaml().load(workflow)
+        draft[field] = []
+        malformed.append(
+            (dict(saved, workflow=documents._dump(draft)), "workflow.yaml", field, "Expected a mapping.")
+        )
+    for name, field, value, fact in (
+        ("workflow", "workers", {"draft_worker": []}, "Expected a mapping for each Worker."),
+        (
+            "workflow",
+            "workers",
+            {"draft_worker": {"app": "draft_alias"}},
+            "App assignments belong in project.yaml.",
+        ),
+        (
+            "workflow",
+            "pipelines",
+            {"draft_pipeline": {}},
+            "Expected pipeline definitions with a states mapping.",
+        ),
+        (
+            "workflow",
+            "pipelines",
+            {"draft_pipeline": {"states": {"draft_step": []}}},
+            "Expected a mapping for each position.",
+        ),
+        (
+            "workflow",
+            "pipelines",
+            {"draft_pipeline": {"states": {"draft_step": {"step": "draft_operation"}}}},
+            "Unsupported position key.",
+        ),
+        ("project", "worker_apps", [], "Expected a mapping."),
+        (
+            "project",
+            "worker_apps",
+            {"draft_worker": "draft_alias"},
+            "An entry refers to an undefined Worker.",
+        ),
+    ):
+        draft = documents._yaml().load(saved[name])
+        draft[field] = value
+        malformed.append((dict(saved, **{name: documents._dump(draft)}), name + ".yaml", field, fact))
+    for text, prefix, fact in (
+        ("[]\n", "Expected a mapping", "Expected a mapping at the document root."),
+        ("%YAML 1.1\n---\nversion: 9\n", "Expected YAML", "Expected YAML 1.2."),
+        (
+            workflow + "draft_anchor: &draft_value true\n",
+            "Line ",
+            "YAML anchors, aliases or tags are unsupported.",
+        ),
+    ):
+        malformed.append((dict(saved, workflow=text), "workflow.yaml", prefix, fact))
+
+    def rejected(key, fact, **draft):
+        reply = error("configure", **settings, **draft)
+        assert fact in reply and reply.endswith(wording + " " + key), reply
+
+    for wording in ("Reserved", "Current"):
+        if wording == "Reserved":
+            monkeypatch.setenv("GALERE_STAFF_RUN", run)
+        else:
+            monkeypatch.delenv("GALERE_STAFF_RUN")
+        rejected("repair_files", "Invalid files mapping.", files={"workflow": workflow})
+        rejected(
+            "repair_version",
+            "Matching declaration",
+            files=dict(saved, workflow=workflow.split("\n", 1)[1]),
+        )
+        rejected(
+            "repair_templates",
+            "do not identify a unique format",
+            files=dict(saved, workflow=workflow + "  extra_template: test\n"),
+        )
+        rejected(
+            "repair_setting", "Unknown setting.", files=dict(saved, workflow=workflow + "unknown: true\n")
+        )
+        rejected("repair_yaml", "Invalid YAML.", files=dict(saved, workflow=workflow + "broken: [\n"))
+        rejected(
+            "repair_conflicts",
+            "Unresolved merge conflict.",
+            files=dict(saved, workflow="<<<<<<< Project\n" + workflow),
+        )
+        rejected(
+            "project_save_template",
+            "Accepted keys are project and workflow.",
+            files=saved,
+            merged={"workflow.yaml": "bad"},
+        )
+        rejected(
+            "project_rename_pipeline",
+            "does not match",
+            files=saved,
+            rename_pipeline={"from": "develop", "to": "build"},
+        )
+        rejected(
+            "project_rename_pipelines",
+            "does not match",
+            files=saved,
+            rename_pipelines={"develop": "build"},
+        )
+        for files, label, field, fact in malformed:
+            response = error("configure", **settings, files=files)
+            assert response.startswith(f"{label} · {field}") and response.endswith(fact)
+            assert "draft_" not in response
+            if role == "RepairService":
+                assert error("documents", op="validate", **settings, files=files) == response
+        for name, slot in (("staff_mention", "topic"), ("quiet_host", "example")):
+            draft = dict(saved, workflow=workflow.replace("{{" + slot + "}}", "missing"))
+            message = error("configure", **settings, files=draft)
+            assert f"prompt_templates.{name} · Missing slot {slot}." in message
+            changed = dict(saved, workflow=workflow.replace("{{" + slot + "}}", "{{fixture_private_slot}}"))
+            message = error("configure", **settings, files=changed)
+            assert f"prompt_templates.{name} · Unknown slot." in message
+            assert "fixture_private_slot" not in message
+            if role == "RepairService":
+                message = error("documents", op="validate", **settings, files=draft)
+                line = next(i for i, text in enumerate(workflow.splitlines(), 1) if text == f"  {name}: |-")
+                assert (
+                    f"Line {line}" in message and f"prompt_templates.{name} · Missing slot {slot}." in message
+                )
+        exact = json.loads(handler(dict(action="configure", data=dict(settings, files=saved))))
+        assert exact == {"ok": True, "result": revision}
+        assert history.revision() == revision and history.files() == saved
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_waiting_pipeline_save_uses_reserved_guidance_and_rolls_back(tmp_path, monkeypatch, role):
+    from galere.projects import History
+
+    lab = Lab(tmp_path)
+    card = lab.create(pipeline="develop")
+    scope = lab.project if role == "ProjectManager" else ""
+    member(lab, role, scope)
+    install_overrides(lab, project_waiting_pipeline="Reserved waiting-card advice")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    run = lab.active(role)["id"]
+    install_overrides(lab, project_waiting_pipeline="Current waiting-card advice")
+    lab.boot()
+    profile = member(lab, role, scope).profile
+    error = registered_error(lab, profile)
+    handler = registered_handler(lab, profile)
+    history = History(lab.store, lab.project)
+    saved = history.files()
+    config = lab.tool("configuration")
+    draft = deepcopy(config["config"])
+    draft["pipelines"]["build"] = draft["pipelines"].pop("develop")
+    draft["default_pipeline"] = "build"
+    settings = dict(project=lab.project, revision=config["revision"], config=draft)
+    monkeypatch.setenv("GALERE_STAFF_RUN", run)
+    for wording in ("Reserved", "Current"):
+        assert (
+            error("configure", **settings)
+            == f"Pipeline develop has waiting cards. {wording} waiting-card advice"
+        )
+        assert history.revision() == config["revision"] and history.files() == saved
+        assert history.git("status", "--short") == ""
+        assert lab.tool("configuration") == config
+        assert lab.board()[card]["pipeline"] == "develop" and not lab.board()[card]["snapshot"]
+        monkeypatch.delenv("GALERE_STAFF_RUN", raising=False)
+    result = json.loads(
+        handler(
+            dict(action="configure", data=dict(settings, rename_pipeline={"from": "develop", "to": "build"}))
+        )
+    )
+    assert result["ok"] and result["result"] == history.revision() != config["revision"]
+    assert lab.board()[card]["pipeline"] == "build" and not lab.board()[card]["snapshot"]
+
+
+@pytest.mark.parametrize("role", ["ProjectManager", "RepairService"])
+def test_waiting_step_save_reports_saved_and_proposed_positions(tmp_path, monkeypatch, role):
+    from galere.projects import History
+
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer", "blocked")
+
+    def add_pipeline(cfg):
+        pipeline = deepcopy(cfg["pipelines"]["develop"])
+        pipeline["states"]["audit"] = pipeline["states"].pop("review")
+        pipeline["states"]["develop"]["on"]["ready"]["to"] = "audit"
+        cfg["pipelines"]["updated"] = pipeline
+        cfg["default_pipeline"] = "updated"
+
+    change(lab, add_pipeline)
+    lab.operator("card.restart", card=card, pipeline="updated", step="audit")
+    saved_card = lab.board()[card]
+    history = History(lab.store, lab.project)
+    files = history.files()
+    configuration = lab.tool("configuration")
+    scope = lab.project if role == "ProjectManager" else ""
+    profile = member(lab, role, scope).profile
+
+    switch_default = deepcopy(configuration["config"])
+    switch_default["default_pipeline"] = "develop"
+    remove_step = deepcopy(configuration["config"])
+    updated = remove_step["pipelines"]["updated"]["states"]
+    updated["review"] = updated.pop("audit")
+    updated["develop"]["on"]["ready"]["to"] = "review"
+    rename_pipeline = deepcopy(remove_step)
+    rename_pipeline["pipelines"]["renamed"] = rename_pipeline["pipelines"].pop("updated")
+    rename_pipeline["default_pipeline"] = "renamed"
+
+    def check(error, advice):
+        for pipeline, draft, options in (
+            ("develop", switch_default, {}),
+            ("updated", remove_step, {}),
+            ("renamed", rename_pipeline, {"rename_pipeline": {"from": "updated", "to": "renamed"}}),
+        ):
+            reply = error(
+                "configure", project=lab.project, revision=configuration["revision"], config=draft, **options
+            )
+            assert reply == (
+                f"Card {saved_card['name']} is waiting at updated / audit. "
+                f"The proposed pipeline {pipeline} cannot start it at audit. {advice}"
+            )
+            assert history.revision() == configuration["revision"] and history.files() == files
+            assert history.git("status", "--short") == ""
+            assert lab.tool("configuration") == configuration
+            assert lab.board()[card] == saved_card
+
+    check(
+        registered_error(lab, profile),
+        "Use a pipeline that supports the selected step, or choose an eligible starting position "
+        "for the card before saving the workflow.",
+    )
+    install_overrides(lab, project_waiting_step="Reserved starting-position advice")
+    lab.operator("forum.create", body="@" + role + " check")
+    lab.engine.deliver_forum()
+    run = lab.active(role)["id"]
+    install_overrides(lab, project_waiting_step="Current starting-position advice")
+    lab.boot()
+    error = registered_error(lab, member(lab, role, scope).profile)
+    monkeypatch.setenv("GALERE_STAFF_RUN", run)
+    check(error, "Reserved starting-position advice")
+    monkeypatch.delenv("GALERE_STAFF_RUN")
+    check(error, "Current starting-position advice")

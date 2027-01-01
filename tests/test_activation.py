@@ -130,7 +130,14 @@ def test_even_an_archive_with_matching_headers_needs_complete_files(monkeypatch,
         shutil.copytree(original / name, tmp_path / name)
     monkeypatch.setattr(activation, "ROOT", tmp_path)
     assert not activation._commit() and activation._verify_files(BUILD)
-    for name in ("galere/api.py", "desktop/plugin.js", "dashboard/plugin_api.py"):
+    for name in (
+        "galere/api.py",
+        "desktop/plugin.js",
+        "dashboard/plugin_api.py",
+        "galere/prompts/staff-v1.yaml",
+        "galere/prompts/0.9/managers.yaml",
+        "galere/templates/workflow.yaml",
+    ):
         path = tmp_path / name
         contents = path.read_bytes()
         path.write_bytes(contents[:-10])

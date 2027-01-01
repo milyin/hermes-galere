@@ -23,9 +23,11 @@ from . import (
 from . import pipelines as flow
 from .config import UMBRELLA, selected_app
 from .github import (
+    AgreementFollowUp,
     Apps,
     GitHubResponseError,
     InvalidAgreement,
+    RetryLater,
     Unavailable,
     actor,
     canonical,
@@ -40,6 +42,7 @@ from .github import (
     reference,
     signed_by,
 )
+from .prompt_templates import FollowUp, diagnostic
 from .store import Error, encode
 
 
@@ -54,7 +57,7 @@ def missing_scope(proof):
 
 def evidence(items, url, operator):
     if not url:
-        raise InvalidAgreement("Supply a GitHub permalink to the operator's decision")
+        raise AgreementFollowUp("github_decision_link")
     for item in items:
         if item.get("html_url") == url and actor(item) == operator.casefold():
             return item
@@ -79,7 +82,7 @@ def approval_links(urls, comment):
     for link in comment:
         url = pulls.get(link.partition("#")[0].casefold()) if isinstance(link, str) else None
         if not url or url in selected:
-            raise InvalidAgreement("Supply one approval permalink per operator-authored PR")
+            raise AgreementFollowUp("github_approval_links")
         selected[url] = link
     return None, selected
 
@@ -126,7 +129,7 @@ def dependency_fields(tx, project, data, *, external=False):
             # The card transaction retains the issue URL until a card exists.
             continue
         if len(matches) != 1:
-            raise Error(f"Expected one tracked card for {url}. Check cards and intake first.")
+            raise FollowUp("tool_tracked", f"Expected one tracked card for {url}.")
         resolved[url] = next(iter(matches))
     for key in ("dependencies", "require_closed"):
         if key in fields:
@@ -162,7 +165,7 @@ class Manager:
             )
             and roadmap.branches(config) != roadmap.branches(self.cfg)
         ):
-            raise Error("Project settings changed during verification. Retry with the current settings.")
+            raise FollowUp("github_settings", "Project settings changed during verification.")
 
     @staticmethod
     def _awaiting_scope(row):
@@ -346,10 +349,15 @@ class Manager:
                         # A draft remains visible and cannot be approved. A later scan
                         # reconciles a lost response by reading GitHub again.
                         break
-        results = ci.inspect(self.gh, self.cfg, pulls)
+        key = "dormant-suites-" + row["id"]
+        with self.store.transaction(read=True) as tx:
+            self.pending_decision(tx, row, ci=True)
+            marked = tx.option(key, [])
+        results = ci.inspect(self.gh, self.cfg, pulls, marked=marked)
         with self.store.transaction("GitHubManager") as tx:
             self.pending_decision(tx, row, ci=True)
-            tx.set_option("ci-" + row["id"], results)
+            if tx.option(key, []) == marked:
+                tx.set_option("ci-" + row["id"], results)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:
@@ -388,7 +396,7 @@ class Manager:
         # the same lock as creation, while respecting the original grants.
         cfg = tx.project(self.project)["config"]
         if any(self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")):
-            raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
+            raise FollowUp("github_intake_changed", "Intake settings changed during this turn.")
         prerequisites = dependency_fields(tx, self.project, data, external=True)
         kind = "objective" if UMBRELLA in tags else "task"
         if prev:
@@ -451,7 +459,7 @@ class Manager:
         item = evidence(comments, data["evidence"], self.operator)
         if cards.reporting(row):
             if row["phase"] != "report_decision":
-                raise Error("Wait for the Architect’s latest proposal on the issue.")
+                raise FollowUp("github_proposal")
             reports.decision(self, row, issue, item["html_url"])
         if automatic:
             automatic.recheck(self, row)
@@ -512,7 +520,7 @@ class Manager:
         output = {"develop": "delivery", "review": "review"}[action]
         snap = row["snapshot"] or row.get("preview")
         if not snap:
-            raise Error("The pipeline changed. Read the card again before verifying it.")
+            raise FollowUp("github_pipeline", "The pipeline changed.")
         return any(steps.has(s, output) for s in flow.definition(snap)["states"].values())
 
     def _signed(self, row, role, repo, items):
@@ -780,7 +788,7 @@ class Manager:
                 raise Error("Return only the dispatched PRs or decline to request a new publication.")
         elif "prior_consent" in receipt and receipt.get("published") == "delivery":
             if set(urls) != set(receipt["delivery_heads"]):
-                raise InvalidAgreement("The delivery set changed. Request a fresh Developer publication.")
+                raise AgreementFollowUp("github_republish", "The delivery set changed.")
             return receipt, None
         elif not baseline and receipt.get("published") != "review":
             # A custom pipeline may have no independent PR review.
@@ -792,9 +800,7 @@ class Manager:
             or not set(urls).issubset(baseline.get("pulls", []))
             or set(urls) != set(expected)
         ):
-            raise InvalidAgreement(
-                "The delivery set changed. Request a Developer publication and fresh review of every PR."
-            )
+            raise AgreementFollowUp("github_every_pr", "The delivery set changed.")
         return None, recovered
 
     def _review_pull(self, url, recovered):
@@ -812,7 +818,7 @@ class Manager:
             if not prior["run"] and not self._assigned(row, "develop"):
                 return False
             if not prior["run"] or existing is None:
-                raise InvalidAgreement("Request a fresh Developer publication and review.")
+                raise AgreementFollowUp("github_review_again")
             run = tx.run(prior["run"])
         heads = run["metrics"].get("delivery_heads")
         if (
@@ -824,7 +830,7 @@ class Manager:
             or heads.keys() != set(deliveries(self.cfg, links))
             or heads.get(url) != pull["head"]["sha"]
         ):
-            raise InvalidAgreement("The delivery changed. Request a fresh Developer publication.")
+            raise AgreementFollowUp("github_republish", "The delivery changed.")
         repo = reference(self.cfg, url, "pull")[0]["name"]
         self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
         return run["metrics"]
@@ -933,7 +939,7 @@ class Manager:
         notes = pull["comments_log"] + pull["reviews"]
         existing = self._excluded_publications(row["id"], row["generation"])
         if direct and direct["delivery_heads"].get(url) != pull["head"]["sha"]:
-            raise InvalidAgreement("The delivery changed. Request a fresh Developer publication.")
+            raise AgreementFollowUp("github_republish", "The delivery changed.")
         prior = self._prior_delivery(row, url, pull, row["links"], existing)
         if not prior and (self._assigned(row, "develop") or self._authors(row, "Developer")):
             self._signed(row, "Developer", repo, [pull, *notes])
@@ -945,7 +951,7 @@ class Manager:
             if not decision and not pull["merged"]:
                 approval = evidence(pull["reviews"], proof["approval"], self.operator)
                 if not pushed or (approval.get("submitted_at") or "") <= pushed:
-                    raise InvalidAgreement("Obtain formal approval after the current branch push")
+                    raise AgreementFollowUp("github_formal", "The approval does not follow the latest push.")
 
         # A later signed message cannot replace the publication the Reviewer accepted.
         if row["acceptance"]:
@@ -956,7 +962,7 @@ class Manager:
             record = result.get("review_evidence", {}).get(url, {})
         if "review" in record:
             if record["head"] != head:
-                raise InvalidAgreement("The delivery changed. Request a fresh review.")
+                raise AgreementFollowUp("github_fresh_review", "The delivery changed.")
             self._verify_signed_review(
                 self._authors(row, "Reviewer"), url, pull, new_publications(notes, existing), record
             )
@@ -967,11 +973,11 @@ class Manager:
             or self._assigned(row, "review")
             or self._authors(row, "Reviewer")
         ):
-            raise InvalidAgreement("Missing signed Reviewer receipt. Request a fresh review.")
+            raise AgreementFollowUp("github_fresh_review", "Missing signed Reviewer receipt.")
         if direct and proof["approval"] in direct["prior_consent"]:
-            raise InvalidAgreement("Obtain fresh operator approval after rework.")
+            raise AgreementFollowUp("github_rework")
         if existing and proof["approval"] in existing:
-            raise InvalidAgreement("Obtain a fresh review and operator approval after restart or rework.")
+            raise AgreementFollowUp("github_restart")
         return proof
 
     def _self_approval(self, url, pull, comment, pushed):
@@ -988,18 +994,18 @@ class Manager:
             or not re.fullmatch(re.escape(url) + r"#issuecomment-[1-9][0-9]*", link, re.IGNORECASE)
             or not (note.get("body") or "").strip()
         ):
-            raise InvalidAgreement("Supply the latest operator approval comment on this PR")
+            raise AgreementFollowUp("github_latest_approval")
         if not pull["merged"]:
             # Editing an older message cannot authorize a later revision. GitHub times have
             # second precision, so the order of a push and comment in the same second is unknown.
             if not pushed or (note.get("created_at") or "") <= pushed:
-                raise InvalidAgreement("Verify the current branch push and obtain approval after it")
+                raise AgreementFollowUp("github_after_push")
         # A later message might withdraw consent. Require a fresh approval even for ambiguous prose.
         if any(edited(c) > edited(note) for c in comments) or any(
             actor(r) == self.operator and (not edited(r) or edited(r) >= edited(note))
             for r in pull["reviews"]
         ):
-            raise InvalidAgreement("Read the latest operator message and obtain fresh approval")
+            raise AgreementFollowUp("github_latest")
         return {"approval": link, "comment_digest": digest(note)}
 
     def _report_review(self, authors, repo, comments, report):
@@ -1024,7 +1030,7 @@ class Manager:
         url = row["links"].get("report")
         report = next((i for i in comments if url and i["html_url"] == url), None)
         if not report:
-            raise InvalidAgreement("Supply the permalink to the report published on this issue")
+            raise AgreementFollowUp("github_report_link")
         proof = {"url": url, "digest": digest(report)}
         if decision and edited(decision) and edited(report) > edited(decision):
             raise InvalidAgreement("The report changed after the operator's agreement")
@@ -1034,17 +1040,15 @@ class Manager:
                 actual = tx.option("review-" + row["id"], {})
             self._signed(row, "Reviewer", repo, [report])
             if not roadmap.matches_review(actual, report, expected):
-                raise InvalidAgreement("The independent review changed. Request another review.")
+                raise AgreementFollowUp("github_independent", "The independent review changed.")
             if decision:
                 if edited(decision) < edited(report) or comments.index(decision) <= comments.index(report):
-                    raise InvalidAgreement(
-                        "Obtain a fresh independent review and explicit operator agreement."
-                    )
+                    raise AgreementFollowUp("github_agreement")
                 if any(
                     actor(c) == self.operator and edited(c) >= edited(decision)
                     for c in comments[comments.index(decision) + 1 :]
                 ):
-                    raise InvalidAgreement("Read the latest operator comment before closing.")
+                    raise AgreementFollowUp("github_read")
             closure = roadmap.closure(issue, report, self.operator)
             if decision and closure and closure.get("reason"):
                 app = selected_app(self.cfg, repository, "GitHubManager")
@@ -1056,16 +1060,14 @@ class Manager:
                 )
                 strict = automatic or "operator_activity" in (row["acceptance"] or {})
                 if not recovering and not roadmap.after_closure(issue, decision, strict=strict):
-                    raise InvalidAgreement("Obtain a fresh operator reply after the umbrella closure.")
+                    raise AgreementFollowUp(
+                        "github_after_closure", "The reply does not follow the umbrella closure."
+                    )
             if not decision:
                 if not closure:
-                    raise InvalidAgreement(
-                        "The operator must close the umbrella as completed or approve it in a comment."
-                    )
+                    raise AgreementFollowUp("github_umbrella_decision")
                 if closure.get("reason"):
-                    raise InvalidAgreement(
-                        closure["reason"] + " Obtain a fresh operator approval comment without reopening."
-                    )
+                    raise AgreementFollowUp("github_approval_comment", closure["reason"])
             completed = bool(closure and "reason" not in closure)
             plan = roadmap.check(self, row, issue, expected, completed=completed)
             proof["plan"] = plan["candidate"]
@@ -1147,7 +1149,7 @@ class Manager:
                 prior.append(message)
         if note:
             if not attempts or attempts.pop() is not note:
-                raise InvalidAgreement("Obtain a new operator reply for the current scope.")
+                raise AgreementFollowUp("github_scope_reply", "The scope reply is stale or invalid.")
         return dict(issue, comments_log=prior), attempts
 
     def _renew_scope(self, row, comment):
@@ -1158,7 +1160,7 @@ class Manager:
         proof.setdefault("task_revision", roadmap.scope_revision(issue))
         candidate = dict(row, acceptance=proof)
         if row["links"].get("task") != source or not proof.get("operator_activity"):
-            raise InvalidAgreement("Missing original task agreement. Request fresh approval.")
+            raise AgreementFollowUp("github_fresh_approval", "Missing original task agreement.")
         note = self._decision(issue, comment)
         prior, attempts = self._scope_attempts(issue, source, note)
         self._approved_pulls(candidate, prior, renew=True)
@@ -1169,7 +1171,7 @@ class Manager:
         if not note:
             return dict(reply=reply, pulls=proof["pulls"], superseded=[n["html_url"] for n in attempts])
         if note["body"] != reply:
-            raise InvalidAgreement("Check the discussion and request the current scope reply again.")
+            raise AgreementFollowUp("github_scope_reply", "The reply does not match the current scope.")
         proof.update(scope_comment=comment, operator_activity=self._operator_activity(issue))
         with self.store.transaction("GitHubManager") as tx:
             current = self._scope_guard(tx, row)
@@ -1192,7 +1194,9 @@ class Manager:
         ):
             if data.get("renew_review") is True:
                 if data.get("comment"):
-                    raise Error("Request the independent review separately from operator confirmation.")
+                    raise FollowUp(
+                        "github_separate_review", "A review request cannot include operator confirmation."
+                    )
                 if (
                     row["links"].get("task") != row["source"]
                     or set(deliveries(self.cfg, row["links"])) != row["acceptance"]["pulls"].keys()
@@ -1206,7 +1210,7 @@ class Manager:
         if data.get("renew_review"):
             raise Error("Only an older approval missing scope can request this review.")
         if row["phase"] not in {"approval", "report_decision"}:
-            raise Error("Wait for the independent review")
+            raise FollowUp("github_review")
         issue = self.gh.issue(row["source"], verify_counts=True)
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
@@ -1220,7 +1224,7 @@ class Manager:
             accepted = reports.decision(self, row, issue, data.get("comment"))
         elif not urls:
             if not cards.tracking(row) and self._authors(row, "Developer"):
-                raise Error("Wait for the Architect to propose a plan for this report.")
+                raise FollowUp("github_plan")
             if not decision and not cards.tracking(row):
                 raise Error("A report needs the operator's agreement on the issue")
             accepted["report"] = self._report(row, issue, decision, automatic=bool(automatic))
@@ -1263,7 +1267,7 @@ class Manager:
                 conflicts.revise(self, row, conflict, automatic=automatic)
                 if automatic:
                     return
-                raise InvalidAgreement(conflict["reason"])
+                raise AgreementFollowUp("github_conflict", conflict["reason"] + " Returned for revision.")
             accepted["pulls"][url] = {
                 "head": pull["head"]["sha"],
                 **proof,
@@ -1299,14 +1303,14 @@ class Manager:
     @staticmethod
     def _scope(row, issue, urls):
         if UMBRELLA in labels(issue) and not cards.tracking(row):
-            raise InvalidAgreement("Track this umbrella as a plan before approving or closing it.")
+            raise AgreementFollowUp("github_track")
         if cards.tracking(row) and urls:
             raise InvalidAgreement("An umbrella requires independent verification of the integrated project.")
 
     def _agreement(self, row, issue, *, renew=False):
         proof = row["acceptance"]
         if not renew and missing_scope(proof):
-            raise Error("Missing approved scope. Use confirm to request a fresh operator scope reply.")
+            raise FollowUp("github_missing_scope", "Missing approved scope.")
         if proof.get("operator") != self.operator:
             raise InvalidAgreement("The configured operator has changed")
         if "task_revision" in proof and proof["task_revision"] != roadmap.scope_revision(issue):
@@ -1446,7 +1450,7 @@ class Manager:
     def _supplement_record(self, row, url, pull, record):
         """Build a proposed scope without replacing any evidence the old version retained."""
         if not record.get("operator_activity"):
-            raise InvalidAgreement("Missing original PR activity. Request fresh approval.")
+            raise AgreementFollowUp("github_fresh_approval", "Missing original PR activity.")
         record.setdefault("description", roadmap.scope_revision(pull))
         record.setdefault("author", actor(pull))
         if not pull["merged"] and "pushed_at" not in record:
@@ -1456,7 +1460,7 @@ class Manager:
                 result = cards.latest_publication(tx, row["id"], row["generation"])
             receipt = result.get("review_evidence", {}).get(url)
             if not receipt or receipt["head"] != record["head"]:
-                raise Error("Missing independent review evidence. Call confirm with renew_review=true.")
+                raise FollowUp("github_renew_review", "Missing independent review evidence.")
             record.update(review=receipt["review"], review_digest=receipt["review_digest"])
 
     def close(self, data):
@@ -1469,7 +1473,7 @@ class Manager:
             if row and row["waiting"]:
                 failed = problems.get((card, row["generation"]), {})
                 if any(failed.get(url) == "retry" for url in row["waiting"]):
-                    raise Unavailable("GitHub could not confirm a prerequisite. Retry verification.")
+                    raise RetryLater("github_verify", "GitHub could not confirm a prerequisite.")
             if (
                 not row
                 or row["phase"] != "verify"
@@ -1479,21 +1483,22 @@ class Manager:
                 or not row["acceptance"]
                 or cards.reporting(row)
             ):
-                raise Error("Finish the approved pipeline and its prerequisites first")
+                raise FollowUp("github_pipeline_first")
         operation = cards.current(row).get("operation")
         if operation != "close":
-            raise Error("Wait for the configured close operation.")
+            raise FollowUp("github_close")
         if row["unfinished"]:
             self._outcome(
                 row,
                 "stale",
                 "A required task is still outstanding.",
             )
-            raise Error("Wait for outstanding work before closing this objective.")
+            raise FollowUp("github_outstanding")
         try:
             issue, report = self._verify_landing(row, heads)
         except (InvalidAgreement, roadmap.Reassess) as exc:
-            self._outcome(row, "stale", str(exc))
+            reason = diagnostic(exc)
+            self._outcome(row, "stale", reason or "The recorded approval is no longer valid.")
             raise
         if not issue:
             self._outcome(row, "pending", "Every accepted PR must land on its configured target.")
@@ -1507,7 +1512,7 @@ class Manager:
         for repo in self.cfg["resources"]:
             name = repo["name"]
             if name in heads and self.gh.target(repo) != heads[name]:
-                raise Unavailable("A target changed during verification. Check the merge history again.")
+                raise RetryLater("github_merge_history", "A target changed during verification.")
         key = "close-request-" + row["id"]
 
         def discussion(record):
@@ -1521,7 +1526,7 @@ class Manager:
                 or current.get("title") != issue.get("title")
                 or labels(current) != labels(issue)
             ):
-                raise InvalidAgreement("The task changed during closure. Check the current discussion.")
+                raise AgreementFollowUp("github_discussion", "The task changed during closure.")
 
         def reserve(current):
             check_source(current)
@@ -1530,8 +1535,8 @@ class Manager:
             with self.store.transaction("GitHubManager") as tx:
                 self._check_closing(tx, row)
                 if tx.option(key) == row["generation"]:
-                    raise InvalidAgreement(
-                        "A close was already requested and the issue is open. Check for a reopen."
+                    raise AgreementFollowUp(
+                        "github_reopen", "A close was already requested and the issue is open."
                     )
                 tx.set_option(key, row["generation"])
 

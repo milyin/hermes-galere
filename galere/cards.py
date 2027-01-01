@@ -19,6 +19,7 @@ from . import (
 )
 from . import pipelines as flow
 from .github import canonical, pull_links
+from .prompt_templates import FollowUp
 from .store import Error, encode
 
 DEPENDENCY_FIELDS = {"dependencies", "require_closed", "merge_evidence"}
@@ -65,7 +66,7 @@ def restart_pipeline(row, cfg, *, reopened=False):
 def queued(cfg, name, *, manual=False, target=None, position=None, revise=None):
     """Project a live queue position without copying the graph or its instructions."""
     if name not in cfg["pipelines"]:
-        raise Error(f"Pipeline {name} has waiting cards. Reassign them or rename it in Pipelines.")
+        raise FollowUp("project_waiting_pipeline", f"Pipeline {name} has waiting cards.")
     spec = cfg["pipelines"][name]
     pos = position or dict(
         active=name, state=target or spec["entry"], pipelines=cfg["pipelines"], steps=cfg["steps"]
@@ -74,7 +75,9 @@ def queued(cfg, name, *, manual=False, target=None, position=None, revise=None):
         # Keep the decision's revision route live until dispatch, including
         # handoffs, without changing the card's pipeline for future restarts.
         if spec["states"].get(revise, {}).get("wait") != "delivery":
-            raise Error(f"Reassign cards awaiting revision before removing decision {name} / {revise}.")
+            raise FollowUp(
+                "project_waiting_decision", f"Cards awaiting revision depend on decision {name} / {revise}."
+            )
         pos = flow.destination({**pos, "state": revise}, "revise")
     selection = {"input": spec.get("input", "task"), "active": pos["active"], "state": pos["state"]}
     selection["manual"] = manual
@@ -167,10 +170,18 @@ def reselect(tx, project, cfg):
         name = row["pipeline"] if manual else default_pipeline(cfg, kind)
         target = selected.get("target")
         if target and name in cfg["pipelines"] and target not in flow.starting_steps(cfg, name):
-            raise Error(f"Reassign the waiting card {row['title']} before removing its chosen step {target}.")
+            saved_pipeline = selected.get("active", row["pipeline"])
+            saved_step = selected.get("state", target)
+            raise FollowUp(
+                "project_waiting_step",
+                f"Card {row['name']} is waiting at {saved_pipeline} / {saved_step}. "
+                f"The proposed pipeline {name} cannot start it at {target}.",
+            )
         fields = queued(cfg, name, manual=manual, target=target, revise=selected.get("revise"))
         if selected and fields["selection"]["input"] != kind:
-            raise Error(f"Keep the input type of {name} or reassign its waiting cards.")
+            raise FollowUp(
+                "project_waiting_input", f"The input type changed for pipeline {name} with waiting cards."
+            )
         if row["phase"] in {"invalid", "stalled", "blocked"}:
             fields.pop("phase")
         if any(row[key] != value for key, value in fields.items()):
@@ -373,7 +384,7 @@ def _fields(title, priority):
     if not isinstance(title, str) or not title.strip() or len(title) > 250:
         raise Error("Supply a short card title")
     if type(priority) is not int or not -9999 <= priority <= 9999:
-        raise Error("Choose an integer priority from -9999 to 9999")
+        raise FollowUp("tool_priority")
 
 
 def waits_for(child, parent, cfg, require_closed):
@@ -580,7 +591,7 @@ def dependencies(tx, row, targets, *, require_closed=..., merge_evidence=...):
     if merge_evidence is not ...:
         evidence = issue_dependencies.evidence(tx.project(row["project"])["config"], merge_evidence, targets)
     if not set(evidence).issubset(require_closed):
-        raise Error("Select require_closed for issues with merge evidence")
+        raise FollowUp("tool_require_closed")
     issue_dependencies.select(tx, row, targets, require_closed, evidence)
     _closure_requirements(tx, row["id"], require_closed)
     tx.execute("DELETE FROM dependencies WHERE card=?", row["id"])
@@ -667,6 +678,10 @@ def ci_choice(row):
     return row["phase"] in {"approval", "delivery"} and bool(row["source"]) and any(pull_links(row["links"]))
 
 
+def blocked_merge(row):
+    return row["phase"] == "blocked" and current(row).get("operation") == "merge"
+
+
 def change(tx, row, *, feedback=None, **fields):
     for key in fields:
         if key not in {
@@ -729,7 +744,9 @@ def change(tx, row, *, feedback=None, **fields):
         or ("links" in fields and set(pull_links(fields["links"])) != set(pull_links(row["links"])))
         or ("phase" in fields and steps.has(current(row | fields), "delivery", "review"))
     ):
-        tx.execute("DELETE FROM options WHERE name=?", "ignore-ci-" + row["id"])
+        tx.execute(
+            "DELETE FROM options WHERE name IN (?,?)", "ignore-ci-" + row["id"], "dormant-suites-" + row["id"]
+        )
     if row["phase"] == "delivery" and "phase" in fields:
         tx.execute("DELETE FROM options WHERE name=?", "ci-after-" + row["id"])
     row.update(fields)
@@ -1244,7 +1261,7 @@ def _repair(tx, row, cfg, name):
     if row["phase"] not in {"invalid", "stalled"}:
         raise Error("Only interrupted pipelines can be repaired")
     if name not in cfg["pipelines"]:
-        raise Error("Select a valid replacement pipeline")
+        raise FollowUp("tool_pipeline", "Unknown replacement pipeline.")
     snap = row["snapshot"]
     kind = category(row)
     if kind != "report" and cfg["pipelines"][name].get("input", "task") != kind:
@@ -1296,7 +1313,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             runs.cancel(tx, active, action)
         ollama_shell.check_cleanup(tx, project, card)
     elif active and action not in {"take", "edit", "dependencies", "terminate"}:
-        raise Error("Wait for the current turn to finish first")
+        raise FollowUp("tool_wait_turn")
     if row["hold"] and action not in {
         "edit",
         "dependencies",
@@ -1491,9 +1508,9 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         else:
             snap = live_position(row, cfg)
         if not snap:
-            raise Error("Select an existing pipeline")
+            raise FollowUp("tool_pipeline")
         if reporting(row):
-            raise Error("Discuss the plan on the original task. The Architect handles revisions.")
+            raise FollowUp("tool_report")
         worker = data.get("worker")
         explicit = data.get("step")
         if action == "route" and not worker and not explicit and "wait" in current(row):
@@ -1509,7 +1526,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                 or (explicit and "worker" not in spec["states"][state])
                 or steps.has(spec["states"][state], "plan")
             ):
-                raise Error("Choose a step in this card's pipeline")
+                raise FollowUp("tool_step")
             if row["snapshot"]:
                 enter(tx, row, {**snap, "state": state})
             else:

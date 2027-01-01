@@ -10,6 +10,7 @@ import tempfile
 import time
 from collections import deque
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import get_args
 
 from . import harness, host, prompts, runs, usage
@@ -356,28 +357,53 @@ def check_access(store):
         return {**access, "models": _models(client, bound)}
 
 
+@dataclass(frozen=True)
+class Quota:
+    """Compare accounts only in the current pulse. Persist only the numeric windows."""
+
+    windows: dict
+    account: str | None = field(default=None, repr=False)
+
+    def same_account(self, other) -> bool | None:
+        if not (self.account and other and other.account):
+            return None
+        return self.account == other.account
+
+
 def quota(store):
-    """Read the default Codex bucket without opening a thread. Keep only numeric readings."""
-    with _probe(store, 5) as (client, _):
-        client.initialize()
-        reply = client.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})
-    limits = (reply.get("rateLimitsByLimitId") or {}).get("codex") or reply["rateLimits"]
+    """Read the default Codex bucket without opening a thread."""
+    try:
+        with _probe(store, 5) as (client, _):
+            client.initialize()
+            reply = client.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})
+        limits = (reply.get("rateLimitsByLimitId") or {}).get("codex") or reply["rateLimits"]
+        return quota_report(limits, reply.get("accountId"))
+    except Exception:
+        # Optional telemetry can be unavailable, including for a Staff-only
+        # installation with no Codex CLI. Keep independent Hermes readings.
+        return Quota({})
+
+
+def quota_report(limits, account, *, hermes=False):
+    """Normalize numeric windows and the optional account used for this check."""
     readings = {}
     for key in ("primary", "secondary"):
-        window = limits.get(key)
+        window = limits.get(key + "_window" if hermes else key)
         if not isinstance(window, dict):
             continue
-        used = window.get("usedPercent")
+        used = window.get("used_percent" if hermes else "usedPercent")
         if type(used) not in (int, float) or not 0 <= used <= 100:
             continue
         readings[key] = {"remaining": 100 - used}
-        minutes = window.get("windowDurationMins")
+        minutes = window.get("limit_window_seconds" if hermes else "windowDurationMins")
+        if hermes:
+            minutes = minutes // 60 if type(minutes) is int and minutes % 60 == 0 else None
         if type(minutes) is int and minutes > 0:
             readings[key]["minutes"] = minutes
-        reset = window.get("resetsAt")
+        reset = window.get("reset_at" if hermes else "resetsAt")
         if type(reset) is int and reset > 0:
             readings[key]["resets_at"] = reset
-    return readings
+    return Quota(readings, account.strip() if isinstance(account, str) else None)
 
 
 def execute(store, run, workspace, log, check, timeout, metrics):

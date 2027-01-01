@@ -23,11 +23,16 @@ from .github import (
     signed,
     signed_by,
 )
+from .prompt_templates import FollowUp, diagnostic
 from .store import Error, encode
 
 
 class Reassess(Error):
     """New evidence superseded the plan. A retry of the same review would be stale."""
+
+
+class ReassessmentRequired(FollowUp, Reassess):
+    """Preserve the stale-review signal while the caller selects guidance."""
 
 
 def pipeline(cfg):
@@ -50,7 +55,7 @@ def marker(label):
 def _field(lines, name):
     values = [s.split(":", 1)[1].strip() for s in lines if s.lower().startswith(name + ":")]
     if len(values) != 1:
-        raise Error(f"Give the plan one {name} field.")
+        raise Error(f"The plan requires exactly one {name} field.")
     return values[0]
 
 
@@ -58,13 +63,13 @@ def parse(cfg, source, issue, note):
     lines = [line.strip() for line in note["body"].splitlines()]
     priority = _field(lines, "priority")
     if not re.fullmatch(r"[1-9][0-9]{0,3}", priority):
-        raise Error("Give each plan a priority from 1 to 9999, highest first.")
+        raise Error("Plan priority must be an integer from 1 to 9999.")
     children, open_items = [], []
     for line in lines:
         if re.match(r"(?:[-+*]|\d+[.)])\s+\[[ xX]?\]", line):
             match = re.match(r"(?:[-+*]|\d+[.)])\s+\[([ xX])\]\s+(\S+)", line)
             if not match:
-                raise Error("Start each plan checkbox with a full task URL.")
+                raise Error("A plan checkbox is missing its leading task URL.")
             child = canonical(cfg, match[2], "issues")
             if child == source or child in children:
                 raise Error("A plan cannot list itself or repeat a task.")
@@ -229,9 +234,9 @@ def obstacle(manager, plan, heads, *, completed=False, scoped_review=False):
     reviewed = plan["targets"]
     # Older assessments only recorded repository names and commit IDs.
     if plan.get("branches") and plan["branches"] != branches(manager.cfg):
-        return "The target branches changed. Reassess the current targets."
+        return ReassessmentRequired("github_targets", "The target branches changed.")
     if reviewed.keys() != heads.keys():
-        return "The target repositories changed. Reassess the current targets."
+        return ReassessmentRequired("github_targets", "The target repositories changed.")
     for name, sha in reviewed.items():
         head = heads[name]
         if sha == head:
@@ -243,12 +248,12 @@ def obstacle(manager, plan, heads, *, completed=False, scoped_review=False):
             manager.gh, name, sha, head, plan.get("unrelated", {}).get(name)
         ):
             continue
-        return "The integrated revision changed. Reassess the current targets."
+        return ReassessmentRequired("github_targets", "The integrated revision changed.")
     for link, status in outcomes(manager, plan).items():
         if status == "deleted":
             continue
         if status != "closed" or manager.gh.issue_record(link)["state"] != "closed":
-            return "A required task is still open. Reassess " + link
+            return ReassessmentRequired("github_child", f"A required task is still open. {link}")
     return ""
 
 
@@ -294,7 +299,7 @@ def assessment(manager, run, result, original=None):
     if reason := obstacle(manager, plan, heads):
         if "lookup failed" in plan.get("external", {}).values():
             raise Unavailable("Waiting for the subtask lookup.")
-        plan.update(candidate=None, status="tracking", target_result="incomplete", target_reason=reason)
+        plan.update(candidate=None, status="tracking", target_result="incomplete", target_reason=reason.fact)
     return plan
 
 
@@ -302,6 +307,8 @@ def check(manager, row, issue, expected, *, completed=False):
     """Revalidate the plan and all its evidence before approval and again before closure."""
     try:
         latest = current(manager, row, issue)
+    except FollowUp as exc:
+        raise ReassessmentRequired(exc.key, exc.fact) from exc
     except Error as exc:
         raise Reassess(str(exc)) from exc
     if (
@@ -309,7 +316,7 @@ def check(manager, row, issue, expected, *, completed=False):
         or latest["candidate"] != expected.get("candidate")
         or latest["url"] != row["links"].get("plan")
     ):
-        raise Reassess("The current plan needs a fresh Architect assessment and independent review.")
+        raise ReassessmentRequired("github_assessment", "The current plan no longer matches the review.")
     if reason := obstacle(
         manager,
         latest,
@@ -317,7 +324,7 @@ def check(manager, row, issue, expected, *, completed=False):
         completed=completed,
         scoped_review=_scoped_review(row, issue, manager.operator),
     ):
-        raise Reassess(reason)
+        raise reason
     latest["assessed_at"] = expected["assessed_at"]
     return latest
 
@@ -432,7 +439,7 @@ def observe(manager, row, issue, heads, *, verify=False):
     except Error as exc:
         # A malformed replacement cannot silently discharge the previous list.
         plan = dict(old, candidate=None, status="tracking") if old else {}
-        reason = str(exc)
+        reason = diagnostic(exc)
     states = outcomes(manager, plan, verify=verify) if plan else {}
     if plan:
         if old.get("revision") == plan["revision"] and old.get("assessed_at"):
@@ -442,22 +449,25 @@ def observe(manager, row, issue, heads, *, verify=False):
             plan["candidate"] = None
         if old.get("candidate") and row["phase"] not in {"tracking", "blocked", "stalled", "invalid"}:
             if old["candidate"] != plan["candidate"]:
-                reason = "The objective or its evidence changed. Assess the current requirements."
+                reason = "The objective or its evidence changed."
             else:
                 if row["phase"] in {"approval", "verify"}:
                     url = row["links"].get("report")
                     report = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
                     if report:
                         observed = closure(issue, report, manager.operator)
-                reason = obstacle(
+                problem = obstacle(
                     manager,
                     plan,
                     heads,
                     completed=_completed(row, observed, manager.operator),
                     scoped_review=report is not None and _scoped_review(row, issue, manager.operator),
                 )
+                # Card observations outlive the caller's turn and have no prompt scope.
+                if problem:
+                    reason = problem.fact
     elif old and not reason:
-        reason = "The signed plan is missing. Publish a current assessment."
+        reason = "The signed plan is missing."
     return dict(plan=plan, subtasks=states, report=report, closure=observed, reason=reason)
 
 
@@ -498,7 +508,7 @@ def _sync(manager, row, issue, heads):
             key = "review-" + row["id"]
             review = tx.option(key, {})
             if not matches_review(review, report, plan):
-                reason = "The independent review changed. Request another review."
+                reason = "The independent review changed."
             elif fresh["phase"] == "approval" and observed != review.get("closure"):
                 tx.set_option(key, {**review, "closure": observed})
         if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):

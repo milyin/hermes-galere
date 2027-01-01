@@ -1,6 +1,5 @@
 """Versioned instructions with separate role, project and invocation inputs."""
 
-from pathlib import Path
 from urllib.parse import quote
 
 from . import VERSION, prompt_templates, protocol, steps, workspace
@@ -12,15 +11,23 @@ def instructions(cfg, names):
     return {key: cfg["base_prompts"][key] for key in sorted(names)}
 
 
-def installation_instructions(role):
-    # These profiles serve the installation and have no project workflow.
-    path = Path(__file__).with_name("prompts") / (role + ".md")
-    return {
-        role: path.read_text(encoding="utf-8").strip(),
-        "forum": prompt_templates.render(
-            prompt_templates.installation(), "forum", schema=prompt_templates.INSTALLATION
-        ),
-    }
+def installation_instructions(role, texts):
+    return {key: prompt_templates.installed(texts, key) for key in (role, "forum")}
+
+
+def staff_chat(role, config, *, installation=None):
+    if installation is None:
+        base = instructions(config, (role, "forum"))
+        texts = prompt_templates.managers(config)
+        extra = [
+            prompt_templates.render(texts, "staff_chat"),
+            prompt_templates.render(texts, "staff_assignment", {k: config[k] for k in ("name", "operator")}),
+        ]
+    else:
+        base = installation_instructions(role, installation)
+        extra = [prompt_templates.installed(installation, "staff_chat")]
+    parts = [base[role], config["staff"][role]["prompt"], base["forum"], *extra]
+    return "\n\n".join(filter(None, parts))
 
 
 def signature(run):
@@ -175,51 +182,44 @@ def staff_header(run_id):
     return f"[galere:staff:{run_id}]\n\n"
 
 
+def repair_review(texts, repair):
+    return prompt_templates.installed(texts, "repair_review", repair=repair, read_id=repair, replaces=repair)
+
+
 def staff(run, *, github_commands=None):
     cfg, ctx = run["config"], run["context"]
+    header = staff_header(run["id"])
     if "merge" in ctx:
-        from .merge_help import prompt
-
-        return staff_header(run["id"]) + prompt(ctx["merge"]["case"])
+        return header + prompt_templates.installed(
+            prompt_templates.reserved_installation(ctx), "repair_merge", case=ctx["merge"]["case"]
+        )
     project = ctx.get("project")
     role = cfg["role"]
-    texts = (
-        ctx["base_prompts"]
-        if project or "base_prompts" in ctx
-        else prompt_templates.legacy_installation(role)
-    )
-    blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"]]
+    if project:
+        texts = prompt_templates.managers(ctx)
+        schema = prompt_templates.MANAGERS
+    else:
+        texts = prompt_templates.reserved_installation(ctx)
+        schema = prompt_templates.INSTALLATION
+
+    def fragment(name, **values):
+        return prompt_templates.render(texts, name, values, schema=schema)
+
+    base = ctx.get("base_prompts") or prompt_templates.legacy_installation(role)
+    blocks = [base[role], cfg["prompt"], cfg["cron_prompt"]]
     if not cfg.get("review"):
-        blocks.append(texts["forum"])
+        blocks.append(base["forum"])
     if github_commands:
-        blocks.append(
-            "Use these command prefixes for GitHub reads in this turn. They select each repository’s App. "
-            "Never use a personal login or read the credential files.\n"
-            + "\n".join(f"{repo}  {command}" for repo, command in github_commands.items())
-        )
+        commands = "\n".join(f"{repo}  {command}" for repo, command in github_commands.items())
+        blocks.append(fragment("github_commands", commands=commands))
         if "forum" not in ctx:
-            label = quote(project["label"], safe="")
-            blocks.append(
-                "List eligible issues with each repository’s prefix followed by\n"
-                f"api --paginate 'repos/{{owner}}/{{repo}}/issues?state=open&labels={label}&per_page=100' "
-                "--jq '.[] | select(.pull_request == null) | .html_url'"
-            )
+            blocks.append(fragment("github_query", label=quote(project["label"], safe="")))
     if case := ctx.get("forum"):
         if role == "RepairService":
-            blocks.append("For a new fault, check postponed repairs for this symptom before preparing a fix.")
-        blocks.append(
-            f"You were mentioned on Forum topic {case['topic']}. "
-            "This turn is for this discussion only. After help, call forum.read with this topic ID. "
-            "If already closed, stop. Check relevant evidence and answer in this same topic with "
-            "forum.reply or forum.close. A chat summary alone does not reach the participants. "
-            "If a decision is needed, explain the options and mention the responsible participant."
-        )
+            blocks.append(fragment("repair_postponed"))
+        blocks.append(fragment("staff_mention", topic=case["topic"]))
     if project:
-        blocks.append(
-            "Project\n" + encode({k: project[k] for k in ("name", "operator", "label", "resources")})
-        )
-    blocks.append(
-        "Use galere_staff with action help first. Discover galere_staff with tool_search if deferred. "
-        "End this pass with a short summary of actions and unresolved items."
-    )
-    return staff_header(run["id"]) + "\n\n".join(b for b in blocks if b)
+        facts = {k: project[k] for k in ("name", "operator", "label", "resources")}
+        blocks.append(fragment("staff_project", project=facts))
+    blocks.append(fragment("staff_summary"))
+    return header + "\n\n".join(filter(None, blocks))
