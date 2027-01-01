@@ -739,7 +739,9 @@ class Manager:
             recovery = tx.option("delivery-recovery-" + card, {})
             recovered = recovery.get("heads")
             if recovery and (not recovered or recovered.keys() != set(urls)):
-                raise InvalidAgreement("Request a new Developer handoff before review.")
+                raise AgreementFollowUp(
+                    "github_review_again", "The recovered delivery lacks a matching handoff."
+                )
             if generation == 1 and not baseline and not recovery:
                 return None, None
             # A verified report supersedes a PR review. Editing links alone cannot do so.
@@ -774,7 +776,7 @@ class Manager:
     def _review_pull(self, url, recovered):
         pull = self.gh.pull(url, verify_counts=True)
         if recovered is not None and recovered[url] != (pull.get("head") or {}).get("sha"):
-            raise InvalidAgreement("The recovered PR changed. Request a new Developer handoff and review.")
+            raise AgreementFollowUp("github_review_again", "The recovered PR changed.")
         return pull
 
     def _prior_delivery(self, row, url, pull, links, existing):

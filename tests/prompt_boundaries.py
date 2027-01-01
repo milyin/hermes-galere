@@ -221,21 +221,21 @@ def _reference(node, module, aliases):
     return None
 
 
-def _follow_up_types(trees, aliases):
+def _derived_types(trees, aliases, root):
     bases = {
         f"{module}.{node.name}": {_reference(base, module, aliases[module]) for base in node.bases}
         for module, tree in trees.items()
         for node in tree.body
         if isinstance(node, ast.ClassDef)
     }
-    types = {"galere.prompt_templates.FollowUp"}
+    types = {root}
     while derived := {name for name, parents in bases.items() if parents & types} - types:
         types.update(derived)
     return types
 
 
-def _staff_follow_ups(tree, module, aliases, types):
-    # A constructor can introduce a model-visible fact even when the renderer is unchanged.
+def _refusal_calls(tree, module, aliases, types):
+    # The Manager can forward both typed guidance and plain agreement diagnostics.
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and _reference(node.func, module, aliases) in types:
             yield node
@@ -273,11 +273,15 @@ def _inventory(root, overrides):
         source = overrides.get(path) if path in overrides else (root / path).read_text(encoding="utf-8")
         trees[module] = ast.parse(source, filename=path)
     aliases = {module: _imports(module, tree) for module, tree in trees.items()}
-    types = _follow_up_types(trees, aliases)
+    follow_ups = _derived_types(trees, aliases, "galere.prompt_templates.FollowUp")
+    agreements = _derived_types(trees, aliases, "galere.github.InvalidAgreement") - follow_ups
+    refusal_types = follow_ups | agreements
     for path, module in modules.items():
         tree = trees[module]
         definitions = dict(_definitions(tree.body))
-        members = {name for name in definitions if "." in name and f"{module}.{name.split('.')[0]}" in types}
+        members = {
+            name for name in definitions if "." in name and f"{module}.{name.split('.')[0]}" in refusal_types
+        }
         for name in sorted(set(PYTHON.get(path, ())) | members):
             if name in definitions:
                 node = definitions[name]
@@ -294,7 +298,8 @@ def _inventory(root, overrides):
         for name, entries in (
             ("classified feedback", _feedback_edges(tree)),
             ("model entry", _model_entries(tree)),
-            ("Staff follow-up", _staff_follow_ups(tree, module, aliases[module], types)),
+            ("Staff follow-up", _refusal_calls(tree, module, aliases[module], follow_ups)),
+            ("Agreement refusal", _refusal_calls(tree, module, aliases[module], agreements)),
         ):
             edges = list(entries)
             if edges:

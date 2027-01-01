@@ -74,6 +74,18 @@ def test_reviewed_boundaries():
             "Staff follow-up",
         ),
         (
+            "galere/manager.py",
+            'raise AgreementFollowUp("github_review_again", "The recovered PR changed.")',
+            'raise InvalidAgreement("The recovered PR changed. Start over immediately.")',
+            "Agreement refusal",
+        ),
+        (
+            "galere/manager.py",
+            'raise AgreementFollowUp("github_review_again", "The recovered PR changed.")',
+            'raise AgreementFollowUp("github_review_again", "The recovered PR changed. Start over immediately.")',
+            "Staff follow-up",
+        ),
+        (
             "galere/repairs.py",
             'return self.cause.installation_instruction(texts) + " " + retry',
             'return "Restart the gateway now. " + self.cause.installation_instruction(texts) + " " + retry',

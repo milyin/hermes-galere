@@ -339,19 +339,51 @@ def test_recover_pushed_head_through_new_handoff_review_and_approval(tmp_path, m
     lab.forge.report(review, head="c" * 40)
     lab.act("Reviewer", "accept")
     review = lab.active("Reviewer")
-    assert "new Developer handoff" in review["context"]["previous_error"]
+    assert "The recovered PR changed." in review["context"]["previous_error"]
     pull["head"]["sha"] = PUSH
     lab.forge.report(review, head=PUSH)
     lab.act("Reviewer", "accept")
     assert lab.board()[card]["phase"] == "approval"
     pull["head"]["sha"] = "c" * 40
     lab.forge.approve(head="c" * 40)
-    with pytest.raises(InvalidAgreement, match="new Developer handoff"):
+    with pytest.raises(InvalidAgreement, match="The recovered PR changed"):
         lab.tool("confirm", card=card)
+    assert_moved_recovery_uses_reserved_manager_guidance(lab, card, monkeypatch)
     pull["head"]["sha"] = PUSH
     lab.forge.approve(head=PUSH)
     assert lab.tool("confirm", card=card)["pulls"][PR]["head"] == PUSH
     Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+
+
+def assert_moved_recovery_uses_reserved_manager_guidance(lab, card, monkeypatch):
+    from galere import channel
+
+    from .test_cards import change
+    from .test_forum import registered_error
+
+    def save(wording):
+        change(lab, lambda cfg: cfg["prompt_templates"].update(github_review_again=wording))
+
+    save("Saved recovery guidance.")
+    error = registered_error(lab, lab.profile)
+    for wording in ("Saved recovery guidance.", "Next recovery guidance."):
+        topic = lab.operator("forum.create", body="@GitHubManager verify the recovered head. " + wording)
+        lab.engine.deliver_forum(topic)
+        run = lab.active("GitHubManager")
+        if wording.startswith("Saved"):
+            save("Next recovery guidance.")
+        start = len(lab.trace)
+        with monkeypatch.context() as invocation:
+            invocation.setenv("GALERE_STAFF_RUN", run["id"])
+            invocation.setattr(lab.service, "github", None)
+            manager = Manager(lab.store, lab.project, lab.forge)
+            with channel.serve(lab.store, run, manager):
+                assert error("confirm", card=card) == f"The recovered PR changed. {wording}"
+        row = lab.board()[card]
+        assert row["phase"] == "approval" and not row["acceptance"]
+        assert lab.forge.issues[ISSUE]["state"] == "open"
+        assert not any(event["operation"] == "github.writes" for event in lab.trace[start:])
+        lab.act("GitHubManager")
 
 
 def test_rejection_survives_github_outage_and_review_only_restart(tmp_path, monkeypatch):
