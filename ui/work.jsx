@@ -613,6 +613,8 @@ function Objectives() {
 }
 export function Overview() {
   const { state, project, open, go } = useApp()
+  const timeline = useRef()
+  const onDecisionFocus = useFocusFallback(timeline)
   const cards = state.cards
   const forum = state.project_forum
   const showForum = (topic) =>
@@ -652,11 +654,15 @@ export function Overview() {
       )}
       <Objectives />
       <div className="gl-two">
-        <Decisions scoped />
+        <Decisions scoped onFocus={onDecisionFocus} />
         <Panel
           name="In progress"
           action={
-            <button className="gl-text-btn" onClick={() => go('Stats', { project: project.id })}>
+            <button
+              ref={timeline}
+              className="gl-text-btn"
+              onClick={() => go('Stats', { project: project.id })}
+            >
               Timeline →
             </button>
           }
@@ -2011,6 +2017,7 @@ function decisionFields(data) {
 }
 
 function CardLinks({ data, send }) {
+  const { ask } = useApp()
   const row = data.card
   const entries = Object.entries(row.links)
   const isPull = ([name, url]) => !['feedback', 'question'].includes(name) &&
@@ -2019,19 +2026,48 @@ function CardLinks({ data, send }) {
   const others = entries.filter((entry) => !isPull(entry))
   const results = useQuery(pulls.length ? 'delivery_ci' : null, { card: row.id, ...decisionFields(data), pulls }, 60000)
   const policy = data.project_ignore_failed_ci ? 'Ignore failures' : 'Require passing CI'
+  const merging = !!row.run && row.destination?.operation === 'merge'
+  function markSuite(result, problem) {
+    if (!data.ci_choice || !problem.empty_suite || problem.marked_dormant || result.state === 'Unknown') return null
+    const { url, head, branch } = result
+    const label = 'Mark suite dormant'
+    const submit = () => send('dormant_suite', { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant: true })
+    return (
+      <> <Button disabled={merging} aria-label={label + ' · ' + problem.name} onClick={() =>
+        ask(label, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Galère will check the suite and the ${branch} branch rules again before merging.`, submit, 'primary')
+      }>{label}</Button></>
+    )
+  }
   return (
     <div className="gl-stack">
       {!!pulls.length && (
         <div className="gl-card-pulls">
           <h3>Pull requests</h3>
           {!results?.length && pulls.map(([key, url]) => <Link key={key} url={url} />)}
-          <DeliveryChecks results={results} />
+          <DeliveryChecks results={results} suiteControl={markSuite} />
+          {!!data.dormant_suites?.length && (
+            <ul>
+              {data.dormant_suites.map(({ url, head, branch, id, app, updated_at }) => (
+                <li key={url + '#' + id}>
+                  <Link inline url={url}>{url.slice('https://github.com/'.length).replace('/pull/', '#')}</Link>
+                  {' · '}<Link inline url={url + '/checks'}>Suite #{id}</Link> · <code>{head.slice(0, 8)}</code>{' '}
+                  <Button
+                    disabled={merging}
+                    aria-label={'Wait for suite · Suite #' + id}
+                    onClick={() => send('dormant_suite', {
+                      ...decisionFields(data), url, head, branch, suite: { id, app, updated_at }, dormant: false,
+                    })}
+                  >Wait for suite</Button>
+                </li>
+              ))}
+            </ul>
+          )}
           {data.ci_choice && (
             <Input
               label="Failed CI at merge"
               value={data.ignore_failed_ci == null ? 'default' : String(data.ignore_failed_ci)}
               options={[['default', 'Project default · ' + policy], ['false', 'Require passing CI'], ['true', 'Ignore failures']]}
-              disabled={!!row.run && row.destination?.operation === 'merge'}
+              disabled={merging}
               onChange={(v) => send('ci', { ...decisionFields(data), ignore_failed_ci: v === 'default' ? null : v === 'true' })}
               note="Applies to this delivery. Pending checks, required approvals and branch protection still apply."
             />

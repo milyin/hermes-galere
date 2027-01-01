@@ -25,6 +25,7 @@ from galere import (
     updates,
     workspace,
 )
+from galere.github import Unavailable
 from galere.manager import Manager
 from galere.prompts import signature
 from galere.scheduler import complete
@@ -32,12 +33,24 @@ from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
 from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
+from .projects_browser import tab_to, visible_focus
 from .queues_browser import scenarios as merge_queues
 from .stats_browser import check_quota_polling
-from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
+from .test_ci import (
+    OTHER,
+    REPO,
+    SECOND,
+    Actions,
+    action,
+    completed_suite,
+    dormant_suite,
+    resource,
+    suite,
+    suite_job,
+)
 from .token_stats_browser import forum_turns, standalone
 from .update_browser import scenarios as overview_recovery
-from .usability import browser
+from .usability import browser, hold_reply
 
 
 def rejected_turn(w, folder):
@@ -369,6 +382,31 @@ def verification_retry(w, folder):
     assert not w.failures
 
 
+def reviewed_delivery(home, manager, issue, title, first, second):
+    forge = manager.gh
+    forge.open(issue)
+    forge.issues[issue]["title"] = title
+    card = manager.intake(dict(issue=issue))
+    home.engine.dispatch()
+    for url in (first, second):
+        forge.publish(home.pending[0], url, issue=issue)
+        forge.pulls[url]["draft"] = True
+    home.finish(links={"task": issue, "delivery": first, "delivery-2": second})
+    home.engine.dispatch()
+    for url in (first, second):
+        forge.report(home.pending[0], url)
+    home.finish("accept")
+    manager.reconcile()
+    return card
+
+
+def request_review(home, manager, issue, card):
+    evidence = issue + "#issuecomment-42"
+    manager.gh.issues[issue]["comments_log"].append(item(manager.operator, evidence, "Please review again."))
+    manager.feedback(dict(card=card, evidence=evidence, worker="Reviewer"))
+    home.engine.dispatch()
+
+
 def delivery_ci(w, folder):
     home = w.home
     ids = random.Random(42)
@@ -380,19 +418,7 @@ def delivery_ci(w, folder):
     home.service.projects.pause(project, False)
     home.scheduler(None, True, 1)
     manager = Manager(home.store, project, forge)
-    forge.open()
-    forge.issues[ISSUE]["title"] = "Build the command line client for macOS"
-    card = manager.intake(dict(issue=ISSUE))
-    home.engine.dispatch()
-    for url in (PR, OTHER):
-        forge.publish(home.pending[0], url)
-        forge.pulls[url]["draft"] = True
-    home.finish(links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
-    home.engine.dispatch()
-    for url in (PR, OTHER):
-        forge.report(home.pending[0], url)
-    home.finish("accept")
-    manager.reconcile()
+    card = reviewed_delivery(home, manager, ISSUE, "Build the command line client for macOS", PR, OTHER)
     w.click("Refresh")
     w.nav("Overview")
     panel = w.root.locator(".gl-panel").filter(has_text="Needs your decision")
@@ -438,6 +464,46 @@ def delivery_ci(w, folder):
     w.audit("delivery-ci-phone")
     w.close()
     w.page.set_viewport_size(dict(width=1280, height=1000))
+    failed = api.checks[SECOND]
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    w.click("View card")
+    w.field("Failed CI at merge").select_option("false")
+    mark = dialog.get_by_role("button", name="Mark suite dormant · CodSpeed suite #42")
+    expect(mark).to_be_enabled()
+    mark.focus()
+    w.page.keyboard.press("Enter")
+    confirmation = w.dialog("Mark suite dormant")
+    expect(confirmation).to_contain_text("from an inactive integration")
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    restore = dialog.get_by_role("button", name="Wait for suite · Suite #42")
+    expect(restore).to_be_visible()
+    expect(dialog.get_by_text("CI · Passed", exact=True)).to_have_count(2)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("dormant-check-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "dormant-check-suite.png")
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    w.close()
+    w.click("Refresh")
+    w.click("View card")
+    expect(dialog).to_contain_text("CI · Unknown")
+    expect(restore).to_be_enabled()
+    expect(mark).to_have_count(0)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("dormant-suite-listing-outage")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "dormant-suite-listing-outage.png")
+    restore.click()
+    expect(restore).to_have_count(0)
+    api.suites[SECOND] = suites
+    w.close()
+    w.click("Refresh")
+    w.click("View card")
+    expect(mark).to_be_visible()
+    expect(dialog).to_contain_text("CI · Pending")
+    api.suites[SECOND] = []
+    api.checks[SECOND] = failed
+    w.close()
     w.nav("Project")
     policy = w.field("Ignore failed CI by default when merging")
     expect(policy).not_to_be_checked()
@@ -447,13 +513,10 @@ def delivery_ci(w, folder):
     assert home.overview()["project"]["config"]["ignore_failed_ci"]
     policy.locator("..").screenshot(path=folder / "delivery-default.png")
 
-    evidence = ISSUE + "#issuecomment-42"
-    forge.issues[ISSUE]["comments_log"].append(item(manager.operator, evidence, "Please review again."))
-    manager.feedback(dict(card=card, evidence=evidence, worker="Reviewer"))
     for repo, number in ((REPO, 42), (SECOND, 43)):
         api.suites[repo] = [dict(suite(jobs=1), id=number)]
         api.checks[repo][0]["check_suite"] = {"id": number}
-    home.engine.dispatch()
+    request_review(home, manager, ISSUE, card)
     w.click("Refresh")
     w.nav("Cards")
     w.click("Open card " + forge.issues[ISSUE]["title"])
@@ -472,6 +535,200 @@ def delivery_ci(w, folder):
     w.page.evaluate("document.activeElement?.blur()")
     w.audit("delivery-rework")
     dialog.screenshot(path=folder / "delivery-rework.png")
+    w.close()
+
+    api.suites[REPO] = []
+    api.checks[REPO][0].pop("check_suite")
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    for url in (PR, OTHER):
+        forge.report(home.pending[0], url)
+    home.finish("accept")
+    manager.reconcile()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(mark).to_be_enabled()
+    mark.click()
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    expect(restore).to_be_visible()
+    for url in (PR, OTHER):
+        forge.approve(url=url)
+    manager.confirm(dict(card=card))
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(dialog).to_contain_text("CI · Unknown")
+    expect(restore).to_be_enabled()
+    restore.click()
+    expect(restore).to_have_count(0)
+    api.suites[SECOND] = suites
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(mark).to_be_enabled()
+    mark.click()
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    expect(restore).to_be_visible()
+    with home.store.transaction("supervisor") as tx:
+        cards.advance(tx, tx.card(card), "blocked", reason="Cannot verify CI for the consumer.")
+    api.rules[SECOND] = Unavailable("Cannot read destination rules.")
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(restore).to_be_enabled()
+    expect(dialog).to_contain_text("CI · Unknown")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("blocked-dormant-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "blocked-dormant-suite.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("blocked-dormant-suite-phone")
+    restore.click()
+    expect(restore).to_have_count(0)
+    expect(dialog).to_contain_text("CI · Pending")
+    with home.store.transaction(read=True) as tx:
+        assert tx.card(card)["phase"] == "blocked"
+    assert not w.failures
+
+
+def decision_focus(w, folder):
+    """Follow keyboard focus through separate list and detail polls."""
+    home = w.home
+    home.engine.github = home.service.github = forge = Forge(lambda *args, **kw: None)
+    api = Actions(forge)
+    api.checks[SECOND] = [action(200, "Integration tests", "failure", SECOND)]
+    project = home.create(name="Portside", resources=[resource(), resource(SECOND)])
+    home.now += 1
+    other_project = home.create(name="Handbook")
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    manager = Manager(home.store, project, forge)
+
+    panel = w.root.locator(".gl-panel").filter(has_text="Needs your decision")
+    selector = w.field("Project")
+    dialogs = w.root.locator('[role="dialog"]')
+    keyboard = w.page.keyboard
+    w.button("Refresh").press("Enter")
+    expect(selector).to_be_enabled()
+    w.page.clock.install()
+    sequence = iter(range(50, 100))
+
+    def deliver(title):
+        number = next(sequence)
+        issue = f"https://github.com/{REPO}/issues/{number}"
+        card = reviewed_delivery(
+            home,
+            manager,
+            issue,
+            title,
+            f"https://github.com/{REPO}/pull/{number}",
+            f"https://github.com/{SECOND}/pull/{number}",
+        )
+        return issue, card
+
+    def check_late_overview(other, issue, card):
+        opener = other.get_by_role("button", name="View card")
+        opener.press("Enter")
+        tab_to(keyboard, w.field("Failed CI at merge"))
+        delayed = hold_reply(w, "overview")
+        request_review(home, manager, issue, card)
+        w.page.clock.fast_forward(5000)
+        w.page.wait_for_function("held => held.value", arg=delayed)
+        visible_focus(w.button("Close"))
+        keyboard.press("Escape")
+        visible_focus(opener)
+        new_card = w.button("New card")
+        tab_to(keyboard, new_card, "Shift+Tab")
+        delayed.evaluate("held => held.release()")
+        expect(other).to_have_count(0)
+        visible_focus(new_card)
+
+    for width in (390, 1280):
+        w.page.set_viewport_size(dict(width=width, height=844))
+        for view in ("Projects", "Overview"):
+            w.project_list()
+            if view == "Overview":
+                selector.select_option(project)
+                fallback = w.button("Timeline →")
+            else:
+                fallback = w.button("Filter")
+                fallback.press("Enter")
+                w.field("Search projects").fill("Portside")
+                keyboard.press("Escape")
+            for remaining in (True, False):
+                issue, card = deliver("Build the command line client for macOS")
+                if remaining:
+                    other_issue, other_card = deliver("Publish the release notes")
+                w.button("Refresh").press("Enter")
+                opener = (
+                    panel.locator(".gl-line")
+                    .filter(has_text="Build the command line client")
+                    .get_by_role("button", name="View card", include_hidden=True)
+                )
+                other = panel.locator(".gl-line").filter(has_text="Publish the release notes")
+                ci_choice = w.field("Failed CI at merge")
+                mark_read = w.button("Mark read")
+                action_button = ci_choice if width == 1280 else mark_read
+
+                opener.press("Enter")
+                tab_to(keyboard, action_button)
+                keyboard.press("Escape")
+                visible_focus(opener)
+                if remaining and view == "Overview":
+                    selector.select_option(other_project)
+                    expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
+                    opener.press("Enter")
+                    tab_to(keyboard, action_button)
+                    keyboard.press("Escape")
+                    visible_focus(w.root.get_by_role("tab", name="Overview"))
+                    expect(selector).to_have_value(project)
+
+                opener.press("Enter")
+                tab_to(keyboard, action_button)
+                request_review(home, manager, issue, card)
+                delayed = hold_reply(w, "detail")
+                w.page.clock.fast_forward(5000)
+                w.page.wait_for_function("held => held.value", arg=delayed)
+                expect(opener).to_have_count(0)
+                expect(other).to_have_count(int(remaining))
+                if remaining:
+                    edit = w.button("Edit priority")
+                    tab_to(keyboard, edit, "Shift+Tab")
+                    if width == 1280:
+                        keyboard.press("Enter")
+                        tab_to(keyboard, w.field("Priority"))
+                delayed.evaluate("held => held.release()")
+                expect(ci_choice).to_have_count(0)
+                expect(mark_read).to_have_count(0)
+                # The card refresh must also render beneath the nested editor.
+                expect(dialogs.first.get_by_text("Draft", exact=True)).to_have_count(2)
+                if remaining:
+                    if width == 1280:
+                        visible_focus(w.field("Priority"))
+                        keyboard.press("Escape")
+                    visible_focus(edit)
+                else:
+                    visible_focus(w.button("Close"))
+                keyboard.press("Escape")
+                expect(dialogs).to_have_count(0)
+                visible_focus(fallback)
+                expect(selector).to_have_value(project if view == "Overview" else "")
+                if view == "Projects":
+                    expect(w.root.get_by_role("table", name="Projects").locator("tbody tr")).to_have_count(1)
+                    expect(w.root.get_by_role("table", name="Projects")).to_contain_text("Portside")
+                elif not remaining:
+                    expect(panel).to_contain_text("No decisions pending.")
+                    if width == 1280:
+                        w.audit("decision-return-focus")
+                        panel.locator("..").screenshot(path=folder / "decision-return-focus.png")
+                home.finish("blocked", reason="Waiting for the review fixture.")
+                if remaining:
+                    if view == "Overview" and width == 1280:
+                        check_late_overview(other, other_issue, other_card)
+                    else:
+                        request_review(home, manager, other_issue, other_card)
+                    home.finish("blocked", reason="Waiting for the review fixture.")
     assert not w.failures
 
 
@@ -1052,8 +1309,20 @@ def gallery(w, folder):
     with diagnostics.operation(w.home.store, "run", {"project": project_id, "job": "plan"}) as operation:
         assert not w.home.engine.now(project_id, "plan")
         operation.outcome(None)
+    with patch.object(staff_models, "uses_codex", return_value=True):
+        assert not w.home.engine.now(project_id, "intake")
+        # Advance to the next regular scan with allowance available and
+        # eligible cards waiting behind the two running Workers.
+        w.home.now += 600 - w.home.now % 600
+        window = dict(remaining=95, minutes=300, resets_at=w.home.now + 9000)
+        w.home.engine.sample(quotas={"codex": {"primary": window}})
+        with w.home.store.transaction() as tx:
+            tx.execute("UPDATE schedules SET due=? WHERE project=? AND job='intake'", tx.at, project_id)
+        w.home.engine.start_work()
     w.nav("Runs")
     w.contains("All Worker slots")
+    w.contains("Codex usage reached the current allowance")
+    w.contains("Codex Workers had priority")
     capture("runs")
     history = w.root.locator(".gl-history-table tbody tr")
     history.filter(has_text="Support overlapping key rotation").get_by_role("button", name="View run").click()
@@ -1387,6 +1656,8 @@ if __name__ == "__main__":
         umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         delivery_ci(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        decision_focus(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:

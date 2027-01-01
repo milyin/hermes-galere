@@ -349,10 +349,15 @@ class Manager:
                         # A draft remains visible and cannot be approved. A later scan
                         # reconciles a lost response by reading GitHub again.
                         break
-        results = ci.inspect(self.gh, self.cfg, pulls)
+        key = "dormant-suites-" + row["id"]
+        with self.store.transaction(read=True) as tx:
+            self.pending_decision(tx, row, ci=True)
+            marked = tx.option(key, [])
+        results = ci.inspect(self.gh, self.cfg, pulls, marked=marked)
         with self.store.transaction("GitHubManager") as tx:
             self.pending_decision(tx, row, ci=True)
-            tx.set_option("ci-" + row["id"], results)
+            if tx.option(key, []) == marked:
+                tx.set_option("ci-" + row["id"], results)
 
     def dependencies(self, data):
         with self.store.transaction("GitHubManager") as tx:

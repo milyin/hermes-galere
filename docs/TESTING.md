@@ -375,6 +375,10 @@ python -m tests.layout --firefox
   It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.
 - [Gallery](../tests/gallery.py) runs a separate busy-project scenario.
   It also follows [Add a testing step](PIPELINES.md#add-a-testing-step), validates the exact sample in that guide and generates `pipeline.png`, `step.png` and `test-reply.png`.
+  At 390 and 1280 pixels, it opens a decision card from Projects and Overview and lets review feedback remove **Mark read** or **Failed CI at merge** while the card is open.
+  It checks visible focus before and after Escape with a surviving opener, with another decision remaining and when the panel empties.
+  Delayed replies also test focus moved inside the card, in a nested priority editor and back on Overview.
+  The empty Overview capture generates `decision-return-focus.png` for the WebApp guide.
   The gallery also takes a card through three review cycles and checks the **Stalled**, **Blocked** and **Ready to start** shortcuts in `stalled-overview.png` and `stalled-cards.png`.
   The [rejected turn](CARDS.md#retry-park-restart-or-delete) walkthrough checks operator guidance after a Codex rejection and Technician guidance after ordinary retry exhaustion.
   Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board.

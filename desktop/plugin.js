@@ -1,4 +1,4 @@
-const GALERE_BUILD = "c151487011a33f7d";
+const GALERE_BUILD = "6a5057f763dde17c";
 // main.jsx
 import React24, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef14, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -182,7 +182,8 @@ function skipReason(reason) {
     workspace_unavailable: "Check the project scratch directory, mount and write permissions on the gateway.",
     cpu: "CPU usage reached the installation limit.",
     cpu_temperature: "CPU temperature reached the installation limit.",
-    codex_quota: "Codex usage reached the current allowance. Check Shared statistics in Stats."
+    codex_quota: "Codex usage reached the current allowance. Check Shared statistics in Stats.",
+    codex_priority: "Codex Workers had priority. This check can run at its next scheduled time."
   };
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason;
 }
@@ -437,8 +438,8 @@ function ImportKey({ appId, onSaved, imported = false }) {
 function Heading({ name, note, children }) {
   return /* @__PURE__ */ React.createElement("div", { className: "gl-heading" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", null, name), note && /* @__PURE__ */ React.createElement("p", null, note)), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, children));
 }
-function Panel({ name, action, children, sub }) {
-  return /* @__PURE__ */ React.createElement("section", { className: "gl-panel" }, name && /* @__PURE__ */ React.createElement("div", { className: "gl-panel-title" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", null, name), sub && /* @__PURE__ */ React.createElement("p", null, sub)), action), children);
+function Panel({ name, action, children, sub, onFocus }) {
+  return /* @__PURE__ */ React.createElement("section", { className: "gl-panel", onFocus }, name && /* @__PURE__ */ React.createElement("div", { className: "gl-panel-title" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", null, name), sub && /* @__PURE__ */ React.createElement("p", null, sub)), action), children);
 }
 function Empty({ children }) {
   return /* @__PURE__ */ React.createElement("div", { className: "gl-empty" }, children);
@@ -689,10 +690,10 @@ function Tabs({ label: label2, items, selected, choose, context, focusOnMount = 
     children
   ));
 }
-function DeliveryChecks({ results, compact: compact2 = false }) {
+function DeliveryChecks({ results, compact: compact2 = false, suiteControl }) {
   if (results?.unavailable) return /* @__PURE__ */ React.createElement("p", null, "CI unavailable. Check every delivery on GitHub.");
   if (!results?.length) return null;
-  return /* @__PURE__ */ React.createElement("div", { className: "gl-stack gl-delivery-checks" }, results.map(({ pull, url, head, draft, state, problems }) => /* @__PURE__ */ React.createElement("div", { key: url }, /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement(Link, { url }, pull), /* @__PURE__ */ React.createElement(Tag, null, draft == null ? "Readiness unknown" : draft ? "Draft" : "Ready"), /* @__PURE__ */ React.createElement(Tag, { tone: state === "Passed" ? "good" : state === "Failed" ? "red" : "dim" }, "CI \xB7 ", state), !compact2 && head && /* @__PURE__ */ React.createElement("code", null, head.slice(0, 8))), problems.length > 0 && /* @__PURE__ */ React.createElement("ul", null, problems.map(({ name, url: url2, state: state2 }, i) => /* @__PURE__ */ React.createElement("li", { key: i }, /* @__PURE__ */ React.createElement(Link, { inline: true, url: url2 }, name), " \xB7 ", state2.replaceAll("_", " ")))))));
+  return /* @__PURE__ */ React.createElement("div", { className: "gl-stack gl-delivery-checks" }, results.map((result) => /* @__PURE__ */ React.createElement("div", { key: result.url }, /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React.createElement(Link, { url: result.url }, result.pull), /* @__PURE__ */ React.createElement(Tag, null, result.draft == null ? "Readiness unknown" : result.draft ? "Draft" : "Ready"), /* @__PURE__ */ React.createElement(Tag, { tone: result.state === "Passed" ? "good" : result.state === "Failed" ? "red" : "dim" }, "CI \xB7 ", result.state), !compact2 && result.head && /* @__PURE__ */ React.createElement("code", null, result.head.slice(0, 8))), result.problems.length > 0 && /* @__PURE__ */ React.createElement("ul", null, result.problems.map((problem, i) => /* @__PURE__ */ React.createElement("li", { key: i }, /* @__PURE__ */ React.createElement(Link, { inline: true, url: problem.url }, problem.name), " \xB7 ", problem.state.replaceAll("_", " "), problem.dormant_blocked && /* @__PURE__ */ React.createElement(React.Fragment, null, " \xB7 ", problem.dormant_blocked), suiteControl?.(result, problem)))))));
 }
 
 // setup.jsx
@@ -2692,11 +2693,11 @@ function Projects() {
       columns,
       activate: visit
     }
-  ) : /* @__PURE__ */ React7.createElement(Empty, null, "No projects match these filters.")), state.notices.length > 0 && /* @__PURE__ */ React7.createElement(Decisions, null));
+  ) : /* @__PURE__ */ React7.createElement(Empty, null, "No projects match these filters.")), state.notices.length > 0 && /* @__PURE__ */ React7.createElement(Decisions, { onFocus: onListFocus }));
 }
-function Decisions({ scoped = false }) {
+function Decisions({ scoped = false, onFocus }) {
   const { state, project, select, open } = useApp();
-  return /* @__PURE__ */ React7.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
+  return /* @__PURE__ */ React7.createElement(Panel, { name: "Needs your decision", sub: "Across all projects", onFocus }, state.notices.map((n) => {
     const other = state.projects.find((x) => x.id === n.project);
     return /* @__PURE__ */ React7.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React7.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React7.createElement("span", { className: "gl-eyebrow" }, projectName(state, n.project), " \xB7 ", n.kind, n.card_name && " \xB7 " + n.card_name, n.decision_read != null && (n.decision_read ? " \xB7 Read" : " \xB7 Unread")), /* @__PURE__ */ React7.createElement("h4", null, n.title), /* @__PURE__ */ React7.createElement(DeliveryChecks, { results: n.ci, compact: true }), n.kind === "proposal" && /* @__PURE__ */ React7.createElement("p", null, "Reply on the issue to approve the plan, ask a question or suggest changes."), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React7.createElement(Link, { url: n.url }, n.kind === "proposal" ? "Read proposal and reply" : n.kind === "approval" ? "Review result" : "Open source"), n.card && /* @__PURE__ */ React7.createElement(
       "button",
@@ -3725,6 +3726,8 @@ function Objectives() {
 }
 function Overview() {
   const { state, project, open, go } = useApp();
+  const timeline = useRef7();
+  const onDecisionFocus = useFocusFallback(timeline);
   const cards = state.cards;
   const forum = state.project_forum;
   const showForum = (topic) => go("Forum", {
@@ -3742,11 +3745,19 @@ function Overview() {
       action: /* @__PURE__ */ React10.createElement(Button, { tone: "small", onClick: () => showForum() }, "View in Forum \xB7 ", forum.open + forum.closed_unread)
     },
     /* @__PURE__ */ React10.createElement(Topics, { rows: forum.rows, compact: true, choose: showForum })
-  ), /* @__PURE__ */ React10.createElement(Objectives, null), /* @__PURE__ */ React10.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React10.createElement(Decisions, { scoped: true }), /* @__PURE__ */ React10.createElement(
+  ), /* @__PURE__ */ React10.createElement(Objectives, null), /* @__PURE__ */ React10.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React10.createElement(Decisions, { scoped: true, onFocus: onDecisionFocus }), /* @__PURE__ */ React10.createElement(
     Panel,
     {
       name: "In progress",
-      action: /* @__PURE__ */ React10.createElement("button", { className: "gl-text-btn", onClick: () => go("Stats", { project: project.id }) }, "Timeline \u2192")
+      action: /* @__PURE__ */ React10.createElement(
+        "button",
+        {
+          ref: timeline,
+          className: "gl-text-btn",
+          onClick: () => go("Stats", { project: project.id })
+        },
+        "Timeline \u2192"
+      )
     },
     /* @__PURE__ */ React10.createElement(Runs, { runs: active }),
     background.map((op) => /* @__PURE__ */ React10.createElement("div", { className: "gl-line", key: op.id }, /* @__PURE__ */ React10.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React10.createElement("strong", null, operationName(op.action, op.role)), /* @__PURE__ */ React10.createElement("p", null, op.steps.at(-1)?.name, " \xB7 ", age(state.now - op.start))), /* @__PURE__ */ React10.createElement(LogLink, { action: op.action, trace: op.trace }))),
@@ -4642,6 +4653,7 @@ function decisionFields(data) {
   return { generation: data.card.generation, decision_revision: data.decision_revision };
 }
 function CardLinks({ data, send }) {
+  const { ask } = useApp();
   const row = data.card;
   const entries2 = Object.entries(row.links);
   const isPull = ([name, url]) => !["feedback", "question"].includes(name) && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?(?:#.*)?$/.test(url);
@@ -4649,13 +4661,36 @@ function CardLinks({ data, send }) {
   const others = entries2.filter((entry) => !isPull(entry));
   const results = useQuery(pulls.length ? "delivery_ci" : null, { card: row.id, ...decisionFields(data), pulls }, 6e4);
   const policy = data.project_ignore_failed_ci ? "Ignore failures" : "Require passing CI";
-  return /* @__PURE__ */ React10.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React10.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React10.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React10.createElement(Link, { key, url })), /* @__PURE__ */ React10.createElement(DeliveryChecks, { results }), data.ci_choice && /* @__PURE__ */ React10.createElement(
+  const merging = !!row.run && row.destination?.operation === "merge";
+  function markSuite(result, problem) {
+    if (!data.ci_choice || !problem.empty_suite || problem.marked_dormant || result.state === "Unknown") return null;
+    const { url, head, branch } = result;
+    const label2 = "Mark suite dormant";
+    const submit = () => send("dormant_suite", { ...decisionFields(data), url, head, branch, suite: problem.empty_suite, dormant: true });
+    return /* @__PURE__ */ React10.createElement(React10.Fragment, null, " ", /* @__PURE__ */ React10.createElement(Button, { disabled: merging, "aria-label": label2 + " \xB7 " + problem.name, onClick: () => ask(label2, `Confirm that ${problem.name} is from an inactive integration and you expect it to run no jobs for ${result.pull} at ${head.slice(0, 8)}. Gal\xE8re will check the suite and the ${branch} branch rules again before merging.`, submit, "primary") }, label2));
+  }
+  return /* @__PURE__ */ React10.createElement("div", { className: "gl-stack" }, !!pulls.length && /* @__PURE__ */ React10.createElement("div", { className: "gl-card-pulls" }, /* @__PURE__ */ React10.createElement("h3", null, "Pull requests"), !results?.length && pulls.map(([key, url]) => /* @__PURE__ */ React10.createElement(Link, { key, url })), /* @__PURE__ */ React10.createElement(DeliveryChecks, { results, suiteControl: markSuite }), !!data.dormant_suites?.length && /* @__PURE__ */ React10.createElement("ul", null, data.dormant_suites.map(({ url, head, branch, id: id2, app, updated_at }) => /* @__PURE__ */ React10.createElement("li", { key: url + "#" + id2 }, /* @__PURE__ */ React10.createElement(Link, { inline: true, url }, url.slice("https://github.com/".length).replace("/pull/", "#")), " \xB7 ", /* @__PURE__ */ React10.createElement(Link, { inline: true, url: url + "/checks" }, "Suite #", id2), " \xB7 ", /* @__PURE__ */ React10.createElement("code", null, head.slice(0, 8)), " ", /* @__PURE__ */ React10.createElement(
+    Button,
+    {
+      disabled: merging,
+      "aria-label": "Wait for suite \xB7 Suite #" + id2,
+      onClick: () => send("dormant_suite", {
+        ...decisionFields(data),
+        url,
+        head,
+        branch,
+        suite: { id: id2, app, updated_at },
+        dormant: false
+      })
+    },
+    "Wait for suite"
+  )))), data.ci_choice && /* @__PURE__ */ React10.createElement(
     Input,
     {
       label: "Failed CI at merge",
       value: data.ignore_failed_ci == null ? "default" : String(data.ignore_failed_ci),
       options: [["default", "Project default \xB7 " + policy], ["false", "Require passing CI"], ["true", "Ignore failures"]],
-      disabled: !!row.run && row.destination?.operation === "merge",
+      disabled: merging,
       onChange: (v) => send("ci", { ...decisionFields(data), ignore_failed_ci: v === "default" ? null : v === "true" }),
       note: "Applies to this delivery. Pending checks, required approvals and branch protection still apply."
     }
@@ -5144,6 +5179,7 @@ var titles = {
 };
 function reasonLabel(reason) {
   if (reason === "codex_quota") return "Codex quota allowance reached";
+  if (reason === "codex_priority") return "Codex Workers had priority";
   if (reason === "workspace_disk") return "Low free space on the project scratch disk";
   if (reason === "workspace_unavailable") return "Project scratch directory unavailable";
   return reason === "cpu" ? "CPU" : String(reason);
@@ -9263,7 +9299,7 @@ var limits = {
     "Codex quota allowance (%)",
     0,
     null,
-    "At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped."
+    "Workers get priority over routine Staff checks on the same Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off."
   ],
   retries: [
     "Resend attempts",
@@ -9276,7 +9312,7 @@ var limits = {
     "Misses before repair",
     2,
     null,
-    "Skipped or failed jobs across services. Pauses and Codex quota waits are excluded."
+    "Skipped or failed jobs across services. Pauses and waits for Codex quota or Worker priority are excluded."
   ],
   miss_minutes: [
     "Count misses over (minutes)",

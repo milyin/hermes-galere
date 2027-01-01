@@ -3,6 +3,7 @@
 import json
 import sys
 import time
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -175,10 +176,13 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
         with store.transaction() as tx:
             tx.execute("UPDATE runs SET handled=1")
 
-    scheduler = Mock()
-    scheduler.reconcile.side_effect = reconcile
-    scheduler.timers.side_effect = lambda checked_at: events.append("timers")
-    scheduler.deliver_forum.side_effect = lambda: events.append("repair")
+    scheduler = runtime.Scheduler(store, Mock())
+    scheduler.reconcile = reconcile
+    scheduler.deliver_forum = lambda: events.append("forum")
+    scheduler.review_repairs = lambda: events.append("repair")
+    scheduler.plan_changes = lambda: events.append("planning")
+    scheduler.dispatch = lambda: events.append("dispatch")
+    scheduler.health = lambda **kwargs: events.append("health")
 
     def refresh(*args):
         events.append("refresh")
@@ -187,7 +191,7 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
     reload.side_effect = refresh
     monkeypatch.setattr(runtime, "engine", lambda store: scheduler)
     runtime.pulse(store)
-    assert events == ["collect", "refresh", "refresh", "timers", "repair"]
+    assert events == ["collect", "refresh", "refresh", "forum", "repair", "planning", "dispatch", "health"]
 
 
 def test_only_registered_owned_profiles_are_reloaded(managed, tmp_path):
@@ -288,6 +292,22 @@ def test_manager_requires_the_registered_project_suffix(managed):
     reload.assert_not_called()
 
 
+@pytest.mark.parametrize("invalid", ["invalid/name", 42])
+def test_staff_quota_ignores_invalid_profile_ownership_without_holding_up_other_profiles(managed, invalid):
+    store, reload, repair, manager = managed
+    with store.transaction() as tx:
+        tx.set_option("profile-suffix-" + manager["project"], invalid)
+        route = staff_models.quota_route(tx, manager["project"], manager["role"], "openai-codex")
+        assert route.directory is None
+        assert not host.owns_profile_name(tx, manager)
+    assert staff_models.uses_codex(route) and not staff_models.codex_quota(route).windows
+    profiles.refresh_idle(store)
+    reload.assert_called_once()
+    with store.transaction(read=True) as tx:
+        assert tx.option("profile-build-" + repair["name"]) == BUILD
+        assert tx.option("profile-build-" + manager["name"]) == OLD
+
+
 @pytest.fixture
 def reasoning(monkeypatch):
     monkeypatch.setattr(staff_models, "_resolve", resolve_reasoning)
@@ -353,6 +373,74 @@ def test_staff_models_scoped_live_and_filtered(reasoning, setup_profiles, monkey
     reads.clear()
     assert app.read("staff_models", dict(project=project))["profiles"] == {gm: None}
     assert reads == [tmp_path]
+
+
+def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, monkeypatch, tmp_path):
+    store, _, _, manager = managed
+    directory = tmp_path / "profiles" / manager["name"]
+    scope = Mock(return_value=nullcontext())
+    resolve = Mock(return_value="openai-codex")
+    monkeypatch.setitem(sys.modules, "agent.runtime_scope", SimpleNamespace(bind_profile_scope=scope))
+    env = Mock(return_value="")
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", SimpleNamespace(get_secret_str=env))
+    monkeypatch.setitem(sys.modules, "hermes_cli.auth", SimpleNamespace(resolve_provider=resolve))
+    routes = SimpleNamespace(load_config=Mock(return_value={"model": {"provider": "chatgpt"}}))
+    monkeypatch.setitem(sys.modules, "hermes_cli.runtime_provider", routes)
+    aliases = {"chatgpt": "openai-codex"}
+    models = SimpleNamespace(normalize_provider=lambda name: aliases.get(name, name))
+    monkeypatch.setitem(sys.modules, "hermes_cli.models", models)
+
+    def paced(override):
+        with store.transaction(read=True) as tx:
+            route = staff_models.quota_route(tx, manager["project"], manager["role"], override)
+        return staff_models.uses_codex(route)
+
+    assert not paced("openai-api")
+    scope.assert_not_called()
+    assert paced("")
+    scope.assert_called_once_with(directory)
+    resolve.assert_not_called()
+    local = {"base_url": "http://localhost:11434/v1"}
+    routes.load_config.return_value = {"model": local}
+    routes.uses_local_endpoint = Mock(return_value=True)
+    assert not paced("")
+    routes.uses_local_endpoint.assert_called_once_with(local)
+    del routes.uses_local_endpoint
+    routes._LOCAL_BYPASS_CLOUD_HOSTS = ("openai.com",)
+    routes.base_url_host_matches = Mock(return_value=False)
+    assert not paced("auto")
+    resolve.assert_not_called()
+    routes.load_config.return_value = {}
+    assert paced("auto")
+    resolve.assert_called_once_with("auto")
+    env.return_value = "openai-api"
+    assert not paced("")
+    split = Mock(return_value=("model", "openai-codex"))
+    monkeypatch.setitem(sys.modules, "hermes_cli.config", SimpleNamespace(split_model_config_default=split))
+    structured = {"provider": "openai-codex", "model": "model"}
+    routes.load_config.return_value = {"model": {"default": structured}}
+    assert paced("")
+    split.assert_called_once_with(structured)
+    resolve.return_value = "openai-api"
+    routes.load_config.return_value = {"model": {"default": structured, "provider": "auto"}}
+    assert paced("")
+    assert not paced("openai-api")
+    assert not paced("auto")
+    split.return_value = ("model", "openai-api")
+    routes.load_config.return_value = {
+        "model": {"default": {"provider": "openai-api", "model": "model"}, "provider": "openai-codex"}
+    }
+    assert not paced("")
+    assert paced("openai-codex")
+    routes.load_config.return_value = {"model": {"provider": "openai-api"}}
+    assert not paced("")
+    assert paced("openai-codex")
+    routes.load_config.side_effect = ValueError("private profile data")
+    assert not paced("")
+    (directory / "plugins/galere").unlink()
+    scope.reset_mock()
+    assert not paced("")
+    scope.assert_not_called()
 
 
 def test_profile_seed_terminal_change_and_explicit_reconciliation(reasoning, managed, monkeypatch, tmp_path):
