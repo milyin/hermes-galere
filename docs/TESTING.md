@@ -39,6 +39,10 @@ An external launcher owns any extra directories it creates. Remove only its know
 
 For the [Staff reasoning round trip](../tests/staff_reasoning.py), activate the Hermes Python environment with its CLI on PATH and run `python -m tests.staff_reasoning`. It uses a temporary home and the real Hermes resolver and configuration commands. It saves and reloads scalar and mapping values for profile-wide reasoning and per-model overrides. It also checks disabled reasoning across model switches and eligibility for `persistent` without a model request. The provider switch cases compare eligibility before and after saving with a retained endpoint, a retained API mode and the default route. Each case then saves another role’s prompt.
 
+### Instruction previews
+
+Run `python -m pytest -q tests/test_instruction_preview.py tests/test_ollama.py` and `python -m tests.pipeline_browser --firefox`. The preview tests compare displayed messages with real dispatch renderers using identical synthetic inputs. They cover Worker branches, scheduled planning, Staff chat and scheduled messages, Forum mentions, scoped repair help, YAML proposals, standalone tasks and both backends of a multi-turn Ollama run. The browser walkthrough edits a draft, compares saved wording, exercises staleness and project switching, and reviews an installation edit by keyboard at a narrow width. The gallery shows a conflict review rendered from the draft with editable source references.
+
 ### Local Ollama Workers
 
 `python -m pytest -q tests/test_ollama.py` exercises the HTTP contract, model selection, scheduling, checkout, cancellation, credential redaction and opt-in shell access. Most cases run offline. The integration case uses real local inference and expects the model to identify a failing test.
@@ -319,6 +323,10 @@ python -m tests.layout --firefox
   It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.
 - [Gallery](../tests/gallery.py) runs a separate busy-project scenario.
   It also follows [Add a testing step](PIPELINES.md#add-a-testing-step), validates the exact sample in that guide and generates `pipeline.png`, `step.png` and `test-reply.png`.
+  At 390 and 1280 pixels, it opens a decision card from Projects and Overview and lets review feedback remove **Mark read** or **Failed CI at merge** while the card is open.
+  It checks visible focus before and after Escape with a surviving opener, with another decision remaining and when the panel empties.
+  Delayed replies also test focus moved inside the card, in a nested priority editor and back on Overview.
+  The empty Overview capture generates `decision-return-focus.png` for the WebApp guide.
   The gallery also takes a card through three review cycles and checks the **Stalled**, **Blocked** and **Ready to start** shortcuts in `stalled-overview.png` and `stalled-cards.png`.
   The [rejected turn](CARDS.md#retry-park-restart-or-delete) walkthrough checks operator guidance after a Codex rejection and Technician guidance after ordinary retry exhaustion.
   Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board.

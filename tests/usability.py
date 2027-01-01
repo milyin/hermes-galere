@@ -298,6 +298,7 @@ class Walk:
             "Operations": "Workflow",
             "Pipelines": "Workflow",
             "Schedules": "Workflow",
+            "Instructions": "Workflow",
             "workflow.yaml": "Workflow",
             "General": "Project",
             "GitHub access": "Project",

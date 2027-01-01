@@ -3,6 +3,7 @@
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from re import escape
 from types import SimpleNamespace
 
 import pytest
@@ -320,8 +321,15 @@ def test_restart_selects_a_step_in_the_latest_default_and_keeps_it_until_dispatc
     row = lab.board()[card]
     assert row["node"] == "audit" and not row["snapshot"] and row["generation"] == 2
     assert not row["selection"]["manual"] and row["pipeline"] == "updated"
-    with pytest.raises(Error, match="chosen step audit"):
+    config = lab.tool("configuration")
+    fact = (
+        f"Card {row['name']} is waiting at updated / audit. "
+        "The proposed pipeline develop cannot start it at audit."
+    )
+    with pytest.raises(Error, match=escape(fact)):
         change(lab, lambda cfg: cfg.update(default_pipeline="develop"))
+    assert lab.tool("configuration") == config
+    assert lab.board()[card] == row
     change(lab, lambda cfg: cfg["workers"]["Reviewer"].update(model="review-v2"))
     workspace.clean(lab.store)
     lab.engine.tick()
@@ -1255,7 +1263,7 @@ def test_schedule_and_staff_take_reservation_text(tmp_path, monkeypatch):
         )
 
     change(lab, update)
-    monkeypatch.setattr(prompt_templates, "installation", lambda: {"forum": "New installation policy"})
+    (lab.store.root / prompt_templates.STAFF_FILE).write_text("forum: New installation policy\n")
     lab.boot()
     with lab.store.transaction(read=True) as tx:
         schedule, manager, tech = [tx.run(r["id"]) for r in (schedule, manager, tech)]
@@ -1275,17 +1283,20 @@ def test_schedule_and_staff_take_reservation_text(tmp_path, monkeypatch):
     assert "Future manager" in chat and "Future forum" in chat and "Reserved" not in chat
     assert "prompt_templates" not in tech["context"]
     assert "New installation policy" not in prompts.staff(tech)
-    assert prompts.installation_instructions("Technician")["forum"] == "New installation policy"
+    assert prompt_templates.installation(lab.store.root)["forum"] == "New installation policy"
 
 
 @pytest.mark.parametrize("role", ["Technician", "RepairService"])
-def test_legacy_installation_reservations_keep_historical_forum_text(tmp_path, monkeypatch, role):
+def test_legacy_installation_reservations_keep_historical_forum_text(tmp_path, role):
     lab = Lab(tmp_path)
     with lab.store.transaction() as tx:
         old = lab.engine._reserve(tx, "", role)
         # 0.9 stored the profile additions but no bundled role or Forum text.
-        tx.execute("UPDATE runs SET context=json_remove(context,'$.base_prompts') WHERE id=?", old["id"])
-    monkeypatch.setattr(prompt_templates, "installation", lambda: {"forum": "Next installation forum"})
+        tx.execute(
+            "UPDATE runs SET context=json_remove(context,'$.base_prompts','$.installation_templates') WHERE id=?",
+            old["id"],
+        )
+    (lab.store.root / prompt_templates.STAFF_FILE).write_text("forum: Next installation forum\n")
     lab.boot()
     with lab.store.transaction() as tx:
         legacy = tx.run(old["id"])
@@ -1298,6 +1309,23 @@ def test_legacy_installation_reservations_keep_historical_forum_text(tmp_path, m
     assert "Next installation forum" not in original
     assert "Check authors. Only the Operator" in original
     assert "Next installation forum" in prompts.staff(current)
+
+
+def test_scheduled_github_query_uses_literal_reserved_values(tmp_path):
+    lab = Lab(tmp_path, label="one/two")
+
+    def customize(cfg, version):
+        cfg["prompt_templates"].update(
+            github_query=version + " query {{label}}", github_commands=version + " commands {{commands}}"
+        )
+
+    change(lab, lambda cfg: customize(cfg, "Saved"))
+    with lab.store.transaction() as tx:
+        run = lab.engine._reserve(tx, lab.project, "GitHubManager", job="intake", prompt="Scan once")
+    change(lab, lambda cfg: customize(cfg, "New"))
+    text = prompts.staff(run, github_commands={"demo/project": "gh {{commands}}"})
+    assert "Saved query one%2Ftwo" in text and "Saved commands demo/project  gh {{commands}}" in text
+    assert text.count("Scan once") == 1 and "New query" not in text and "Saved topic" not in text
 
 
 @pytest.mark.parametrize("assignment", ["routine", "plan"])

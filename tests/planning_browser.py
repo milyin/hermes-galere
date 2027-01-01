@@ -40,7 +40,7 @@ def scenarios(w):
     w.contains("uses no Worker slot")
     w.audit("converted")
     w.close()
-    home.engine.timers()
+    home.engine.start_work()
     (planner,) = home.pending
     assert planner["worker"] == "Architect"
     first, second = ISSUE + "2", ISSUE + "1"

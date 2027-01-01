@@ -718,7 +718,7 @@ def test_replacing_entry_name_preserves_run_history_and_points_future_restarts_t
     cfg = edit["config"]
     cfg["pipelines"]["build"] = cfg["pipelines"].pop("develop")
     cfg["default_pipeline"] = "build"
-    with pytest.raises(Error, match="Rename one"):
+    with pytest.raises(Error, match="The single rename does not match"):
         lab.operator("configure", **edit, rename_pipeline={"from": "report", "to": "build"})
     lab.operator("configure", **edit, rename_pipeline={"from": "develop", "to": "build"})
     assert lab.board()[active]["snapshot"] == previous and lab.board()[active]["pipeline"] == "build"
@@ -760,7 +760,7 @@ def test_save_related_diagrams_in_one_revision_with_multiple_renames_and_a_copy(
     ):
         with pytest.raises(Error, match="Rename each"):
             lab.operator("configure", **edit, rename_pipelines=malformed)
-    with pytest.raises(Error, match="Rename one"):
+    with pytest.raises(Error, match="The single rename does not match"):
         lab.operator(
             "configure", **edit, rename_pipeline={"from": "develop", "to": "build"}, rename_pipelines=names
         )

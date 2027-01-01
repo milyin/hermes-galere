@@ -419,7 +419,8 @@ def test_review_outage_and_missing_delivery_cannot_advance_to_approval(tmp_path,
     manager = Manager(lab.store, lab.project, lab.forge, run["context"]["project"])
     raw = encode(dict(request=run["request"], status="accept"))
 
-    def unavailable(url, *, verify_counts=False):
+    def unavailable(url, *, verify_counts):
+        assert verify_counts
         raise GitHubResponseError(503, "GET", "/pull/2")
 
     with monkeypatch.context() as m:

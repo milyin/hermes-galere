@@ -2204,12 +2204,12 @@ def test_scoped_tool_and_last_request_across_update(tmp_path, monkeypatch, backe
             ollama_system="System A",
             ollama_shell="Shell A",
             ollama_shell_reply="Finish A",
-            ollama_tool="Inspect A · fixture-grant",
-            ollama_limit="Limit A · fixture-grant",
+            ollama_tool="Inspect A",
+            ollama_limit="Limit A",
             ollama_cpu_tools="CPU A {{tools}}",
         ),
     )
-    lab.create()
+    card = lab.create()
     run = lab.engine.reserve_next(lab.project)
     log = logs.Log(lab.store, run, ["fixture-grant"])
     runner = runpy.run_path(str(Path(__file__).parents[1] / "contrib/ollama-cpu/runner.py"))
@@ -2262,7 +2262,7 @@ def test_scoped_tool_and_last_request_across_update(tmp_path, monkeypatch, backe
         run, prompts.worker(run, "", []), backend=backend, secrets=log.secrets
     )
     assert preview.messages == rounds[0]["messages"]
-    assert preview.tools == [ollama_shell.tool("Inspect A · [redacted]")]
+    assert preview.tools == [ollama_shell.tool("Inspect A")]
     for index, payload in enumerate(rounds[:-1]):
         messages = payload["messages"]
         assert [m["role"] for m in messages] == ["system", "user"] + ["assistant", "tool"] * index
@@ -2276,7 +2276,20 @@ def test_scoped_tool_and_last_request_across_update(tmp_path, monkeypatch, backe
     final = rounds[-1]
     assert "tools" not in final and "CPU A" not in str(final)
     assert final["messages"][0]["content"] == "System A Shell A Finish A"
-    assert final["messages"][-1] == preview.followup == dict(role="user", content="Limit A · [redacted]")
+    assert final["messages"][-1] == preview.followup == dict(role="user", content="Limit A")
+
+    with lab.store.transaction(read=True) as tx:
+        capture = tx.card(card)["snapshot"]["revision"]
+    displayed = lab.service.read(
+        "instructions",
+        dict(scope="captured", project=lab.project, card=card, capture=capture, mode="step", backend=backend),
+    )
+    assert displayed["messages"][0] == rounds[0]["messages"][0]
+    assert displayed["tools"] == rounds[0].get("tools", [])
+    assert displayed["followup"] == final["messages"][-1]
+    if backend == "cpu":
+        assert displayed["final_system"] == final["messages"][0]
+    assert "Tool B" not in str(displayed) and "fixture-grant" not in str(displayed)
 
 
 def test_interrupted_read_only_card_keeps_instructions_on_retry(tmp_path, monkeypatch):

@@ -59,6 +59,10 @@ Select a topic title to read the conversation and reply. A card link takes you d
 
 [![Overview of a simulated project showing pending decisions and two busy Worker slots](images/overview.png)](images/overview.png)
 
+Press **Escape** to close the card. If **View card** switched projects, the card’s project stays selected and focus moves to its **Overview** tab. If the view stayed the same, focus returns to **View card** while the button is available. If the decision cleared in that view, focus returns to **Filter** on Projects or **Timeline** on Overview.
+
+[![Timeline has keyboard focus beside the empty Needs your decision panel](images/decision-return-focus.png)](images/decision-return-focus.png)
+
 ## Where is my task?
 
 In **Projects** or a project’s **Overview**, **Open cards** counts all work except parked and closed cards. Every open card appears in at least one of the next five groups. The counts can overlap. For example, an approved card waiting on a prerequisite appears in both **Merging** and **Dependencies**.

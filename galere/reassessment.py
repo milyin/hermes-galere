@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import subprocess
 
-from . import VERSION, activation, diagnostics, host, patches, repairs
+from . import VERSION, activation, diagnostics, host, patches, prompt_templates, repairs
 from .store import Error, encode
 
 ROLE = "RepairService"
@@ -52,14 +52,23 @@ def _covered(store, row):
         return False
 
 
+def _postponed(store, reason):
+    try:
+        texts = prompt_templates.installation(store.root)
+    except (OSError, Error):
+        # A bad local override must not prevent recording an observed update.
+        return "postponed", reason
+    return "postponed", reason + " " + prompt_templates.installed(texts, "repair_wait")
+
+
 def _decision(store, row):
     try:
         if _covered(store, row):
             return "closed", "The installed release contains the recorded source changes."
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        return "postponed", "Could not verify the saved patch. Wait for a new incident."
+        return _postponed(store, "Could not verify the saved patch.")
     if not row["details"].get("applied_build"):
-        return "postponed", "This proposal was never installed. Wait for a new incident."
+        return _postponed(store, "This proposal was never installed.")
     return "reassessing", "Repair Service will retest the original failure on the new release."
 
 
@@ -168,7 +177,7 @@ def schedule(scheduler):
         if not row or scheduler._admit(tx, None, metrics, job=JOB, staff=True):
             return
         key = row["id"]
-        run = scheduler._reserve(
+        run = scheduler._automatic(
             tx,
             "",
             ROLE,
@@ -176,10 +185,9 @@ def schedule(scheduler):
             due=tx.at,
             trigger="repair",
             review=key,
-            prompt=f"Automatic post-update reassessment of repair {key}. Read repairs with id {key}. "
-            "Retest it on this build. Record closed or postponed with assess, or prepare with "
-            f"replaces={key} and propose a tested correction. Finish without operator involvement.",
         )
+        if run is None:
+            return
         details = row["details"]
         details.update(review_run=run["id"], review_attempts=details["review_attempts"] + 1)
         tx.execute("UPDATE repairs SET details=? WHERE id=?", encode(details), key)
@@ -189,13 +197,19 @@ def schedule(scheduler):
 
 def scope(tx, action, data):
     """Keep automatic turns on one repair, away from state changes and publication."""
-    run = tx.one("""SELECT id,json_extract(config,'$.review') AS repair FROM runs
+    run = tx.one("""SELECT id,context,json_extract(config,'$.review') AS repair FROM runs
                  WHERE worker='RepairService' AND handled=0 AND json_extract(config,'$.review') IS NOT NULL""")
     if not run:
         return None
     key = run["repair"]
     if action not in REVIEW_ACTIONS:
         raise Error("This turn is only for automatic reassessment of repair " + key)
+    if action == "repairs" and data.get("id") != key:
+        raise Error(
+            prompt_templates.installed(
+                prompt_templates.reserved_installation(run["context"]), "repair_read", repair=key
+            )
+        )
     if action in ("prepare", "propose", "assess"):
         target = data.get("id")
         if action == "prepare":
@@ -209,8 +223,12 @@ def scope(tx, action, data):
             key,
             run["id"],
         ):
-            raise Error("Use assess on the assigned repair or prepare a correction with replaces=" + key)
-    return key
+            raise Error(
+                prompt_templates.installed(
+                    prompt_templates.reserved_installation(run["context"]), "repair_assigned", repair=key
+                )
+            )
+    return run
 
 
 def finish(tx, run, error):
@@ -220,9 +238,10 @@ def finish(tx, run, error):
         return error
     details = row["details"]
     if details["review_attempts"] >= 3:
-        repairs.transition(
-            tx, row, "postponed", "Three reviews ended without a decision. Wait for a new incident."
+        wait = prompt_templates.installed(
+            prompt_templates.reserved_installation(run["context"]), "repair_wait"
         )
+        repairs.transition(tx, row, "postponed", "Three reviews ended without a decision. " + wait)
     else:
         details["review_after"] = tx.at + 60 * details["review_attempts"]
         tx.execute("UPDATE repairs SET details=? WHERE id=?", encode(details), row["id"])
