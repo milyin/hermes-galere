@@ -201,6 +201,28 @@ def read_selection(directory, *, custom=False):
     return current
 
 
+def uses_codex(tx, project, role, provider):
+    """Match the Staff launcher's provider override, then the managed profile's current selection."""
+    if not provider:
+        row = tx.one("SELECT * FROM profiles WHERE project=? AND role=? AND managed=1", project, role)
+        if not row:
+            return False
+        directory = host.home(tx) / "profiles" / row["name"]
+        if not profiles.is_managed(tx, directory, row):
+            return False
+        current = read_selection(directory)
+        if not current:
+            return False
+        provider = current["provider"]
+    # Hermes aliases such as chatgpt use the subscription. A model name alone
+    # cannot distinguish it from the separately billed OpenAI API.
+    try:
+        from hermes_cli.models import normalize_provider
+    except ImportError:
+        return provider.lower() == "openai-codex"
+    return normalize_provider(provider) == "openai-codex"
+
+
 def inspect(store, project):
     """Read only the two registered roles in the selected scope, outside overview polling."""
     root = host.home(store)

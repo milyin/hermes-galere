@@ -32,6 +32,7 @@ from . import (
     queues,
     reassessment,
     runs,
+    staff_models,
     workspace,
 )
 from . import pipelines as flow
@@ -406,9 +407,9 @@ def quota_threshold(window, allowance, sampled_at, *, now=None):
     return None
 
 
-def quota_refusal(tx, limits, worker):
+def quota_refusal(tx, limits):
     allowance = limits["codex_allowance_percent"]
-    if not allowance or not worker or worker.get("harness") != "codex":
+    if not allowance:
         return None
     # Manual starts and wake-ups share the pulse reading. Never reuse a
     # previous window after reset or reach back across a failed poll.
@@ -1093,19 +1094,26 @@ class Scheduler:
         )
         return tx.run(run)
 
-    def _admit(self, tx, proj, metrics, *, job, staff=False):
+    def _admit(self, tx, proj, metrics, *, job, scheduled_agent=None):
         limits = settings(tx)
-        worker = None
-        if not staff:
+        project = proj["id"] if proj else ""
+        # Forum and repair handoffs have no scheduled agent. Recovery stays
+        # available without exempting routine calls from the same profile.
+        uses_codex = False
+        if scheduled_agent in STAFF:
+            if limits["codex_allowance_percent"]:
+                cfg = proj["config"] if proj else limits
+                provider = cfg["staff"][scheduled_agent]["provider"]
+                uses_codex = staff_models.uses_codex(tx, project, scheduled_agent, provider)
+        elif scheduled_agent:
             if reason := slot_refusal(tx, proj, limits):
                 return reason
-            cfg = proj["config"]
-            worker = cfg["workers"][cfg["schedules"][job]["agent"]]
-        return self._resources(tx, proj["id"] if proj else "", metrics, limits, job=job, worker=worker)
+            uses_codex = proj["config"]["workers"][scheduled_agent]["harness"] == "codex"
+        return self._resources(tx, project, metrics, limits, job=job, uses_codex=uses_codex)
 
-    def _resources(self, tx, project, metrics, limits, *, card=None, job=None, worker=None):
+    def _resources(self, tx, project, metrics, limits, *, card=None, job=None, uses_codex=False):
         why = refusal(metrics, limits)
-        if not why and (quota := quota_refusal(tx, limits, worker)):
+        if not why and uses_codex and (quota := quota_refusal(tx, limits)):
             why = "codex_quota"
             metrics = {**metrics, **quota}
         if why:
@@ -1265,7 +1273,9 @@ class Scheduler:
                 worker = workers[name]
                 if codex_waiting and worker["harness"] == "codex":
                     continue
-                reason = self._resources(tx, project, readings, limits, card=card, worker=worker)
+                reason = self._resources(
+                    tx, project, readings, limits, card=card, uses_codex=worker["harness"] == "codex"
+                )
                 if reason == "codex_quota":
                     codex_waiting = True
                     continue
@@ -1336,7 +1346,7 @@ class Scheduler:
         ):
             reason = "running"
         if not reason:
-            reason = self._admit(tx, proj, metrics, job=name, staff=agent in STAFF)
+            reason = self._admit(tx, proj, metrics, job=name, scheduled_agent=agent)
         run = None
         if not reason:
             run = self._automatic(
@@ -1476,7 +1486,9 @@ class Scheduler:
                 if not job or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
                     continue
                 name, spec = job
-                if quota_refusal(tx, limits, cfg["workers"][spec["agent"]]) or planning_busy(tx, key):
+                if planning_busy(tx, key) or (
+                    cfg["workers"][spec["agent"]]["harness"] == "codex" and quota_refusal(tx, limits)
+                ):
                     continue
                 if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
                     continue
@@ -2011,7 +2023,7 @@ class Scheduler:
                 # These are independent Stats lanes. A project may also have
                 # a schedule literally called "forum".
                 job = "Forum · " + role
-                if self._admit(tx, proj, metrics, job=job, staff=True) or not forum.can_start(tx, case):
+                if self._admit(tx, proj, metrics, job=job) or not forum.can_start(tx, case):
                     continue
                 run = self._automatic(
                     tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case

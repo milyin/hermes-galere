@@ -1083,7 +1083,7 @@ const limits = {
     'Codex quota allowance (%)',
     0,
     null,
-    'At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped.',
+    'Applies to Codex Workers and scheduled Staff using the Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off.',
   ],
   retries: [
     'Resend attempts',

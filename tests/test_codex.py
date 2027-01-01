@@ -10,7 +10,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from galere import codex, github, harness, runs, runtime, workspace
+from galere import codex, github, harness, runs, runtime, staff_models, workspace
 from galere.config import Project
 from galere.logs import Log, transcript
 from galere.scheduler import complete
@@ -395,7 +395,14 @@ def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatc
 
 
 def test_pulse_paces_cards_and_schedules_before_any_codex_launch(tmp_path, monkeypatch):
-    lab = Lab(tmp_path / "plugin-data/galere", schedules={"job": dict(agent="Architect", cron="* * * * *")})
+    lab = Lab(
+        tmp_path / "plugin-data/galere",
+        schedules={
+            "job": dict(agent="Architect", cron="* * * * *"),
+            "intake": dict(agent="GitHubManager", cron="* * * * *"),
+        },
+        staff={"GitHubManager": {"provider": "openai-codex"}, "ProjectManager": {}},
+    )
     card = lab.create()
     assert lab.service.read("overview", {})["settings"]["codex_allowance_percent"] == 0
     lab.operator("settings", settings=dict(codex_allowance_percent=50, miss_limit=2))
@@ -417,14 +424,18 @@ def test_pulse_paces_cards_and_schedules_before_any_codex_launch(tmp_path, monke
     assert not lab.pending and lab.board()[card]["eligible"] and not lab.board()[card]["snapshot"]
     stats = lab.service.read("stats", {})
     assert stats["samples"][-1]["quotas"]["codex"]["secondary"]["threshold"] == pytest.approx(50 / 7)
-    assert stats["occurrences"][-1]["reason"] == "codex_quota"
+    assert {(r["job"], r["reason"]) for r in stats["occurrences"]} == {
+        ("job", "codex_quota"),
+        ("intake", "codex_quota"),
+    }
     refusals = [r for r in stats["timeline"] if r["kind"] == "refusal"]
-    assert len(refusals) == 2
+    assert len(refusals) == 3
     for event in refusals:
         assert event["reason"] == "codex_quota" and event["quota_window"] == "secondary"
         assert event["used_percent"] == 10 and event["threshold_percent"] == 7.1429
     lab.t += 1
     assert not lab.engine.now(lab.project, "job")
+    assert not lab.engine.now(lab.project, "intake")
     lab.engine.health()
     with lab.store.transaction(read=True) as tx:
         assert not tx.option("counted-through")
@@ -433,6 +444,96 @@ def test_pulse_paces_cards_and_schedules_before_any_codex_launch(tmp_path, monke
     assert previous["secondary"]["threshold"] == pytest.approx(100 / 7)
     lab.engine.dispatch()
     assert lab.active("Developer")["card"] == card
+    # Staff share the reading, but still do not need a free Worker slot.
+    lab.t += 1
+    assert lab.engine.now(lab.project, "intake")
+    assert lab.active("GitHubManager")["config"]["harness"] == "hermes"
+
+
+def test_scheduled_staff_follow_the_managed_provider_even_without_codex_workers(tmp_path, monkeypatch):
+    workers = Project.parse(project())["workers"]
+    for worker in workers.values():
+        worker["harness"] = "copilot"
+    lab = Lab(
+        tmp_path / "plugin-data/galere",
+        workers=workers,
+        schedules={"scan": dict(agent="GitHubManager", cron="* * * * *")},
+    )
+    lab.operator("settings", settings=dict(codex_allowance_percent=100))
+    monkeypatch.setattr(staff_models.profiles, "is_managed", lambda tx, path, row: row == lab.profile)
+    profile = Mock(return_value=dict(provider="openai-codex"))
+    monkeypatch.setattr(staff_models, "read_selection", profile)
+    window = dict(remaining=20, minutes=300, resets_at=lab.now() + 9000)
+    poll = Mock(return_value={"primary": window})
+    monkeypatch.setattr(codex, "quota", poll)
+    lab.engine.sample(quotas=runtime._quotas(lab.store))
+    poll.assert_called_once_with(lab.store)
+    lab.t = 60
+    lab.engine.timers()
+    assert not lab.pending
+    profile.assert_called_with(tmp_path / "profiles" / lab.profile["name"])
+    # A CLI provider change takes effect at the next occurrence, even on the same quota sample.
+    profile.return_value = dict(provider="openai-api")
+    lab.t += 60
+    lab.engine.timers()
+    assert lab.active("GitHubManager")["job"] == "scan"
+    assert runtime._quotas(lab.store) == {}
+    poll.assert_called_once_with(lab.store)
+
+
+def test_technician_schedule_shares_quota_but_recovery_can_still_start(tmp_path, monkeypatch):
+    lab = Lab(
+        tmp_path,
+        workers={
+            name: dict(worker, harness="copilot")
+            for name, worker in Project.parse(project())["workers"].items()
+        },
+    )
+    lab.operator(
+        "settings",
+        settings=dict(
+            codex_allowance_percent=100,
+            staff={"Technician": {"provider": "openai-codex"}, "RepairService": {}},
+            technician=dict(agent="Technician", cron="* * * * *"),
+        ),
+    )
+    with lab.store.transaction() as tx:
+        tx.execute("INSERT INTO profiles VALUES('galere-technician','Technician','',1)")
+    window = dict(remaining=10, minutes=300, resets_at=lab.now() + 9000)
+    monkeypatch.setattr(codex, "quota", lambda store: {"primary": window})
+    lab.engine.sample(quotas=runtime._quotas(lab.store))
+    lab.t = 60
+    lab.engine.timers()
+    assert not lab.pending
+    assert lab.service.read("stats", {})["occurrences"][-1]["reason"] == "codex_quota"
+    lab.operator("forum.create", title="Review a blocked merge", body="@Technician investigate")
+    lab.engine.deliver_forum()
+    assert lab.active("Technician")["config"]["trigger"] == "forum"
+
+
+def test_skipped_intake_resumes_on_its_next_due_time_without_replaying(tmp_path):
+    lab = Lab(
+        tmp_path,
+        schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")},
+        staff={"GitHubManager": {"provider": "openai-codex"}, "ProjectManager": {}},
+    )
+    lab.operator("settings", settings=dict(codex_allowance_percent=100, miss_limit=2))
+    window = dict(remaining=50, minutes=300, resets_at=lab.now() + 9120)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    # At t=120 usage exactly matches the threshold. Only the next scan can start.
+    for lab.t in (60, 120, 121):
+        lab.engine.tick()
+        assert not lab.pending
+    lab.t = 180
+    lab.engine.tick()
+    assert lab.active("GitHubManager")["due"] == lab.now()
+    with lab.store.transaction(read=True) as tx:
+        assert [r["reason"] for r in tx.all("SELECT reason FROM occurrences ORDER BY at")] == [
+            "codex_quota",
+            "codex_quota",
+            "",
+        ]
+        assert not tx.option("counted-through")
 
 
 @pytest.mark.parametrize(

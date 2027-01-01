@@ -1,4 +1,4 @@
-const GALERE_BUILD = "2120dcfc40802d25";
+const GALERE_BUILD = "8710540a862675c9";
 // main.jsx
 import React24, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef14, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -9297,7 +9297,7 @@ var limits = {
     "Codex quota allowance (%)",
     0,
     null,
-    "At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped."
+    "Applies to Codex Workers and scheduled Staff using the Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off."
   ],
   retries: [
     "Resend attempts",
