@@ -182,7 +182,7 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
     scheduler.review_repairs = lambda: events.append("repair")
     scheduler.plan_changes = lambda: events.append("planning")
     scheduler.dispatch = lambda: events.append("dispatch")
-    scheduler.health = lambda: events.append("health")
+    scheduler.health = lambda **kwargs: events.append("health")
 
     def refresh(*args):
         events.append("refresh")

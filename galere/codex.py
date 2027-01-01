@@ -10,6 +10,7 @@ import tempfile
 import time
 from collections import deque
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import get_args
 
 from . import harness, host, prompts, runs, usage
@@ -356,17 +357,28 @@ def check_access(store):
         return {**access, "models": _models(client, bound)}
 
 
+@dataclass(frozen=True)
+class Quota:
+    """Compare accounts only in the current pulse. Persist only the numeric windows."""
+
+    windows: dict
+    account: str | None = field(default=None, repr=False)
+
+    def shared_with(self, other):
+        return not (self.account and other and other.account) or self.account == other.account
+
+
 def quota(store):
-    """Read the default Codex bucket without opening a thread. Keep only numeric readings."""
+    """Read the default Codex bucket without opening a thread."""
     with _probe(store, 5) as (client, _):
         client.initialize()
         reply = client.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})
     limits = (reply.get("rateLimitsByLimitId") or {}).get("codex") or reply["rateLimits"]
-    return quota_windows(limits)
+    return quota_report(limits, reply.get("accountId"))
 
 
-def quota_windows(limits, *, hermes=False):
-    """Keep only numeric windows from Codex CLI or Hermes account usage."""
+def quota_report(limits, account, *, hermes=False):
+    """Normalize numeric windows and the optional account used for this check."""
     readings = {}
     for key in ("primary", "secondary"):
         window = limits.get(key + "_window" if hermes else key)
@@ -384,7 +396,7 @@ def quota_windows(limits, *, hermes=False):
         reset = window.get("reset_at" if hermes else "resetsAt")
         if type(reset) is int and reset > 0:
             readings[key]["resets_at"] = reset
-    return readings
+    return Quota(readings, account.strip() if isinstance(account, str) else None)
 
 
 def execute(store, run, workspace, log, check, timeout, metrics):

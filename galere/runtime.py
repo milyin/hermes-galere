@@ -771,8 +771,8 @@ def _scheduled_staff_routes(tx):
         yield staff_models.quota_route(tx, row["id"], "GitHubManager", row["provider"])
 
 
-def _quotas(store):
-    # All projects share the gateway account. Never hold a transaction during CLI I/O.
+def _codex_quota(store):
+    # All Codex Workers share the gateway account. Never hold a transaction during CLI I/O.
     with store.transaction(read=True) as tx:
         configured = tx.one("""
             SELECT 1 FROM projects p, json_each(p.config, '$.workers') w
@@ -783,13 +783,20 @@ def _quotas(store):
         """)
         routes = [] if configured else list(_scheduled_staff_routes(tx))
     if not configured and not any(map(staff_models.uses_codex, routes)):
-        return {}
+        return None
     try:
-        return {"codex": codex.quota(store)}
+        return codex.quota(store)
     except Exception:
         # Optional telemetry must never prevent dispatch. Providers without
         # account limits and missed polls both leave a gap in the series.
-        return {"codex": {}}
+        return codex.Quota({})
+
+
+def _sample(scheduler):
+    started = scheduler.store.now()
+    report = _codex_quota(scheduler.store)
+    scheduler.sample(quotas={"codex": report.windows} if report else {}, quota_started_at=started)
+    return report
 
 
 def pulse(store):
@@ -814,16 +821,16 @@ def pulse(store):
                     diagnostics.step("Installation in progress. Resume dispatch on the next check")
                     return
                 profiles.refresh_idle(store)
+                worker_quota = None
                 if pace_codex:
                     diagnostics.step("Record machine and quota readings before admission")
-                    quota_started_at = store.now()
-                    scheduler.sample(quotas=_quotas(store), quota_started_at=quota_started_at)
+                    worker_quota = _sample(scheduler)
                 diagnostics.step("Check machine limits, schedules and health")
-                scheduler.start_work(checked_at=checked_at)
+                scheduler.start_work(checked_at=checked_at, worker_quota=worker_quota)
                 if not pace_codex:
                     # Avoid delaying starts for optional network telemetry.
                     diagnostics.step("Record machine and quota readings")
-                    scheduler.sample(quotas=_quotas(store))
+                    _sample(scheduler)
                 logs.prune(store)
             with store.transaction(read=True) as tx:
                 candidates = tx.all(

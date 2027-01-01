@@ -366,7 +366,7 @@ def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatc
         dict(rateLimits=dict(primary=dict(usedPercent=0), secondary=dict(usedPercent=True))),
     ]
     for lab.t in (0, 60, 120):
-        lab.engine.sample(quotas=runtime._quotas(lab.store))
+        runtime._sample(lab.engine)
     assert (
         client.method_calls
         == [call.initialize(), call.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})] * 3
@@ -391,7 +391,7 @@ def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatc
     for worker in workers.values():
         worker["harness"] = "copilot"
     lab.service.projects.create(project(name="Copilot only", workers=workers))
-    assert runtime._quotas(lab.store) == {}
+    assert runtime._codex_quota(lab.store) is None
     assert client.rpc.call_count == 3
 
 
@@ -412,9 +412,11 @@ def test_pulse_paces_cards_and_schedules_before_any_codex_launch(tmp_path, monke
     lab.t = 60
     # One day into a week, 10% used. The shorter window has ample capacity.
     poll = Mock(
-        return_value=dict(
-            primary=dict(remaining=95, minutes=300, resets_at=lab.now() + 3600),
-            secondary=dict(remaining=90, minutes=10080, resets_at=lab.now() + 6 * 86400),
+        return_value=codex.Quota(
+            dict(
+                primary=dict(remaining=95, minutes=300, resets_at=lab.now() + 3600),
+                secondary=dict(remaining=90, minutes=10080, resets_at=lab.now() + 6 * 86400),
+            )
         )
     )
     monkeypatch.setattr(codex, "quota", poll)
@@ -463,7 +465,7 @@ def test_paced_scans_yield_to_worker_dispatch_across_projects(tmp_path, monkeypa
     with lab.store.transaction() as tx:
         tx.set_option("cron", {"enabled": True})
     window = dict(remaining=50, minutes=300, resets_at=lab.now() + 9060)
-    monkeypatch.setattr(codex, "quota", lambda store: {"primary": window})
+    monkeypatch.setattr(codex, "quota", lambda store: codex.Quota({"primary": window}))
     monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
     monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
     lab.t = 60
@@ -596,7 +598,7 @@ def test_priority_survives_a_fast_worker_finishing_or_starting_during_poll(
             assert not lab.pending
         else:
             lab.t += 1
-        return {"primary": dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)}
+        return codex.Quota({"primary": dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)})
 
     monkeypatch.setattr(codex, "quota", poll)
     monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
@@ -654,10 +656,12 @@ def test_priority_includes_reactive_planning_waiting_on_another_provider(tmp_pat
     assert lab.active("Architect")["config"]["trigger"] == "idle"
 
 
-def test_paced_timers_count_real_misses_within_a_one_minute_window(tmp_path):
+@pytest.mark.parametrize("delay", [0, 65])
+def test_paced_timers_count_real_misses_within_a_one_minute_window(tmp_path, monkeypatch, delay):
     lab = paced_lab(tmp_path, jobs={"second": dict(agent="GitHubManager", cron="* * * * *")})
     lab.operator("settings", settings=dict(codex_allowance_percent=100, miss_minutes=1, miss_limit=2))
     lab.metrics["available_mib"] = 0
+    monkeypatch.setattr(lab.engine, "dispatch", lambda: setattr(lab, "t", lab.t + delay))
     lab.engine.tick()
     with lab.store.transaction(read=True) as tx:
         assert tx.option("counted-through") == lab.now()
@@ -679,6 +683,84 @@ def test_priority_lapses_after_an_unclaimed_worker_fails_to_launch(tmp_path, mon
         assert tx.one("SELECT heartbeat,state FROM runs WHERE worker='Reviewer'") == dict(
             heartbeat=None, state="failed"
         )
+
+
+@pytest.mark.parametrize("cancel", ["", "terminate"])
+def test_priority_includes_an_older_worker_still_waiting_for_its_supervisor(tmp_path, monkeypatch, cancel):
+    lab = paced_lab(tmp_path, jobs={"work": dict(agent="Reviewer", enabled=False, cron="0 8 * * *")})
+    with monkeypatch.context() as patch:
+        patch.setattr(lab, "start", lambda run: None)
+        worker = lab.engine.now(lab.project, "work")
+    with lab.store.transaction() as tx:
+        assert tx.run(worker)["heartbeat"] is None
+        tx.execute("UPDATE runs SET cancel=? WHERE id=?", cancel, worker)
+    lab.t += 1
+    window = dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    lab.engine.start_work()
+    assert bool(lab.pending) == bool(cancel)
+
+
+@pytest.mark.parametrize("account", ["cli-account", "another-account", None])
+def test_priority_only_competes_for_the_same_quota(tmp_path, monkeypatch, account):
+    lab = paced_lab(tmp_path)
+    card = lab.create()
+    primary = dict(usedPercent=95, windowDurationMins=300, resetsAt=lab.now() + 9000)
+    client = Mock()
+    client.rpc.return_value = dict(accountId="cli-account", rateLimits=dict(primary=primary))
+    monkeypatch.setattr(codex, "_probe", lambda store, timeout: nullcontext((client, None)))
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    monkeypatch.setattr(staff_models.profiles, "is_managed", lambda tx, folder, row: row == lab.profile)
+    monkeypatch.setitem(
+        sys.modules,
+        "agent.runtime_scope",
+        SimpleNamespace(bind_profile_scope=lambda directory: nullcontext()),
+    )
+    raw = dict(
+        account_id=account,
+        rate_limit=dict(
+            primary_window=dict(used_percent=5, limit_window_seconds=18000, reset_at=primary["resetsAt"])
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "agent.account_usage",
+        SimpleNamespace(fetch_account_usage=Mock(return_value=SimpleNamespace(raw=raw))),
+    )
+    runtime.pulse(lab.store)
+    assert lab.board()[card]["eligible"]
+    assert bool(lab.pending) == (account == "another-account")
+    stats = lab.service.read("stats", {})
+    assert "cli-account" not in repr(stats) and "another-account" not in repr(stats)
+    if not lab.pending:
+        assert stats["occurrences"][-1]["reason"] == "codex_priority"
+
+
+def test_priority_includes_worker_schedule_edited_while_dispatching(tmp_path, monkeypatch):
+    lab = paced_lab(tmp_path, jobs={"second": dict(agent="GitHubManager", cron="* * * * *")})
+    monkeypatch.setattr(
+        lab.engine,
+        "dispatch",
+        lambda: change(lab, lambda cfg: cfg["schedules"]["second"].update(agent="Reviewer")),
+    )
+    lab.engine.start_work()
+    assert lab.active("Reviewer") and len(lab.pending) == 1
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT reason FROM occurrences WHERE job='scan'")["reason"] == "codex_priority"
+
+
+def test_paced_scan_yields_to_a_forum_reply_queued_during_the_reading(tmp_path, monkeypatch):
+    lab = paced_lab(tmp_path)
+
+    def read(route):
+        lab.operator("forum.create", title="Waiting for a reply", body="@GitHubManager Please check")
+        return codex.Quota({})
+
+    monkeypatch.setattr(staff_models, "codex_quota", read)
+    lab.engine.start_work()
+    assert lab.active("GitHubManager")["config"]["trigger"] == "forum"
+    assert lab.service.read("stats", {})["occurrences"][-1]["reason"] == "running"
 
 
 @pytest.mark.parametrize("global_limit", [False, True])
@@ -710,8 +792,8 @@ def test_priority_excludes_planning_that_cannot_fit_beside_an_urgent_turn(
 def test_paced_scan_yields_to_pending_forum_and_skips_redundant_polls(tmp_path, monkeypatch):
     lab = paced_lab(tmp_path)
     topic = lab.operator("forum.create", title="Question", body="@GitHubManager Please check")
-    read = Mock(return_value={})
-    monkeypatch.setattr(staff_models, "codex_windows", read)
+    read = Mock(return_value=codex.Quota({}))
+    monkeypatch.setattr(staff_models, "codex_quota", read)
     lab.engine.tick()
     assert lab.active("GitHubManager")["context"]["forum"]["topic"] == topic
     lab.t += 60
@@ -724,8 +806,8 @@ def test_paced_scan_yields_to_pending_forum_and_skips_redundant_polls(tmp_path, 
 @pytest.mark.parametrize("already", [False, True])
 def test_paced_profile_not_polled_for_a_missed_or_consumed_timer(tmp_path, monkeypatch, already):
     lab = paced_lab(tmp_path)
-    read = Mock(return_value={})
-    monkeypatch.setattr(staff_models, "codex_windows", read)
+    read = Mock(return_value=codex.Quota({}))
+    monkeypatch.setattr(staff_models, "codex_quota", read)
     if already:
         with lab.store.transaction() as tx:
             tx.execute(
@@ -792,11 +874,13 @@ def test_paced_profile_change_invalidates_the_prepared_reading(tmp_path, monkeyp
         calls.append(route)
         if len(calls) == 1:
             (folder / changed).write_text("{}")
-        return dict(
-            primary=dict(remaining=95 if len(calls) == 1 else 10, minutes=300, resets_at=lab.now() + 9000)
+        return codex.Quota(
+            dict(
+                primary=dict(remaining=95 if len(calls) == 1 else 10, minutes=300, resets_at=lab.now() + 9000)
+            )
         )
 
-    monkeypatch.setattr(staff_models, "codex_windows", read)
+    monkeypatch.setattr(staff_models, "codex_quota", read)
     assert not lab.engine.now(lab.project, "scan")
     assert len(calls) == 2
     assert lab.service.read("stats", {})["occurrences"][-1]["reason"] == "codex_quota"
@@ -912,7 +996,7 @@ def test_paced_staff_fall_back_to_cli_for_an_unusable_hermes_reading(tmp_path, m
         profile["resets_at"] = lab.now()
     else:
         del profile[missing]
-    monkeypatch.setattr(staff_models, "codex_windows", lambda route: {"primary": profile})
+    monkeypatch.setattr(staff_models, "codex_quota", lambda route: codex.Quota({"primary": profile}))
     lab.engine.tick()
     assert not lab.pending
     with lab.store.transaction(read=True) as tx:
@@ -934,9 +1018,9 @@ def test_scheduled_staff_follow_the_managed_provider_even_without_codex_workers(
     profile = Mock(return_value=True)
     monkeypatch.setattr(staff_models, "_profile_uses_codex", profile)
     window = dict(remaining=20, minutes=300, resets_at=lab.now() + 9000)
-    poll = Mock(return_value={"primary": window})
+    poll = Mock(return_value=codex.Quota({"primary": window}))
     monkeypatch.setattr(codex, "quota", poll)
-    lab.engine.sample(quotas=runtime._quotas(lab.store))
+    runtime._sample(lab.engine)
     poll.assert_called_once_with(lab.store)
     lab.t = 60
     lab.engine.start_work()
@@ -947,7 +1031,7 @@ def test_scheduled_staff_follow_the_managed_provider_even_without_codex_workers(
     lab.t += 60
     lab.engine.start_work()
     assert lab.active("GitHubManager")["job"] == "scan"
-    assert runtime._quotas(lab.store) == {}
+    assert runtime._codex_quota(lab.store) is None
     poll.assert_called_once_with(lab.store)
 
 
@@ -970,8 +1054,8 @@ def test_technician_schedule_shares_quota_but_recovery_can_still_start(tmp_path,
     with lab.store.transaction() as tx:
         tx.execute("INSERT INTO profiles VALUES('galere-technician','Technician','',1)")
     window = dict(remaining=10, minutes=300, resets_at=lab.now() + 9000)
-    monkeypatch.setattr(codex, "quota", lambda store: {"primary": window})
-    lab.engine.sample(quotas=runtime._quotas(lab.store))
+    monkeypatch.setattr(codex, "quota", lambda store: codex.Quota({"primary": window}))
+    runtime._sample(lab.engine)
     lab.t = 60
     lab.engine.start_work()
     assert not lab.pending
@@ -1054,8 +1138,8 @@ def test_codex_wait_uses_captured_harness_and_allows_other_workers(tmp_path, mon
     change(lab, switch)
     second = lab.create()
     window = dict(remaining=20, minutes=300, resets_at=lab.now() + 9000)
-    monkeypatch.setattr(codex, "quota", lambda store: {"primary": window})
-    lab.engine.sample(quotas=runtime._quotas(lab.store))
+    monkeypatch.setattr(codex, "quota", lambda store: codex.Quota({"primary": window}))
+    runtime._sample(lab.engine)
     lab.act("Developer")
     assert lab.board()[first]["eligible"] and lab.board()[first]["snapshot"]
     assert lab.active("Developer")["card"] == second

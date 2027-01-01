@@ -307,25 +307,27 @@ def uses_codex(route):
         return False
 
 
-def codex_windows(route):
+def codex_quota(route):
     """Read the selected Staff account without requiring an installed or signed-in Codex CLI."""
+    from .codex import Quota, quota_report
+
     if route.directory is None:
-        return {}
+        return Quota({})
     try:
         from agent.account_usage import fetch_account_usage
         from agent.runtime_scope import bind_profile_scope
 
-        from .codex import quota_windows
-
         with bind_profile_scope(route.directory):
             usage = fetch_account_usage("openai-codex", read_only=True)
             if usage and usage.raw:
-                return quota_windows(usage.raw.get("rate_limit") or {}, hermes=True)
+                return quota_report(
+                    usage.raw.get("rate_limit") or {}, usage.raw.get("account_id"), hermes=True
+                )
     except Exception:
         # Never surface provider errors or account metadata. A missing reading
         # leaves the installation's usual quota check in force.
         pass
-    return {}
+    return Quota({})
 
 
 def inspect(store, project):
