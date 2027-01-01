@@ -755,21 +755,20 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         return raw
 
 
-def _codex_staff_configured(tx):
+def _scheduled_staff_routes(tx):
     # A project may use Copilot or Ollama for every Worker and still schedule
     # intake through a Codex profile. Disabled project jobs also support Run now.
     limits = settings(tx)
-    if limits["technician"]["enabled"] and staff_models.uses_codex(
-        tx, "", "Technician", limits["staff"]["Technician"]["provider"]
-    ):
-        return True
+    if limits["technician"]["enabled"]:
+        yield staff_models.quota_route(tx, "", "Technician", limits["staff"]["Technician"]["provider"])
     managers = tx.all("""
         SELECT id, json_extract(config,'$.staff.GitHubManager.provider') AS provider
         FROM projects WHERE removed IS NULL AND EXISTS (
             SELECT 1 FROM json_each(config,'$.schedules') j
             WHERE json_extract(j.value,'$.agent')='GitHubManager'
         )""")
-    return any(staff_models.uses_codex(tx, row["id"], "GitHubManager", row["provider"]) for row in managers)
+    for row in managers:
+        yield staff_models.quota_route(tx, row["id"], "GitHubManager", row["provider"])
 
 
 def _quotas(store):
@@ -782,8 +781,9 @@ def _quotas(store):
             SELECT 1 FROM workflows f JOIN projects p ON p.id=f.project, json_each(f.payload, '$.workers') w
             WHERE p.removed IS NULL AND json_extract(w.value, '$.harness')='codex' LIMIT 1
         """)
-        if not configured and not _codex_staff_configured(tx):
-            return {}
+        routes = [] if configured else list(_scheduled_staff_routes(tx))
+    if not configured and not any(map(staff_models.uses_codex, routes)):
+        return {}
     try:
         return {"codex": codex.quota(store)}
     except Exception:
@@ -816,7 +816,8 @@ def pulse(store):
                 profiles.refresh_idle(store)
                 if pace_codex:
                     diagnostics.step("Record machine and quota readings before admission")
-                    scheduler.sample(quotas=_quotas(store))
+                    quota_started_at = store.now()
+                    scheduler.sample(quotas=_quotas(store), quota_started_at=quota_started_at)
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.start_work(checked_at=checked_at)
                 if not pace_codex:

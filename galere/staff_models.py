@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
+from pathlib import Path
 
 from . import host, profiles
 from .config import MODEL_ID, STAFF, InvalidFields
@@ -211,13 +213,8 @@ def _codex_provider(provider):
     return normalize_provider(provider) == "openai-codex"
 
 
-def _auto_uses_local_endpoint():
-    # Inspect the route only. Resolving a full runtime may open a credential
-    # pool, refresh a login or send a request to a local model server.
-    from hermes_cli.runtime_provider import load_config
-
-    model = load_config().get("model")
-    if not isinstance(model, dict) or not model.get("base_url"):
+def _auto_uses_local_endpoint(model):
+    if not model.get("base_url"):
         return False
     try:
         from hermes_cli.runtime_provider import uses_local_endpoint
@@ -236,33 +233,78 @@ def _profile_uses_codex(directory, requested):
     # the WebApp's read_selection deliberately hides environment substitutions.
     from agent.runtime_scope import bind_profile_scope
     from hermes_cli.auth import resolve_provider
-    from hermes_cli.runtime_provider import resolve_requested_provider
+    from hermes_cli.runtime_provider import load_config
 
-    with bind_profile_scope(directory, hydrate_secrets=False):
-        provider = resolve_requested_provider(requested)
+    with bind_profile_scope(directory):
+        # Hermes' general resolver also discovers a model from /v1/models.
+        # Admission needs only the configured provider, never model discovery.
+        model = load_config().get("model")
+        model = model if isinstance(model, dict) else {}
+        default = model.get("default") or model.get("model")
+        if isinstance(default, dict) and not model.get("provider"):
+            from hermes_cli.config import split_model_config_default
+
+            _, provider = split_model_config_default(default)
+            model = dict(model, provider=provider)
+        provider = (requested or model.get("provider") or "").strip().lower()
+        if not provider:
+            from agent.secret_scope import get_secret_str
+
+            provider = get_secret_str("HERMES_INFERENCE_PROVIDER", "").strip().lower() or "auto"
         if provider == "auto":
-            if _auto_uses_local_endpoint():
+            if _auto_uses_local_endpoint(model):
                 return False
             provider = resolve_provider(provider)
         return _codex_provider(provider)
 
 
-def uses_codex(tx, project, role, provider):
-    """Return only the quota decision, never the resolved profile settings."""
-    if provider and provider.lower() != "auto":
-        return _codex_provider(provider)
+@dataclass(frozen=True)
+class QuotaRoute:
+    provider: str
+    directory: Path | None
+
+
+def quota_route(tx, project, role, provider):
+    """Capture the selection without loading a profile under a database transaction."""
     row = tx.one("SELECT * FROM profiles WHERE project=? AND role=? AND managed=1", project, role)
-    if not row:
-        return False
-    directory = host.home(tx) / "profiles" / row["name"]
+    if row:
+        directory = host.home(tx) / "profiles" / row["name"]
+        if profiles.is_managed(tx, directory, row) and not (directory / "config.yaml").is_symlink():
+            return QuotaRoute(provider, directory)
+    return QuotaRoute(provider, None)
+
+
+def uses_codex(route):
+    """Resolve the quota decision outside the transaction. Never expose profile settings."""
+    if route.provider and route.provider.lower() != "auto":
+        return _codex_provider(route.provider)
     try:
-        if not profiles.is_managed(tx, directory, row) or (directory / "config.yaml").is_symlink():
-            return False
-        return _profile_uses_codex(directory, provider)
+        return route.directory is not None and _profile_uses_codex(route.directory, route.provider)
     except Exception:
         # An unavailable provider cannot confirm a shared quota. Do not expose
         # configuration errors or prevent other schedules from running.
         return False
+
+
+def codex_windows(route):
+    """Read the selected Staff account without requiring an installed or signed-in Codex CLI."""
+    if route.directory is None:
+        return {}
+    try:
+        from agent.account_usage import fetch_account_usage
+        from agent.runtime_scope import bind_profile_scope
+
+        from .codex import quota_windows
+
+        with bind_profile_scope(route.directory):
+            usage = fetch_account_usage("openai-codex", read_only=True)
+            if usage and usage.raw:
+                return quota_windows(usage.raw.get("rate_limit") or {}, hermes=True)
+    except Exception:
+        # Never surface provider errors or account metadata. A missing reading
+        # leaves the installation's usual quota check in force.
+        pass
+    return {}
 
 
 def inspect(store, project):

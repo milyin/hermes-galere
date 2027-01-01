@@ -360,50 +360,57 @@ def test_staff_quota_uses_the_same_provider_precedence_as_hermes(managed, monkey
     store, _, _, manager = managed
     directory = tmp_path / "profiles" / manager["name"]
     scope = Mock(return_value=nullcontext())
-    requested = Mock(return_value="chatgpt")
     resolve = Mock(return_value="openai-codex")
     monkeypatch.setitem(sys.modules, "agent.runtime_scope", SimpleNamespace(bind_profile_scope=scope))
+    env = Mock(return_value="")
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", SimpleNamespace(get_secret_str=env))
     monkeypatch.setitem(sys.modules, "hermes_cli.auth", SimpleNamespace(resolve_provider=resolve))
-    routes = SimpleNamespace(resolve_requested_provider=requested, load_config=Mock(return_value={}))
+    routes = SimpleNamespace(load_config=Mock(return_value={"model": {"provider": "chatgpt"}}))
     monkeypatch.setitem(sys.modules, "hermes_cli.runtime_provider", routes)
     aliases = {"chatgpt": "openai-codex"}
     models = SimpleNamespace(normalize_provider=lambda name: aliases.get(name, name))
     monkeypatch.setitem(sys.modules, "hermes_cli.models", models)
-    with store.transaction(read=True) as tx:
 
-        def paced(override):
-            return staff_models.uses_codex(tx, manager["project"], manager["role"], override)
+    def paced(override):
+        with store.transaction(read=True) as tx:
+            route = staff_models.quota_route(tx, manager["project"], manager["role"], override)
+        return staff_models.uses_codex(route)
 
-        assert not paced("openai-api")
-        scope.assert_not_called()
-        assert paced("")
-        scope.assert_called_once_with(directory, hydrate_secrets=False)
-        requested.assert_called_once_with("")
-        resolve.assert_not_called()
-        requested.return_value = "auto"
-        local = {"base_url": "http://localhost:11434/v1"}
-        routes.load_config.return_value = {"model": local}
-        routes.uses_local_endpoint = Mock(return_value=True)
-        assert not paced("")
-        routes.uses_local_endpoint.assert_called_once_with(local)
-        del routes.uses_local_endpoint
-        routes._LOCAL_BYPASS_CLOUD_HOSTS = ("openai.com",)
-        routes.base_url_host_matches = Mock(return_value=False)
-        assert not paced("auto")
-        resolve.assert_not_called()
-        routes.load_config.return_value = {}
-        assert paced("auto")
-        requested.assert_called_with("auto")
-        resolve.assert_called_once_with("auto")
-        requested.return_value = "openai-api"
-        assert not paced("")
-        assert paced("openai-codex")
-        requested.side_effect = ValueError("private profile data")
-        assert not paced("")
-        (directory / "plugins/galere").unlink()
-        scope.reset_mock()
-        assert not paced("")
-        scope.assert_not_called()
+    assert not paced("openai-api")
+    scope.assert_not_called()
+    assert paced("")
+    scope.assert_called_once_with(directory)
+    resolve.assert_not_called()
+    local = {"base_url": "http://localhost:11434/v1"}
+    routes.load_config.return_value = {"model": local}
+    routes.uses_local_endpoint = Mock(return_value=True)
+    assert not paced("")
+    routes.uses_local_endpoint.assert_called_once_with(local)
+    del routes.uses_local_endpoint
+    routes._LOCAL_BYPASS_CLOUD_HOSTS = ("openai.com",)
+    routes.base_url_host_matches = Mock(return_value=False)
+    assert not paced("auto")
+    resolve.assert_not_called()
+    routes.load_config.return_value = {}
+    assert paced("auto")
+    resolve.assert_called_once_with("auto")
+    env.return_value = "openai-api"
+    assert not paced("")
+    split = Mock(return_value=("model", "openai-codex"))
+    monkeypatch.setitem(sys.modules, "hermes_cli.config", SimpleNamespace(split_model_config_default=split))
+    structured = {"provider": "openai-codex", "model": "model"}
+    routes.load_config.return_value = {"model": {"default": structured}}
+    assert paced("")
+    split.assert_called_once_with(structured)
+    routes.load_config.return_value = {"model": {"provider": "openai-api"}}
+    assert not paced("")
+    assert paced("openai-codex")
+    routes.load_config.side_effect = ValueError("private profile data")
+    assert not paced("")
+    (directory / "plugins/galere").unlink()
+    scope.reset_mock()
+    assert not paced("")
+    scope.assert_not_called()
 
 
 def test_profile_seed_terminal_change_and_explicit_reconciliation(reasoning, managed, monkeypatch, tmp_path):

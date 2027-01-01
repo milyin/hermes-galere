@@ -6,11 +6,12 @@ import subprocess
 import sys
 from collections import deque
 from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
 
-from galere import codex, github, harness, runs, runtime, staff_models, workspace
+from galere import codex, github, harness, runs, runtime, scheduler, staff_models, workspace
 from galere.config import Project
 from galere.logs import Log, transcript
 from galere.scheduler import complete
@@ -561,6 +562,205 @@ def test_allowance_opening_mid_pulse_cannot_skip_a_waiting_worker(tmp_path, monk
     assert lab.service.read("stats", {})["occurrences"][-1]["reason"] == "codex_priority"
     lab.engine.tick()
     assert lab.active("Developer") and len(lab.pending) == 1
+
+
+def paced_lab(tmp_path, *, jobs=None, **config):
+    lab = Lab(
+        tmp_path / "plugin-data/galere",
+        schedules={"scan": dict(agent="GitHubManager", cron="* * * * *"), **(jobs or {})},
+        staff={"GitHubManager": {"provider": "openai-codex"}, "ProjectManager": {}},
+        **config,
+    )
+    lab.operator("settings", settings=dict(codex_allowance_percent=100))
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True})
+    lab.t = 60
+    lab.engine.sample(
+        quotas={"codex": {"primary": dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)}}
+    )
+    return lab
+
+
+@pytest.mark.parametrize("during_poll", [False, True])
+def test_priority_survives_a_fast_worker_finishing_or_starting_during_poll(
+    tmp_path, monkeypatch, during_poll
+):
+    lab = paced_lab(tmp_path, jobs={"work": dict(agent="Reviewer", enabled=False, cron="0 8 * * *")})
+
+    def poll(store):
+        lab.t += 1
+        assert lab.engine.now(lab.project, "work")
+        if not during_poll:
+            lab.reply(lab.active("Reviewer")["request"])
+            lab.engine.reconcile()
+            assert not lab.pending
+        else:
+            lab.t += 1
+        return {"primary": dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)}
+
+    monkeypatch.setattr(codex, "quota", poll)
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    runtime.pulse(lab.store)
+    assert not any(run["worker"] == "GitHubManager" for run in lab.pending.values())
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT reason FROM occurrences WHERE job='scan'")["reason"] == "codex_priority"
+
+
+def test_priority_excludes_cards_waiting_for_their_scratch_disk(tmp_path, monkeypatch):
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    lab = paced_lab(tmp_path, project_scratch_directory=str(disk))
+    device = lab.store.root.stat().st_dev + 1
+    monkeypatch.setattr(scheduler, "workspace_device", lambda root: (disk, device))
+    monkeypatch.setattr(scheduler, "disk_free", lambda path: 100)
+    lab.create()
+    lab.engine.tick()
+    assert lab.active("GitHubManager") and len(lab.pending) == 1
+    with lab.store.transaction(read=True) as tx:
+        assert (
+            tx.one("SELECT details FROM events WHERE kind='admission.refused'")["details"]["reason"]
+            == "workspace_disk"
+        )
+
+
+def test_priority_includes_reactive_planning_waiting_on_another_provider(tmp_path):
+    from .test_manager import deliver
+    from .test_planning import PLAN_JOB
+
+    lab = paced_lab(tmp_path, jobs=PLAN_JOB)
+    lab.operator("settings", settings=dict(codex_allowance_percent=100, global_slots=1))
+    deliver(lab)
+    lab.t += 60
+    window = dict(remaining=95, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    workers = Project.parse(project())["workers"]
+    workers["Reviewer"]["harness"] = "copilot"
+    other = lab.service.projects.create(
+        project(name="Other", workers=workers, schedules={"check": dict(agent="Reviewer", cron="0 8 * * *")}),
+        paused=False,
+    )
+    assert lab.engine.now(other, "check")
+    lab.engine.tick()
+    assert len(lab.pending) == 1
+    with lab.store.transaction(read=True) as tx:
+        assert (
+            tx.one("SELECT reason FROM occurrences WHERE job='scan' AND at=?", lab.now())["reason"]
+            == "codex_priority"
+        )
+    lab.reply(lab.active("Reviewer")["request"])
+    lab.t += 1
+    lab.engine.tick()
+    assert lab.active("Architect")["config"]["trigger"] == "idle"
+
+
+def test_paced_timers_count_real_misses_within_a_one_minute_window(tmp_path):
+    lab = paced_lab(tmp_path, jobs={"second": dict(agent="GitHubManager", cron="* * * * *")})
+    lab.operator("settings", settings=dict(codex_allowance_percent=100, miss_minutes=1, miss_limit=2))
+    lab.metrics["available_mib"] = 0
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.option("counted-through") == lab.now()
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_staff_provider_change_during_admission_rechecks_the_current_route(tmp_path, monkeypatch, manual):
+    lab = paced_lab(tmp_path)
+
+    def select(provider):
+        change(lab, lambda cfg: cfg["staff"]["GitHubManager"].update(provider=provider))
+
+    select("openai")
+    window = dict(remaining=10, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+    calls = []
+    resolve = staff_models.uses_codex
+
+    def concurrent_change(*args):
+        calls.append(resolve(*args))
+        if len(calls) == 1:
+            select("openai-codex")
+        return calls[-1]
+
+    monkeypatch.setattr(staff_models, "uses_codex", concurrent_change)
+    if manual:
+        lab.engine.now(lab.project, "scan")
+    else:
+        lab.engine.start_work()
+    assert not lab.pending
+    assert calls == [False, True]
+    assert lab.service.read("stats", {})["occurrences"][-1]["reason"] == "codex_quota"
+
+
+@pytest.mark.parametrize("during_dispatch", [False, True])
+def test_removed_project_in_due_list_does_not_abort_other_schedules(tmp_path, monkeypatch, during_dispatch):
+    workers = Project.parse(project())["workers"]
+    workers["Reviewer"]["harness"] = "copilot"
+    jobs = {} if during_dispatch else {"early": dict(agent="Reviewer", cron="* * * * *")}
+    lab = paced_lab(tmp_path, jobs=jobs, workers=workers)
+    other = lab.service.projects.create(
+        project(name="Removed", schedules={"scan": dict(agent="GitHubManager", cron="* * * * *")}),
+        paused=False,
+    )
+    lab.t += 60
+    probe = lab.engine.probe
+
+    def remove_once():
+        lab.engine.probe = probe
+        with lab.store.transaction() as tx:
+            tx.execute("DELETE FROM schedules WHERE project=?", other)
+            tx.execute("UPDATE projects SET removed=? WHERE id=?", tx.at, other)
+        return probe()
+
+    monkeypatch.setattr(lab.engine, "probe", remove_once)
+    lab.engine.start_work()
+    assert lab.active("GitHubManager")["project"] == lab.project
+
+
+@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize(
+    "cli_remaining,profile_used,expected",
+    [
+        (None, 95, False),
+        (5, 10, True),
+        (95, 90, False),
+        (5, None, False),
+    ],
+)
+def test_staff_pacing_reads_hermes_login_with_no_cli_or_a_different_login(
+    tmp_path, monkeypatch, manual, cli_remaining, profile_used, expected
+):
+    lab = paced_lab(tmp_path)
+    window = dict(remaining=cli_remaining, minutes=300, resets_at=lab.now() + 9000)
+    lab.engine.sample(quotas={"codex": {"primary": window} if cli_remaining is not None else {}})
+    monkeypatch.setattr(staff_models.profiles, "is_managed", lambda tx, folder, row: row == lab.profile)
+    scope = Mock(return_value=nullcontext())
+    monkeypatch.setitem(sys.modules, "agent.runtime_scope", SimpleNamespace(bind_profile_scope=scope))
+    data = dict(
+        account_id="never record this",
+        email="never record this",
+        rate_limit={
+            "primary_window": dict(
+                used_percent=profile_used, limit_window_seconds=18000, reset_at=window["resets_at"]
+            ),
+            "secondary_window": dict(used_percent=True),
+        },
+    )
+    read = Mock(return_value=SimpleNamespace(raw=data) if profile_used is not None else None)
+    monkeypatch.setitem(sys.modules, "agent.account_usage", SimpleNamespace(fetch_account_usage=read))
+    if manual:
+        lab.engine.now(lab.project, "scan")
+    else:
+        lab.engine.tick()
+    scope.assert_called_once_with(tmp_path / "profiles" / lab.profile["name"])
+    read.assert_called_once_with("openai-codex", read_only=True)
+    assert bool(lab.pending) == expected
+    stats = lab.service.read("stats", {})
+    assert "never record this" not in repr(stats)
+    if not expected:
+        assert stats["occurrences"][-1]["reason"] == "codex_quota"
+        refusal = next(e for e in stats["timeline"] if e["kind"] == "refusal")
+        assert refusal["used_percent"] == (profile_used if profile_used is not None else 100 - cli_remaining)
 
 
 def test_scheduled_staff_follow_the_managed_provider_even_without_codex_workers(tmp_path, monkeypatch):

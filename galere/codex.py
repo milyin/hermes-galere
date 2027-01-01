@@ -362,19 +362,26 @@ def quota(store):
         client.initialize()
         reply = client.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})
     limits = (reply.get("rateLimitsByLimitId") or {}).get("codex") or reply["rateLimits"]
+    return quota_windows(limits)
+
+
+def quota_windows(limits, *, hermes=False):
+    """Keep only numeric windows from Codex CLI or Hermes account usage."""
     readings = {}
     for key in ("primary", "secondary"):
-        window = limits.get(key)
+        window = limits.get(key + "_window" if hermes else key)
         if not isinstance(window, dict):
             continue
-        used = window.get("usedPercent")
+        used = window.get("used_percent" if hermes else "usedPercent")
         if type(used) not in (int, float) or not 0 <= used <= 100:
             continue
         readings[key] = {"remaining": 100 - used}
-        minutes = window.get("windowDurationMins")
+        minutes = window.get("limit_window_seconds" if hermes else "windowDurationMins")
+        if hermes:
+            minutes = minutes // 60 if type(minutes) is int and minutes % 60 == 0 else None
         if type(minutes) is int and minutes > 0:
             readings[key]["minutes"] = minutes
-        reset = window.get("resetsAt")
+        reset = window.get("reset_at" if hermes else "resetsAt")
         if type(reset) is int and reset > 0:
             readings[key]["resets_at"] = reset
     return readings

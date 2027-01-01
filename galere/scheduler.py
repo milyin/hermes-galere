@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -408,12 +409,88 @@ def quota_threshold(window, allowance, sampled_at, *, now=None):
     return None
 
 
-def worker_candidates(tx, proj):
+def scheduled_project(tx, key):
+    """A project captured by the pulse may since have been paused or removed."""
+    return tx.one("SELECT * FROM projects WHERE id=? AND removed IS NULL AND paused=0", key)
+
+
+def planning_request(tx, proj, board=None):
+    """Pending reaction to new evidence, before Worker slots and quota admission."""
+    key = proj["id"]
+    cfg = proj["config"]
+    cursor = tx.option("planning-cursor-" + key, {})
+    latest = planning_evidence(tx, key)
+    if not latest or latest["seq"] <= cursor.get("seq", 0) or proj["paused"]:
+        return None
+    job = next(
+        ((n, j) for n, j in cfg["schedules"].items() if j["enabled"] and j["assignment"] == "plan"),
+        None,
+    )
+    if not job:
+        return None
+    name, spec = job
+    if planning_busy(tx, key):
+        return None
+    if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
+        return None
+    if board is None:
+        board = cards.board(tx, key)
+    # The last review already led to approval. Wait for the
+    # publication result before asking the Architect to assess it.
+    if latest["kind"] == "result.applied" and board.get(latest["card"], {}).get("phase") == "delivery":
+        return None
+    rows = board.values()
+    # Do not take the last available slots from a pending handoff,
+    # a final check, or an operator already waiting for a reply.
+    urgent = sum(r["eligible"] and (cards.tracking(r) or cards.reporting(r)) for r in rows)
+    urgent += tx.one(
+        """SELECT COUNT(DISTINCT m.card) AS total FROM messages m
+        JOIN sessions s ON s.id=m.session WHERE s.project=?""",
+        key,
+    )["total"]
+    if not any(
+        r["source"] and not r["hold"] and (not r["closed"] or latest["kind"] == "card.close") for r in rows
+    ):
+        return None
+    idle = not any(
+        r["eligible"] or r["run"] or (r["phase"] == "delivery" and not r["hold"] and not r["waiting"])
+        for r in rows
+    )
+    # Reconciliation can uncover work before the Manager admits its issues.
+    # Give that turn a chance to fill the queue before reacting to new evidence.
+    if idle and tx.one(
+        """SELECT 1 FROM runs WHERE project=? AND worker='GitHubManager'
+           AND handled=0 AND start<=? AND json_type(context,'$.forum') IS NULL""",
+        key,
+        latest["at"],
+    ):
+        return None
+    # Coalesce a burst of results. An active project gives productive work
+    # precedence, while a newly idle one can get a planning pass sooner.
+    if cursor and tx.at - cursor["at"] < (300 if idle else 1800):
+        return None
+    trigger = "idle" if idle else "evidence"
+    if not spec.get("on_" + trigger, True):
+        return None
+    return name, spec, trigger, latest["kind"], urgent
+
+
+def card_resources(tx, cfg, card, metrics, capacity):
+    root = (
+        workspace.card_root(tx, card["id"]) if card["snapshot"] else cfg.get("project_scratch_directory", "")
+    )
+    if root and (root not in capacity or capacity[root] is not None):
+        return root, dict(metrics, workspace_mib=capacity.get(root))
+    return root, metrics
+
+
+def worker_candidates(tx, proj, rows=None):
     """Resolve the same ordered queue for dispatch and for shared quota priority.
     Leave invalid work in order for dispatch to report or retire.
     """
     project, cfg = proj["id"], proj["config"]
-    rows = cards.board(tx, project)
+    if rows is None:
+        rows = cards.board(tx, project)
     candidates = [
         (r, None, None)
         for r in rows.values()
@@ -458,35 +535,66 @@ def worker_candidates(tx, proj):
         yield card, message, snap, name, worker
 
 
-def codex_demand(tx, sampled_at):
-    """Worker dispatch gets first use of a shared account reading across all projects."""
-    if tx.one(
-        f"""SELECT 1 FROM runs WHERE {WORKER_SLOT} AND start>=?
-            AND json_extract(config,'$.harness')='codex' LIMIT 1""",
-        sampled_at,
-    ):
-        return True
-    # A slot can be full or the allowance can open between dispatch and this
-    # check. Use the same queue, including pinned workflows and operator replies.
-    for proj in tx.all("SELECT id,config FROM projects WHERE removed IS NULL AND paused=0"):
-        for card, message, _, _, worker in worker_candidates(tx, proj):
-            if worker and worker["harness"] == "codex" and (message or card["eligible"]):
+class WorkerPriority:
+    """Check account demand under the reservation lock using pre-probed resources."""
+
+    def __init__(self, store, metrics):
+        self.metrics = metrics
+        self.capacity = {root: free for _, root, _, free in workspace_readings(store)}
+
+    def pending(self, tx, limits, since):
+        # A Worker can finish or release its slot for verification in the same
+        # pulse. Its turn still consumed quota after the reading began.
+        if tx.one(
+            """SELECT 1 FROM runs WHERE project IN (SELECT id FROM projects)
+               AND start>=? AND kind='worker' AND json_extract(config,'$.harness')='codex' LIMIT 1""",
+            since,
+        ):
+            return True
+        for proj in tx.all("SELECT id,config,paused FROM projects WHERE removed IS NULL AND paused=0"):
+            board = cards.board(tx, proj["id"])
+            cfg = proj["config"]
+            request = planning_request(tx, proj, board)
+            if request and cfg["workers"][request[1]["agent"]]["harness"] == "codex":
                 return True
-    return False
+            # Keep priority while waiting for a slot, including operator
+            # replies. A missing scratch disk or a quiet-host wait isn't ready.
+            for card, message, _, _, worker in worker_candidates(tx, proj, board):
+                if not worker or worker["harness"] != "codex" or not (message or card["eligible"]):
+                    continue
+                _, readings = card_resources(tx, cfg, card, self.metrics, self.capacity)
+                if not refusal(readings, limits):
+                    return True
+        return False
 
 
-def quota_refusal(tx, limits, *, background=False):
+@dataclass(frozen=True)
+class CodexCheck:
+    # Only scheduled Staff can have a separate managed login. Workers use
+    # the shared pulse reading, including during an operator wake-up.
+    profile_windows: dict | None = None
+    priority: WorkerPriority | None = None
+
+
+WORKER_CODEX = CodexCheck()
+
+
+def quota_refusal(tx, limits, check=WORKER_CODEX):
     allowance = limits["codex_allowance_percent"]
     if not allowance:
         return None
-    # Manual starts and wake-ups share the pulse reading. Never reuse a
-    # previous window after reset or reach back across a failed poll.
     sample = tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1")
-    if not sample:
-        return None
+    metrics = sample["metrics"] if sample else {}
+    at = sample["at"] if sample else tx.at
+    since = metrics.get("quota_started_at", at)
+    windows = metrics.get("quotas", {}).get("codex", {})
+    if check.profile_windows:
+        # Even with a more recent Staff reading, Worker priority covers the
+        # whole pulse, starting before the shared quota poll.
+        windows, at = check.profile_windows, tx.at
     measured = False
-    for key, window in sample["metrics"].get("quotas", {}).get("codex", {}).items():
-        threshold = quota_threshold(window, allowance, sample["at"], now=tx.at)
+    for key, window in windows.items():
+        threshold = quota_threshold(window, allowance, at, now=tx.at)
         if threshold is None:
             continue
         measured = True
@@ -498,7 +606,7 @@ def quota_refusal(tx, limits, *, background=False):
                 used_percent=used,
                 threshold_percent=round(threshold, 4),
             )
-    if background and measured and codex_demand(tx, sample["at"]):
+    if measured and check.priority and check.priority.pending(tx, limits, since):
         return dict(reason="codex_priority")
     return None
 
@@ -916,13 +1024,15 @@ class Scheduler:
         self.apps = apps or Apps()
         self.github = github
 
-    def sample(self, *, quotas=None):
+    def sample(self, *, quotas=None, quota_started_at=None):
         value = self.probe()
         if disks := workspace_disks(self.store):
             value["workspace_disks"] = disks
         with self.store.transaction() as tx:
             if quotas:
                 value["quotas"] = quotas
+                if quota_started_at is not None:
+                    value["quota_started_at"] = quota_started_at
                 # Preserve the expected spacing even if the operator changes the schedule.
                 value["poll_seconds"] = tx.option("cron", {}).get("minutes", 1) * 60
             value["slots"] = {
@@ -1171,36 +1281,59 @@ class Scheduler:
         )
         return tx.run(run)
 
-    def _scheduled_staff_codex(self, project, name):
-        # Resolve inherited providers before the reservation's write transaction.
-        with self.store.transaction(read=True) as tx:
-            limits = settings(tx)
-            if not limits["codex_allowance_percent"]:
-                return False
-            cfg = tx.project(project)["config"] if project else limits
-            job = cfg["schedules"].get(name) if project else cfg["technician"]
-            if not job or job["agent"] not in STAFF:
-                return False
-            role = job["agent"]
-            return staff_models.uses_codex(tx, project, role, cfg["staff"][role]["provider"])
+    @staticmethod
+    def _staff_route(tx, project, name):
+        limits = settings(tx)
+        if not limits["codex_allowance_percent"]:
+            return None
+        if project:
+            row = scheduled_project(tx, project)
+            if not row:
+                return None
+            cfg = row["config"]
+            job = cfg["schedules"].get(name)
+        else:
+            cfg, job = limits, limits["technician"]
+        if not job or job["agent"] not in STAFF:
+            return None
+        role = job["agent"]
+        return staff_models.quota_route(tx, project, role, cfg["staff"][role]["provider"])
 
-    def _admit(self, tx, proj, metrics, *, job, staff=False, uses_codex=False, background=False):
+    @contextmanager
+    def _schedule_admission(self, project, name, *, manual=False):
+        # Hermes may consult external settings. Resolve outside both read and
+        # write transactions, then validate the selection under the reservation lock.
+        for _ in range(2):
+            with self.store.transaction(read=True) as tx:
+                route = self._staff_route(tx, project, name)
+            windows = staff_models.codex_windows(route) if route and staff_models.uses_codex(route) else None
+            metrics = self.probe()
+            check = None
+            if windows is not None:
+                check = CodexCheck(windows, None if manual else WorkerPriority(self.store, metrics))
+            with self.store.transaction("operator" if manual else "scheduler") as tx:
+                if route == self._staff_route(tx, project, name):
+                    yield tx, metrics, check
+                    return
+        if manual:
+            raise Error("The Staff provider changed during admission. Refresh and try again.")
+        # Leave a repeatedly edited timer due for the next pulse.
+        yield None, None, None
+
+    def _admit(self, tx, proj, metrics, *, job, staff=False, check=None):
         limits = settings(tx)
         project = proj["id"] if proj else ""
         if not staff:
             if reason := slot_refusal(tx, proj, limits):
                 return reason
             cfg = proj["config"]
-            uses_codex = cfg["workers"][cfg["schedules"][job]["agent"]]["harness"] == "codex"
-        return self._resources(
-            tx, project, metrics, limits, job=job, uses_codex=uses_codex, background=background
-        )
+            if cfg["workers"][cfg["schedules"][job]["agent"]]["harness"] == "codex":
+                check = WORKER_CODEX
+        return self._resources(tx, project, metrics, limits, job=job, check=check)
 
-    def _resources(
-        self, tx, project, metrics, limits, *, card=None, job=None, uses_codex=False, background=False
-    ):
+    def _resources(self, tx, project, metrics, limits, *, card=None, job=None, check=None):
         why = refusal(metrics, limits)
-        if not why and uses_codex and (quota := quota_refusal(tx, limits, background=background)):
+        if not why and check and (quota := quota_refusal(tx, limits, check)):
             why = quota.pop("reason")
             metrics = {**metrics, **quota}
         if why:
@@ -1275,10 +1408,10 @@ class Scheduler:
         refused = set()
         codex_waiting = False
         with self.store.transaction() as tx:
-            proj = tx.project(project)
-            cfg = proj["config"]
-            if proj["paused"] or tx.option("cron", {}).get("enabled") is False:
+            proj = scheduled_project(tx, project)
+            if not proj or tx.option("cron", {}).get("enabled") is False:
                 return None
+            cfg = proj["config"]
             pending = cards.settle(
                 tx,
                 project,
@@ -1309,20 +1442,18 @@ class Scheduler:
                     continue
                 if not message and self._loop(tx, project, card):
                     continue
-                root = (
-                    workspace.card_root(tx, card["id"])
-                    if card["snapshot"]
-                    else cfg.get("project_scratch_directory", "")
-                )
+                root, readings = card_resources(tx, cfg, card, metrics, capacity)
                 if root in refused:
                     continue
-                readings = metrics
-                if root and (root not in capacity or capacity[root] is not None):
-                    readings = dict(metrics, workspace_mib=capacity.get(root))
                 if codex_waiting and worker["harness"] == "codex":
                     continue
                 reason = self._resources(
-                    tx, project, readings, limits, card=card, uses_codex=worker["harness"] == "codex"
+                    tx,
+                    project,
+                    readings,
+                    limits,
+                    card=card,
+                    check=WORKER_CODEX if worker["harness"] == "codex" else None,
                 )
                 if reason == "codex_quota":
                     codex_waiting = True
@@ -1376,7 +1507,17 @@ class Scheduler:
             return None
 
     def _occurrence(
-        self, tx, project, name, job, due, metrics, *, missed=False, trigger="schedule", staff_codex=False
+        self,
+        tx,
+        project,
+        name,
+        job,
+        due,
+        metrics,
+        *,
+        missed=False,
+        trigger="schedule",
+        check=None,
     ):
         reason = "missed" if missed else ""
         agent = job["agent"]
@@ -1402,8 +1543,7 @@ class Scheduler:
                 metrics,
                 job=name,
                 staff=agent in STAFF,
-                uses_codex=staff_codex,
-                background=agent in STAFF and trigger == "schedule",
+                check=check,
             )
         run = None
         if not reason:
@@ -1477,30 +1617,28 @@ class Scheduler:
             # interval and a little CLI startup time, measured at pulse entry.
             interval = tx.option("cron", {}).get("minutes", 1) * 60
             cutoff = (tx.at if checked_at is None else checked_at) - interval - 15
-            timers = tx.all("SELECT * FROM schedules WHERE due<=? ORDER BY due,project,job", tx.at)
-        background = []
-        for timer in timers:
-            if self._scheduled_staff_codex(timer["project"], timer["job"]):
-                background.append(timer)
-            else:
-                self._timer(timer, cutoff, staff_codex=False)
+            scheduled, background = [], []
+            for timer in tx.all("SELECT * FROM schedules WHERE due<=? ORDER BY due,project,job", tx.at):
+                route = self._staff_route(tx, timer["project"], timer["job"])
+                (background if route else scheduled).append(timer)
+        for timer in scheduled:
+            self._timer(timer, cutoff)
         self.plan_changes()
-        self.health()
-        diagnostics.step("Deliver outstanding Forum mentions")
-        self.deliver_forum()
-        self.review_repairs()
         diagnostics.step("Dispatch eligible work")
         self.dispatch()
         # A routine scan shares the account across projects. Give ordinary
         # dispatch first use of the reading, regardless of cron or project order.
         for timer in background:
-            self._timer(timer, cutoff, staff_codex=True)
+            self._timer(timer, cutoff)
+        self.health()
+        diagnostics.step("Deliver outstanding Forum mentions")
+        self.deliver_forum()
+        self.review_repairs()
 
-    def _timer(self, timer, cutoff, *, staff_codex):
+    def _timer(self, timer, cutoff):
         project, name = timer["project"], timer["job"]
-        metrics = self.probe()
-        with self.store.transaction() as tx:
-            if not tx.one(
+        with self._schedule_admission(project, name) as (tx, metrics, check):
+            if not tx or not tx.one(
                 "SELECT * FROM schedules WHERE project=? AND job=? AND due=?", project, name, timer["due"]
             ):
                 return
@@ -1522,7 +1660,14 @@ class Scheduler:
                     # when a more recent occurrence is already due.
                     missed = following <= tx.at or due < cutoff
                     run = self._occurrence(
-                        tx, project, name, job, due, metrics, missed=missed, staff_codex=staff_codex
+                        tx,
+                        project,
+                        name,
+                        job,
+                        due,
+                        metrics,
+                        missed=missed,
+                        check=check,
                     )
                 due = following
             tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
@@ -1541,95 +1686,35 @@ class Scheduler:
                     continue
             metrics = self.probe()
             with self.store.transaction() as tx:
-                proj = tx.project(key)
-                cfg = proj["config"]
-                cursor = tx.option("planning-cursor-" + key, {})
-                latest = planning_evidence(tx, key)
-                if not latest or latest["seq"] <= cursor.get("seq", 0) or proj["paused"]:
-                    continue
-                job = next(
-                    (
-                        (n, j)
-                        for n, j in cfg["schedules"].items()
-                        if j["enabled"] and j["assignment"] == "plan"
-                    ),
-                    None,
-                )
+                proj = scheduled_project(tx, key)
                 limits = settings(tx)
-                if not job or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
+                if not proj or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
                     continue
-                name, spec = job
-                if planning_busy(tx, key) or (
-                    cfg["workers"][spec["agent"]]["harness"] == "codex" and quota_refusal(tx, limits)
-                ):
+                request = planning_request(tx, proj)
+                if not request:
                     continue
-                if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
-                    continue
-                board = cards.board(tx, key)
-                # The last review already led to approval. Wait for the
-                # publication result before asking the Architect to assess it.
-                if (
-                    latest["kind"] == "result.applied"
-                    and board.get(latest["card"], {}).get("phase") == "delivery"
-                ):
-                    continue
-                rows = board.values()
-                # Do not take the last available slots from a pending handoff,
-                # a final check, or an operator already waiting for a reply.
-                urgent = sum(r["eligible"] and (cards.tracking(r) or cards.reporting(r)) for r in rows)
-                urgent += tx.one(
-                    """SELECT COUNT(DISTINCT m.card) AS total FROM messages m
-                    JOIN sessions s ON s.id=m.session WHERE s.project=?""",
-                    key,
-                )["total"]
+                name, spec, trigger, source, urgent = request
                 if urgent and slot_refusal(tx, proj, limits, keep_free=urgent):
                     continue
-                if not any(
-                    r["source"] and not r["hold"] and (not r["closed"] or latest["kind"] == "card.close")
-                    for r in rows
+                if proj["config"]["workers"][spec["agent"]]["harness"] == "codex" and quota_refusal(
+                    tx, limits
                 ):
-                    continue
-                idle = not any(
-                    r["eligible"]
-                    or r["run"]
-                    or (r["phase"] == "delivery" and not r["hold"] and not r["waiting"])
-                    for r in rows
-                )
-                # Reconciliation can uncover work before the Manager admits its issues.
-                # Give that turn a chance to fill the queue before reacting to new evidence.
-                if idle and tx.one(
-                    """SELECT 1 FROM runs WHERE project=? AND worker='GitHubManager'
-                       AND handled=0 AND start<=? AND json_type(context,'$.forum') IS NULL""",
-                    key,
-                    latest["at"],
-                ):
-                    continue
-                # Coalesce a burst of results. An active project gives productive work
-                # precedence, while a newly idle one can get a planning pass sooner.
-                if cursor and tx.at - cursor["at"] < (300 if idle else 1800):
-                    continue
-                trigger = "idle" if idle else "evidence"
-                if not spec.get("on_" + trigger, True):
                     continue
                 run = self._occurrence(tx, key, name, spec, tx.at, metrics, trigger=trigger)
                 if run:
-                    tx.event("plan.triggered", key, run=run["id"], reason=trigger, source=latest["kind"])
+                    tx.event("plan.triggered", key, run=run["id"], reason=trigger, source=source)
             if run:
                 self.launch(run)
 
     def now(self, project, name):
         pause_invalid_scratch(self.store, project)
-        metrics = self.probe()
-        staff_codex = self._scheduled_staff_codex(project, name)
-        with self.store.transaction("operator") as tx:
+        with self._schedule_admission(project, name, manual=True) as (tx, metrics, check):
             job = tx.project(project)["config"]["schedules"].get(name)
             if not job:
                 raise Error("Choose a schedule listed in this project. Refresh Schedules if it was renamed.")
             if tx.one("SELECT * FROM occurrences WHERE project=? AND job=? AND at=?", project, name, tx.at):
                 raise Error("This occurrence has already been processed")
-            run = self._occurrence(
-                tx, project, name, job, tx.at, metrics, trigger="manual", staff_codex=staff_codex
-            )
+            run = self._occurrence(tx, project, name, job, tx.at, metrics, trigger="manual", check=check)
         if run:
             self.launch(run)
         return run and run["id"]
