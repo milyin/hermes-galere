@@ -19,7 +19,7 @@ from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 from . import prompt_templates
-from .store import Error
+from .store import Error, ValidationFailure
 
 FILES = ("project", "workflow")
 ROOT = Path(__file__).with_name("templates")
@@ -61,7 +61,7 @@ GROUPS = {"project": PROJECT, "workflow": WORKFLOW}
 
 def file_name(name):
     if name not in FILES:
-        raise Error("Choose project.yaml or workflow.yaml.")
+        raise prompt_templates.FollowUp("repair_file", "Invalid file selector.")
     return name + ".yaml"
 
 
@@ -69,12 +69,14 @@ def checked(text):
     from .safe_text import public
 
     if not isinstance(text, str) or "\0" in text:
-        raise Error("Supply a YAML document as text.")
+        raise ValidationFailure(
+            "YAML requires text without null characters.", "Supply a YAML document as text."
+        )
     try:
         if len(text.encode()) > LIMIT:
-            raise Error("Keep each YAML file below 2 MB.")
+            raise ValidationFailure("YAML exceeds the 2 MB limit.", "Keep each YAML file below 2 MB.")
     except UnicodeError:
-        raise Error("Use UTF-8 text in the YAML file.") from None
+        raise ValidationFailure("Invalid UTF-8.", "Use UTF-8 text in the YAML file.") from None
     return public(text)
 
 
@@ -89,10 +91,16 @@ class _Composer(Composer):
         self.depth += 1
         self.count += 1
         if self.depth > 40 or self.count > 150000:
-            raise Error("Reduce YAML nesting or the number of fields.")
+            limit = "40 levels of nesting" if self.depth > 40 else "150,000 YAML nodes"
+            raise ValidationFailure(
+                f"Line {event.start_mark.line + 1} · Exceeded {limit}.",
+                "Reduce YAML nesting or the number of fields.",
+            )
         if getattr(event, "anchor", None) is not None or getattr(event, "tag", None) is not None:
-            raise Error(
-                f"Line {event.start_mark.line + 1} · Use plain values without anchors, aliases or tags."
+            line = f"Line {event.start_mark.line + 1} · "
+            raise ValidationFailure(
+                line + "YAML anchors, aliases or tags are unsupported.",
+                line + "Use plain values without anchors, aliases or tags.",
             )
         result = super().compose_node(parent, index)
         self.depth -= 1
@@ -111,7 +119,9 @@ def _yaml():
 def _tree(value):
     if isinstance(value, dict):
         if not all(isinstance(k, str) for k in value):
-            raise Error("Use text keys. Put numeric or boolean names in quotes.")
+            raise ValidationFailure(
+                "YAML mapping keys must be text.", "Use text keys. Put numeric or boolean names in quotes."
+            )
         return {str(k): _tree(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_tree(v) for v in value]
@@ -121,7 +131,64 @@ def _tree(value):
         return value
     if isinstance(value, int):
         return int(value)
-    raise Error("Use text, integers, true, false or null. Quote dates and decimal values used as text.")
+    raise ValidationFailure(
+        "Unsupported YAML value type.",
+        "Use text, integers, true, false or null. Quote dates and decimal values used as text.",
+    )
+
+
+def prompt_resource(path):
+    """Apply the workflow size, secret, duplicate, anchor and tag checks to Staff resources."""
+    try:
+        text = checked(path.read_text(encoding="utf-8"))
+        result = _yaml().load(text)
+        if not isinstance(result, dict):
+            raise Error("Supply a mapping of named Staff prompts.")
+        values = _tree(result)
+        # Quoted YAML strings can encode characters as escapes.
+        for value in values.values():
+            checked(value)
+        return values
+    except Error as exc:
+        raise Error(f"{path.name} · {exc}") from None
+    except (
+        YAMLError,
+        ValueError,
+        RecursionError,
+        TypeError,
+        IndexError,
+        KeyError,
+        OverflowError,
+        AssertionError,
+    ):
+        raise Error(f"{path.name} · Invalid Staff prompt YAML.") from None
+
+
+def _check_version(name, obj):
+    # A missing declaration is not consent to adopt the installed template.
+    label = file_name(name)
+    expected = 1
+    if name == "workflow" and "prompt_templates" in obj:
+        expected = prompt_templates.matching_workflow(obj["prompt_templates"])
+    declared = obj.get("version")
+    if expected is not None and type(declared) is int and declared == expected:
+        return
+    if "version" not in obj:
+        problem = "Missing version declaration."
+    elif type(declared) is not int:
+        problem = "Invalid version declaration."
+    elif expected is None:
+        problem = "Unverified version declaration."
+    else:
+        problem = "Inconsistent version declaration."
+    if expected is None:
+        raise prompt_templates.FollowUp(
+            "repair_templates",
+            f"{label} · {problem} The prompt_templates keys do not identify a unique format.",
+        )
+    raise prompt_templates.FollowUp(
+        "repair_version", f"{label} · {problem} Matching declaration · `version: {expected}`."
+    )
 
 
 def _load(name, text):
@@ -129,30 +196,30 @@ def _load(name, text):
     checked(text)
     if marker := MARKER.search(text):
         line = text.count("\n", 0, marker.start()) + 1
-        raise Error(f"{label} · Line {line} · Resolve every merge conflict before saving.")
+        raise prompt_templates.FollowUp(
+            "repair_conflicts", f"{label} · Line {line} · Unresolved merge conflict."
+        )
     try:
         yaml = _yaml()
         obj = yaml.load(text)
         if yaml.version and tuple(yaml.version) != (1, 2):
-            raise Error("Use YAML 1.2.")
+            raise ValidationFailure("Expected YAML 1.2.", "Use YAML 1.2.")
         if not isinstance(obj, dict):
-            raise Error("Start with a mapping of settings.")
-        versions = prompt_templates.WORKFLOWS if name == "workflow" else (1,)
-        if type(obj.get("version")) is not int or obj.get("version") not in versions:
-            raise Error(f"Use version: {max(versions)} at the start of this file.")
-        if name == "workflow":
-            version = (
-                prompt_templates.workflow_version(obj["prompt_templates"]) if "prompt_templates" in obj else 1
+            raise ValidationFailure(
+                "Expected a mapping at the document root.", "Start with a mapping of settings."
             )
-            if version != obj["version"]:
-                raise Error("Check prompt_templates against the declared workflow version.")
+        _check_version(name, obj)
         for key in obj:
             if key != "version" and key not in GROUPS[name]:
                 line = obj.lc.key(key)[0] + 1
-                raise Error(f"Line {line} · Unknown setting. Check the file and spelling.")
+                raise prompt_templates.FollowUp("repair_setting", f"{label} · Line {line} · Unknown setting.")
         return obj, _tree(obj)
+    except prompt_templates.FollowUp:
+        raise
+    except ValidationFailure as exc:
+        raise ValidationFailure(f"{label} · {exc.fact}", f"{label} · {exc}") from None
     except Error as exc:
-        raise Error(f"{label} · {exc}") from None
+        raise ValidationFailure(f"{label} · Invalid YAML structure.", f"{label} · {exc}") from None
     except (
         YAMLError,
         ValueError,
@@ -167,7 +234,7 @@ def _load(name, text):
         mark = getattr(exc, "problem_mark", None)
         here = f"Line {mark.line + 1}, column {mark.column + 1} · " if mark else ""
         kind = "Duplicate key" if "duplicate" in type(exc).__name__.lower() else "Invalid YAML"
-        raise Error(f"{label} · {here}{kind}. Check indentation, quotes and field names.") from None
+        raise prompt_templates.FollowUp("repair_yaml", f"{label} · {here}{kind}.") from None
 
 
 def installed(name):
@@ -183,16 +250,33 @@ def defaults(name):
     return deepcopy(_values(name, installed(name)))
 
 
+def _structure(file, field, fact, explanation):
+    return ValidationFailure(f"{file}.yaml · {field} · {fact}", f"{file}.yaml · {explanation}")
+
+
 def _positions(pipelines, keys):
     if not isinstance(pipelines, dict):
-        raise Error("workflow.yaml · Supply named pipelines.")
+        raise _structure("workflow", "pipelines", "Expected a mapping.", "Supply named pipelines.")
+    internal_keys = set(keys.values()) - keys.keys()
     for name, spec in pipelines.items():
         if not isinstance(spec, dict) or not isinstance(spec.get("states"), dict):
-            raise Error(f"workflow.yaml · Supply positions under pipelines.{name}.states.")
+            raise _structure(
+                "workflow",
+                "pipelines",
+                "Expected pipeline definitions with a states mapping.",
+                f"Supply positions under pipelines.{name}.states.",
+            )
         for key, node in spec["states"].items():
-            if not isinstance(node, dict) or not set(node).isdisjoint(set(keys.values()) - set(keys)):
-                raise Error(f"workflow.yaml · Check {name} / {key}. Use operation, check or wait.")
-            spec["states"][key] = {keys.get(k, k): v for k, v in node.items()}
+            if isinstance(node, dict) and internal_keys.isdisjoint(node):
+                spec["states"][key] = {keys.get(k, k): v for k, v in node.items()}
+                continue
+            explanation = f"Check {name} / {key}. Use operation, check or wait."
+            fact = (
+                "Unsupported position key."
+                if isinstance(node, dict)
+                else "Expected a mapping for each position."
+            )
+            raise _structure("workflow", "pipelines.*.states", fact, explanation)
 
 
 def runtime(project, workflow):
@@ -202,13 +286,21 @@ def runtime(project, workflow):
     w.pop("version", None)
     for k in ("workers", "staff", "operations", "pipelines", "schedules"):
         if not isinstance(w.get(k), dict):
-            raise Error(f"workflow.yaml · Define {k} as a mapping.")
+            raise _structure("workflow", k, "Expected a mapping.", f"Define {k} as a mapping.")
     apps = p.pop("worker_apps", {})
-    if not isinstance(apps, dict) or apps.keys() - w["workers"].keys():
-        raise Error("project.yaml · Assign App aliases to existing Workers in worker_apps.")
+    app_help = "Assign App aliases to existing Workers in worker_apps."
+    if not isinstance(apps, dict):
+        raise _structure("project", "worker_apps", "Expected a mapping.", app_help)
+    if apps.keys() - w["workers"].keys():
+        raise _structure("project", "worker_apps", "An entry refers to an undefined Worker.", app_help)
+    worker_help = "Give each Worker a definition. Set App aliases in project.yaml."
     for name, worker in w["workers"].items():
-        if not isinstance(worker, dict) or "app" in worker:
-            raise Error("workflow.yaml · Give each Worker a definition. Set App aliases in project.yaml.")
+        if not isinstance(worker, dict):
+            raise _structure("workflow", "workers", "Expected a mapping for each Worker.", worker_help)
+        if "app" in worker:
+            raise _structure(
+                "workflow", "workers.*.app", "App assignments belong in project.yaml.", worker_help
+            )
         if name in apps:
             worker["app"] = apps[name]
     w["steps"] = w.pop("operations")
@@ -240,7 +332,7 @@ def separate(cfg):
     return {"project": project, "workflow": workflow}
 
 
-def _location(roots, path, message):
+def _field_path(roots, path, message=""):
     keys = path.split(".")
     # Cross-field graph validation has no Pydantic path. Locate the operation
     # or the named position in the actual YAML instead of pointing to line 1.
@@ -253,7 +345,7 @@ def _location(roots, path, message):
         else:
             pipelines = roots["workflow"].get("pipelines")
             if not isinstance(pipelines, dict):
-                return message
+                return ""
             for name in pipelines:
                 if isinstance(name, str) and message.startswith(name + " / "):
                     keys = ["pipelines", name, "states", message.split(" / ", 1)[1].split()[0]]
@@ -264,7 +356,7 @@ def _location(roots, path, message):
         keys = ["worker_apps", keys[1]]
     name = next((k for k in FILES if keys[0] in GROUPS[k]), None)
     if not name:
-        return message
+        return ""
     node = roots[name]
     line = None
     for key in keys:
@@ -277,12 +369,17 @@ def _location(roots, path, message):
         else:
             break
     number = f"Line {line} · " if line else ""
-    return f"{file_name(name)} · {number}{'.'.join(keys)} · {message}"
+    return f"{file_name(name)} · {number}{'.'.join(keys)}"
+
+
+def _location(roots, path, message):
+    location = _field_path(roots, path, message)
+    return f"{location} · {message}" if location else message
 
 
 def _pair(files):
     if not isinstance(files, dict) or set(files) != set(FILES):
-        raise Error("Supply project.yaml and workflow.yaml together.")
+        raise prompt_templates.FollowUp("repair_files", "Invalid files mapping.")
     roots, values = {}, {}
     for key in FILES:
         roots[key], values[key] = _load(key, files[key])
@@ -299,9 +396,16 @@ def _validate(roots, values):
     try:
         return Project.parse(runtime(**values))
     except InvalidFields as exc:
-        raise InvalidFields({k: _location(roots, k, v) for k, v in exc.fields.items()}) from None
+        raise InvalidFields(
+            {k: _location(roots, k, v) for k, v in exc.fields.items()},
+            facts={_field_path(roots, k) or k: v for k, v in exc.facts.items()},
+        ) from None
+    except ValidationFailure:
+        raise
     except Error as exc:
-        raise Error(_location(roots, "config", str(exc))) from None
+        raise ValidationFailure(
+            "Invalid project or workflow structure.", _location(roots, "config", str(exc))
+        ) from None
 
 
 def _update(node, value, previous=None):
@@ -522,14 +626,14 @@ def merge(name, ours, base, template):
                 timeout=10,
             )
         except (OSError, subprocess.TimeoutExpired):
-            raise Error("Could not run git merge-file. Check Git on the Hermes computer.") from None
+            raise prompt_templates.FollowUp("repair_git", "Could not run git merge-file.") from None
     # merge-file reports the conflict count (capped at 127), or a negative
     # error status converted by the shell to 255.
     if not 0 <= proc.returncode <= 127:
-        raise Error("Git could not merge the template. Check file size and encoding.")
+        raise prompt_templates.FollowUp("repair_merge_failed", "Git could not merge the template.")
     result = checked(proc.stdout.decode())
     if bool(proc.returncode) != bool(MARKER.search(result)):
-        raise Error("Unexpected Git conflict markers. Check the YAML files before merging.")
+        raise prompt_templates.FollowUp("repair_markers", "Unexpected Git conflict markers.")
     if name == "workflow" and not proc.returncode and result != ours:
         changes = workflow_updates(ours, base, template)
         return _review_edits(ours, result, [path for path, edited in changes.items() if edited])
@@ -545,7 +649,9 @@ def snapshot(store, data):
         with store.transaction(read=True) as tx:
             current = tx.project(data["project"])
             if data.get("revision", current["revision"]) != current["revision"]:
-                raise Error("Configuration changed while you were editing. Reload before continuing.")
+                raise prompt_templates.FollowUp(
+                    "repair_reload", "Configuration changed while you were editing."
+                )
         return current, history.files(), history.files(templates=True)
 
 
@@ -583,16 +689,18 @@ def edit(store, data):
         }
     files = data.get("files", saved)
     if not isinstance(files, dict) or set(files) != set(FILES):
-        raise Error("Supply both YAML files.")
+        raise prompt_templates.FollowUp("repair_files", "Invalid files mapping.")
     if op == "format":
         cfg = Project.parse(data["config"])
         files = render(cfg, files)
         actual = parse(files)
         if actual != cfg:
-            raise Error("Could not display this configuration as YAML. Review the draft.")
+            raise prompt_templates.FollowUp("repair_format", "Could not display this configuration as YAML.")
         return {"files": files}
     if op == "validate":
         return {"config": parse(files)}
+    if op not in ("compare", "merge"):
+        raise prompt_templates.FollowUp("repair_operation", "Unknown document operation.")
     name = data.get("file")
     label = file_name(name)
     text = checked(files[name])
@@ -603,11 +711,9 @@ def edit(store, data):
             "template": diff(bases[name], template, "Previous template", "Installed template"),
             "local": diff(template, text, "Installed template", "Draft " + label),
         }
-    if op == "merge":
-        parse(files)
-        merged = merge(name, text, bases[name], template)
-        return {"text": merged, "template": digest(template), "conflicts": len(CONFLICT.findall(merged))}
-    raise Error("Choose status, updates, open, validate, format, compare or merge.")
+    parse(files)
+    merged = merge(name, text, bases[name], template)
+    return {"text": merged, "template": digest(template), "conflicts": len(CONFLICT.findall(merged))}
 
 
 CONFLICT = re.compile(

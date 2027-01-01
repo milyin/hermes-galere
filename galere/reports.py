@@ -7,6 +7,7 @@ import re
 from . import cards, issue_dependencies, roadmap, steps
 from .config import UMBRELLA
 from .github import (
+    AgreementFollowUp,
     InvalidAgreement,
     actor,
     canonical,
@@ -18,6 +19,7 @@ from .github import (
     report_only,
     signed_by,
 )
+from .prompt_templates import diagnostic
 from .store import Error
 
 
@@ -75,7 +77,7 @@ def _publication(manager, row, issue, run=None, refs=None):
     manager._signed(row, "Developer", repo, [report])
     proposal = _note(issue, refs.get("proposal"))
     if not proposal or not _later(issue, proposal, report):
-        raise InvalidAgreement("Publish a fresh proposal on this issue after the report.")
+        raise AgreementFollowUp("github_after_report")
     if run:
         _attribution(run, repo, proposal)
     else:
@@ -95,8 +97,8 @@ def current(manager, row, issue):
     with manager.store.transaction(read=True) as tx:
         saved = tx.option("proposal-" + row["id"])
     if not saved or saved != _publication(manager, row, issue):
-        raise InvalidAgreement(
-            "The report or proposal changed, or the task was edited. The Architect must ask for a new decision."
+        raise AgreementFollowUp(
+            "github_decide_again", "The report or proposal changed, or the task was edited."
         )
     return saved
 
@@ -106,13 +108,13 @@ def decision(manager, row, issue, comment):
     reply = manager._decision(issue, comment)
     proposal = _note(issue, row["links"]["proposal"])
     if not reply or not (reply.get("body") or "").strip() or not _later(issue, reply, proposal):
-        raise InvalidAgreement("Reply on this issue after the latest Architect proposal.")
+        raise AgreementFollowUp("github_reply")
     latest = max(
         (i for i in reversed(issue["comments_log"]) if actor(i) == manager.operator),
         key=edited,
     )
     if reply != latest:
-        raise InvalidAgreement("Check the operator’s latest comment before continuing.")
+        raise AgreementFollowUp("github_check_comment")
     return {
         **saved,
         "comment": comment,
@@ -139,7 +141,7 @@ def reconcile(manager, table):
                     and latest["links"] == row["links"]
                     and latest["generation"] == row["generation"]
                 ):
-                    cards.discuss(tx, latest, reason=str(exc))
+                    cards.discuss(tx, latest, reason=diagnostic(exc) or "The proposal is no longer current.")
 
 
 def _active(manager, run):

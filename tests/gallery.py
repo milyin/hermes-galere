@@ -1344,6 +1344,7 @@ def pipeline_guide(w, folder):
     w.audit("team")
     conditional = w.root.locator(".gl-panel").filter(has_text="Conditional prompts")
     for key, name in (
+        ("staff_mention", "staff-mention"),
         ("quiet_host", "conditional-prompts"),
         ("conflict_review", "conflict-review"),
         ("ollama_after_tool", "ollama-prompts"),

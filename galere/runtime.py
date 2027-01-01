@@ -55,6 +55,7 @@ from .github import (
 )
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
+from .prompt_templates import diagnostic
 from .scheduler import Scheduler, complete
 from .store import Error
 
@@ -718,10 +719,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 log.write("provider", "Could not compare the current PRs with the last Developer handoff.")
     except roadmap.Reassess as exc:
         metrics["reassess"] = True
-        error = str(exc)
+        error = diagnostic(exc) or "The assessment is no longer current."
     except InvalidAgreement as exc:
         metrics["approval_invalidated"] = True
-        error = str(exc)
+        error = diagnostic(exc) or "The recorded approval is no longer valid."
     except (Unavailable, GitHubResponseError) as exc:
         error = logs.redact(str(exc))
         if (

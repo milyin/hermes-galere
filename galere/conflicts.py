@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import cards, workspace
 from .config import selected_app
-from .github import Unavailable, deliveries, git_auth, linked, reference
+from .github import RetryLater, Unavailable, deliveries, git_auth, linked, reference
 from .merge_git import Candidate, Rework
 from .store import Error
 
@@ -29,9 +29,7 @@ def _inspect(manager, repo, base, head):
     except Rework as exc:
         return exc
     except (Error, OSError) as exc:
-        raise Unavailable(
-            "Could not check the delivery against its destination. Retry verification."
-        ) from exc
+        raise RetryLater("github_verify", "Could not check the delivery against its destination.") from exc
 
 
 def check(manager, card, url, pull, *, remember=True, fresh=None):
@@ -78,19 +76,24 @@ def check(manager, card, url, pull, *, remember=True, fresh=None):
         or (stacked and current["base"].get("sha") != parent["sha"])
         or fresh.target(repo) != base
     ):
-        raise Unavailable("Delivery or destination changed during the conflict check. Retry verification.")
+        raise RetryLater("github_verify", "Delivery or destination changed during the conflict check.")
     if conflict:
-        problem = str(conflict).encode(errors="replace").decode()
+        details = conflict.details(manager.gh.grants.values())
+        if "structural_conflicts" in details:
+            problem = "Structural conflicts in " + details["structural_conflicts"]
+        elif "source_conflicts" in details:
+            problem = "Source conflicts in " + details["source_conflicts"]
+        else:
+            problem = "Merge conflict"
         return dict(
-            reason=f"{url} at {head} against {repo['name']} {branch} {base}. {problem}. "
-            "Update the delivery branch and follow the configured review and approval steps.",
+            reason=f"{url} at {head} against {repo['name']} {branch} {base}. {problem}.",
             rework=dict(
                 url=url,
                 head=head,
                 repository=repo["name"],
                 branch=branch,
                 base=base,
-                **conflict.details(manager.gh.grants.values()),
+                **details,
             ),
         )
     if remember:

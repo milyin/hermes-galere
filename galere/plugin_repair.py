@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from . import diagnostics, github, host, patches, profiles, repairs, upstream
 from .app_settings import service_apps
+from .prompt_templates import FollowUp
 from .repairs import INCLUDE, _git, _require_current
 from .store import Error, encode
 
@@ -101,7 +102,7 @@ def apply_local(store, record, *, automatic=False):
     try:
         with host.lock(store.root / "update.lock", wait=False), patches.installer_lock(store):
             if "base_revision" in details and details["base_revision"] != patches.head():
-                raise Error("Galère changed since the investigation. Prepare a new candidate.")
+                raise FollowUp("repair_changed", "Galère changed since the investigation.")
             with store.transaction(read=True) as tx:
                 if not automatic and (
                     tx.option("cron", {}).get("enabled") or tx.one("SELECT 1 FROM runs WHERE handled=0")
@@ -133,7 +134,7 @@ def apply_local(store, record, *, automatic=False):
         profiles.reload_owner(store, active["build"])
         return active["build"]
     except BlockingIOError:
-        raise Error("Wait for the current plugin update to finish.") from None
+        raise FollowUp("repair_update", "A plugin update is in progress.") from None
 
 
 def _issue_number(call, actor, title, body, marker):

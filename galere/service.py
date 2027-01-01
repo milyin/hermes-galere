@@ -235,7 +235,7 @@ class Service:
             report = owner.request(self.store, "verify", {"project": project, "config": cfg})
         else:
             report = self.verify_project(project, cfg)
-        require_access(cfg, report)
+        require_access(cfg, report, staff=actor in {"ProjectManager", "RepairService"})
 
     def configure(self, project, data, actor="operator"):
         with self.store.transaction(read=True) as tx:

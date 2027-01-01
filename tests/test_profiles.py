@@ -400,9 +400,10 @@ def test_staff_run_records_profile_without_changing_cli(reasoning, managed, monk
     monkeypatch.setattr(runtime.subprocess, "Popen", process)
     monkeypatch.setattr(runtime, "_staff_output", Mock(return_value=(dict(exit_code=0, text="reply"), b"")))
     cfg = dict(model="", provider="", effort="high")
-    run = dict(worker=repair["role"], project="", context={}, config=cfg, metrics={})
+    run = dict(id="reserved", worker=repair["role"], project="", context={}, config=cfg, metrics={})
     runtime._staff(store, run, Mock(), Mock())
     argv = process.call_args.args[0]
+    assert process.call_args.kwargs["env"]["GALERE_STAFF_RUN"] == run["id"]
     assert "--provider" not in argv and "--model" not in argv
     assert argv[-2:] == ["--reasoning", "high"]
     assert cfg == dict(provider="local", model="live-model", effort="high")

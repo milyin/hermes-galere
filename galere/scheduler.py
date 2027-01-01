@@ -709,7 +709,9 @@ def _resume_scope(tx, row, run, result):
     snap = dict(row["snapshot"], active=saved["active"], state=saved["state"])
     cards.enter(tx, row, snap, approval=saved["proof"])
     if cards.current(row).get("operation") == "merge":
-        cards.change(tx, row, phase="blocked", reason="Confirm the approved scope before retrying.")
+        cards.change(
+            tx, row, phase="blocked", reason="The renewed review still lacks operator scope confirmation."
+        )
     cards.record_move(tx, row, previous, "approval.reviewed", run=run["id"])
 
 
@@ -921,10 +923,25 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
+        if staff:
+            agent["staff_resource"] = prompt_templates.STAFF_FILE
+            texts = prompt_templates.installation(self.store.root)
+            tx.clear(prompt_templates.STAFF_FILE)
+            if project:
+                context["installation_templates"] = {key: texts[key] for key in prompt_templates.SHARED}
+            else:
+                context["base_prompts"] = prompts.installation_instructions(name, texts)
+                context["installation_templates"] = {
+                    key: text
+                    for key, text in texts.items()
+                    if key not in ("Technician", "RepairService", "forum")
+                }
+                if review:
+                    agent["cron_prompt"] = prompt_templates.installed(
+                        texts, "repair_review", repair=review, read_id=review, replaces=review
+                    )
         if local:
             context["installation_templates"] = prompt_templates.local_instructions(self.store.root)
-        if not project and staff:
-            context["base_prompts"] = prompts.installation_instructions(name)
         if project:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.
@@ -1292,6 +1309,16 @@ class Scheduler:
                 return self._reserve(tx, project, name, card=card, message=message)
         return None
 
+    def _automatic(self, tx, project, name, **kwargs):
+        """Refuse a broken Staff policy locally without aborting the scheduler pulse."""
+        try:
+            return self._reserve(tx, project, name, **kwargs)
+        except prompt_templates.InvalidOverride as exc:
+            if kwargs.get("trigger") == "manual":
+                raise
+            tx.notice(prompt_templates.STAFF_FILE, "configuration", str(exc))
+            return None
+
     def _occurrence(self, tx, project, name, job, due, metrics, *, missed=False, trigger="schedule"):
         reason = "missed" if missed else ""
         agent = job["agent"]
@@ -1314,7 +1341,11 @@ class Scheduler:
             reason = self._admit(tx, proj, metrics, job=name, staff=agent in STAFF)
         run = None
         if not reason:
-            run = self._reserve(tx, project, agent, job=name, due=due, prompt=job["prompt"], trigger=trigger)
+            run = self._automatic(
+                tx, project, agent, job=name, due=due, prompt=job["prompt"], trigger=trigger
+            )
+            if run is None:
+                reason = prompt_templates.STAFF_FILE
         tx.execute(
             "INSERT INTO occurrences VALUES(?,?,?,?,?,?)",
             project,
@@ -1984,7 +2015,12 @@ class Scheduler:
                 job = "Forum · " + role
                 if self._admit(tx, proj, metrics, job=job, staff=True) or not forum.can_start(tx, case):
                     continue
-                run = self._reserve(tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case)
+                run = self._automatic(
+                    tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case
+                )
+                if run is None:
+                    # All Staff use this same installation resource. Leave posts unclaimed.
+                    break
                 forum.claim(tx, case, run)
                 selected.add((project, role))
                 launches.append(run)

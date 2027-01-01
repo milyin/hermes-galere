@@ -333,6 +333,10 @@ def test_landing_evidence_is_tied_to_the_configured_destination(tmp_path):
     pull.update(merge_commit_sha="2" * 40, merged_at=WHEN)
     replay = Replay(lab)
     comparison = f"demo/project/compare/{pull['merge_commit_sha']}...{HEAD}"
+    for malformed in ([], {}):
+        replay.routes[comparison] = malformed
+        scan = replay.scan()
+        assert scan["status"] == "partial" and intake.preview(scan) == {ISSUE: "retry"}
     replay.routes[comparison] = dict(status="ahead")
     case = replay.scan()["cases"][ISSUE]
     assert case["pulls"][PR]["integrated"] and case["acceptance"]["pulls"][PR]["head"] == HEAD

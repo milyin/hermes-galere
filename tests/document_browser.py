@@ -52,6 +52,8 @@ def workflow(w, history):
     expect(w.button("Save changes")).to_have_count(0)
     w.field("Instructions for").select_option("ProjectManager")
     w.field("Base prompt").fill("Help maintain our local workflow.")
+    w.field("Template").select_option("staff_mention")
+    w.field("Conditional prompt").fill("Read and reply on topic {{topic}}.")
     w.field("Template").select_option("ollama_after_tool")
     w.field("Conditional prompt").fill("Summarize the checklist. {{reply}} Task · {{task}}")
     w.field("Template").select_option("reply_status")
@@ -69,6 +71,7 @@ def workflow(w, history):
     w.click("Hide preview")
     w.tab("workflow.yaml")
     text = area.input_value()
+    assert "Read and reply on topic {{topic}}." in text
     assert "Our lab limits · {{example}}" in text
     assert "Summarize the checklist. {{reply}} Task · {{task}}" in text
     assert "Select one result from {{choices}}." in text

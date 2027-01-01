@@ -322,7 +322,7 @@ Earlier `question`, `card.question`, `resolve`, `escalate` and `intervention` ca
 
 ## Staff tool
 
-The registered `galere_staff` tool resolves the active Hermes profile. Start with this input.
+The registered `galere_staff` tool resolves the active Hermes profile. [Edit its descriptions and action help](CONFIGURATION.md#installation-staff-and-shared-tools) independently of the allowed actions. Start with this input.
 
 ```json
 {"action":"help"}
@@ -399,7 +399,9 @@ Only the managed Repair Service uses these `galere_staff` actions. Each checkout
 | `assess` | For a pending review, send the original `id`, `decision` of `closed` or `postponed` and the test evidence in `assessment`. A verified replacement instead marks the original `superseded`. |
 | `retain` | Send a draft or investigation `id` and `assessment` to archive it for reference. |
 
-During a post-update turn, `help.first_read` points to the assigned repair. The turn can inspect the notebook, health and history, prepare and propose a linked correction or record a decision. State overrides, publication and Forum writes are unavailable in that turn. A summary alone leaves the review pending.
+During a post-update turn, `help.first_read` points to the assigned repair. The `repairs` action requires the assigned `id` during that turn. A list request such as `{"action":"repairs"}` must use `{"action":"repairs","data":{"id":"<assigned ID>"}}` instead. The turn can inspect health and history, prepare and propose a linked correction or record a decision. State overrides, publication and Forum writes are unavailable in that turn. A summary alone leaves the review pending.
+
+If automatic installation fails, the proposed candidate is retained for reference. Suppose the assigned repair is `R1` and the failed candidate is `C1`. Repeating `propose` with `id=C1` will fail. Call `{"action":"prepare","data":{"title":"Retry the correction","replaces":"R1"}}`. Apply the correction in the new checkout, rebuild with `npm run build --prefix ui`, repeat the tests and call `propose` with the new candidate ID and updated evidence.
 
 ### Hermes repair pull requests
 
