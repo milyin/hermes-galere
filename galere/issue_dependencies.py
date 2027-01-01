@@ -1,8 +1,9 @@
-"""Issue prerequisites that have no local card. Keep GitHub checks outside card transactions."""
+"""GitHub prerequisites and delivery checks. Keep GitHub checks outside card transactions."""
 
 from __future__ import annotations
 
-from .github import canonical, integrated, linked, read_status, reference
+from . import intake_requirements, publications
+from .github import Unavailable, canonical, deliveries, integrated, read_status, reference
 from .prompt_templates import FollowUp
 from .store import Error
 
@@ -29,9 +30,18 @@ def _pending(merge, pulls):
 
 def reopen(tx, card):
     """Keep the requirements but gate the new generation until the post-commit lookup finishes."""
+    invalidate(tx, card)
+
+
+def invalidate(tx, card, targets=None):
+    """Withdraw cached proof while preserving the original deliveries and release conditions."""
     previous = tx.option(key(card), {})
-    if previous:
-        save(tx, card, {url: _pending(edge["merge"], edge["pulls"]) for url, edge in previous.items()})
+    updated = {
+        url: _pending(edge["merge"], edge["pulls"]) if targets is None or url in targets else edge
+        for url, edge in previous.items()
+    }
+    if updated != previous:
+        save(tx, card, updated)
 
 
 def select(tx, row, targets, required, evidence):
@@ -53,6 +63,14 @@ def select(tx, row, targets, required, evidence):
             issues[url] = _pending(merge, pulls)
     if previous != issues:
         save(tx, row["id"], issues)
+    if evidence:
+        # An explicit Manager selection supersedes our inferred delivery list.
+        name = intake_requirements.key(row["id"])
+        state = tx.option(name, {})
+        automatic = state.get("automatic", [])
+        if set(automatic).intersection(evidence):
+            state["automatic"] = [url for url in automatic if url not in evidence]
+            tx.set_option(name, state)
 
 
 def apply(row, cfg):
@@ -71,6 +89,59 @@ def apply(row, cfg):
             row["waiting"].append(url)
 
 
+def current_targets(cfg, parent):
+    """Check a tracked closure against live settings, even between intake scans."""
+    accepted = (parent["acceptance"] or {}).get("pulls", {})
+    try:
+        if accepted.keys() != set(deliveries(cfg, parent["links"])):
+            return False
+        return all(
+            record.get("target") == reference(cfg, link, "pull")[0]["branch"]
+            for link, record in accepted.items()
+        )
+    except Error:
+        return False  # A delivery repository is no longer configured.
+
+
+def closure_problem(issue):
+    """A closed issue can represent abandonment as well as completion."""
+    if issue.get("state_reason") != "completed":
+        return dict(
+            status="Issue closed without confirmed completion",
+            problem="inconsistent" if issue.get("state_reason") else "retry",
+        )
+    return None
+
+
+def require_completed_discussions(manager, url, pulls=(), *, include_listed=False):
+    """Recheck the source and known delivery discussions before release."""
+    issue = manager.gh.issue(url, verify_counts=True)
+    if issue["state"] != "closed" or closure_problem(issue):
+        raise Unavailable("The prerequisite completion changed while reading its discussion")
+    if stop := publications.operator_stop(issue, manager.operator):
+        raise Error("Resolve the prerequisite work stop at " + stop)
+    if include_listed:
+        # This is a stop check. Read current declarations alongside any accepted set.
+        pulls = dict.fromkeys((*pulls, *intake_requirements.listed_deliveries(manager, issue)))
+    discussions = {}
+    for link in pulls:
+        discussion = manager.gh.pull(link, verify_counts=True)
+        if stop := publications.operator_stop(discussion, manager.operator):
+            raise Error("Resolve the prerequisite work stop at " + stop)
+        discussions[link] = discussion
+    return discussions
+
+
+def _landing(pull):
+    return (
+        pull.get("state"),
+        pull.get("merged"),
+        pull.get("merge_commit_sha"),
+        (pull.get("base") or {}).get("ref"),
+        (pull.get("head") or {}).get("sha"),
+    )
+
+
 def observe(manager, url, merge, pulls, heads):
     """Distinguish a known wait from missing proof or a conflicting publication."""
     cfg, gh = manager.cfg, manager.gh
@@ -78,24 +149,38 @@ def observe(manager, url, merge, pulls, heads):
     issue = gh.issue_record(url)
     if issue.get("state") != "closed":
         return dict(status="Issue open · waiting for completion or intake")
-    if issue.get("state_reason") != "completed":
-        return dict(
-            status="Issue closed without confirmed completion",
-            problem="inconsistent" if issue.get("state_reason") else "retry",
-        )
+    if problem := closure_problem(issue):
+        return problem
     targets = {repo["name"]: repo["branch"]}
     if not merge:
+        require_completed_discussions(manager, url, include_listed=True)
         return dict(verified=True, targets=targets, status="Completed on GitHub")
+    return observe_merges(manager, url, dict.fromkeys(pulls), heads, targets)
+
+
+def observe_merges(manager, url, pulls, heads, targets=None):
+    """Check each PR on its own target. Tracked PRs also have an acceptance record."""
+    cfg, gh = manager.cfg, manager.gh
+    if targets is None:
+        targets = {}
     if not pulls:
         return dict(status="Waiting for the Manager to identify the delivery PRs", problem="inconsistent")
-    commits = {}
-    for link in pulls:
+    commits, landings = {}, {}
+    for link, record in pulls.items():
         repo = reference(cfg, link, "pull")[0]
         name, branch = repo["name"], repo["branch"]
+        if record is not None and not heads.get(name):
+            return dict(status="Missing current delivery target", obstacle=link, problem="retry")
         pull = gh.pull_record(link)
+        if record is not None:
+            head = (pull.get("head") or {}).get("sha")
+            if not head:
+                return dict(status="Missing delivery head", obstacle=link, problem="retry")
+            if head != record["head"] or pull.get("state") != "closed":
+                return dict(status="The accepted delivery changed", obstacle=link, problem="inconsistent")
         if "body" not in pull:
             return dict(status="Missing delivery PR description", obstacle=link, problem="retry")
-        if not linked(pull.get("body"), url):
+        if not publications.visible_reference(pull, url):
             return dict(
                 status="Delivery PR does not reference this issue", obstacle=link, problem="inconsistent"
             )
@@ -113,6 +198,10 @@ def observe(manager, url, merge, pulls, heads):
             )
         targets[name] = branch
         commits[link] = commit
+        landings[link] = _landing(pull)
+    discussions = require_completed_discussions(manager, url, pulls)
+    if any(_landing(pull) != landings[link] for link, pull in discussions.items()):
+        raise Unavailable("A prerequisite delivery changed while reading its discussion")
     return dict(verified=True, targets=targets, commits=commits, status="Completed and merged")
 
 
@@ -126,6 +215,8 @@ def refresh(manager, card=None, *, heads=None):
             card,
             card,
         )
+        for row in rows:
+            row["automatic"] = tx.option(intake_requirements.key(row["id"]), {}).get("automatic", [])
     if heads is None:
         heads = {}
     checks, problems = {}, {}
@@ -134,10 +225,13 @@ def refresh(manager, card=None, *, heads=None):
         updated = {}
         for url, edge in previous.items():
             merge, pulls = edge["merge"], edge["pulls"]
-            request = url, merge, tuple(pulls)
+            automatic = url in row["automatic"]
+            request = url, merge, tuple(pulls), automatic
             if request not in checks:
                 try:
                     checks[request] = observe(manager, url, merge, pulls, heads)
+                    if merge and checks[request].get("verified"):
+                        intake_requirements.deliveries(manager, url, pulls, automatic=automatic)
                 except Error as exc:
                     checks[request] = dict(
                         status="GitHub lookup failed · check links and access", problem=read_status(exc)

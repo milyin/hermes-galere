@@ -265,17 +265,25 @@ def test_examples_cannot_authorize_automatic_decisions(tmp_path, example):
     lab.act("Reviewer", "accept")
     lab.forge.approve()
     replay = delivery_replay(lab)
-    assert decisions.preview(replay.scan()) == {ISSUE: "judgment"}
-    assert route(replay) == "judgment"
+    if example == "developer":
+        assert decisions.preview(replay.scan()) == {ISSUE: "judgment"}
+        assert route(replay) == "judgment"
+    else:
+        retry = lab.active("Reviewer")
+        assert retry["card"] == card and retry["purpose"] == "resend"
+        assert decisions.preview(replay.scan()) == {}
     assert not lab.board()[card]["acceptance"]
+    assert all(run["kind"] != "merge" for run in lab.pending.values())
 
 
-def fresh_review(lab, card):
+def fresh_review(lab, card, *, created_at=None):
     lab.tool("confirm", card=card, renew_review=True)
     lab.engine.tick()
     review = lab.active("Reviewer")
     for url, pull in lab.forge.pulls.items():
         lab.forge.report(review, url, pull["head"]["sha"])
+        if created_at:
+            pull["comments_log"][-1]["created_at"] = created_at
     lab.act("Reviewer", "accept")
     lab.boot()
 
@@ -294,7 +302,7 @@ def test_scope_does_not_infer_independent_acceptance(tmp_path, stage, change):
     with pytest.raises(Error, match="review"):
         lab.tool("confirm", card=card)
     assert not events(lab, card, "approval.scope")
-    fresh_review(lab, card)
+    fresh_review(lab, card, created_at="2026-03-01T13:30:00Z")
     landing = Landing(lab)
     note = renew(lab, landing.manager, card)
     proof = landing.manager.confirm(dict(card=card, comment=note["html_url"]))

@@ -8,6 +8,7 @@ from collections import defaultdict, deque
 from . import (
     card_names,
     forum,
+    intake_requirements,
     issue_dependencies,
     loops,
     mergeability,
@@ -386,6 +387,25 @@ def _fields(title, priority):
         raise FollowUp("tool_priority")
 
 
+def waits_for(child, parent, cfg, require_closed):
+    """Apply the same release rule to proposed and installed card dependencies."""
+    if parent["hold"]:
+        return True
+    if parent["closed"]:
+        return bool(
+            require_closed and parent["source"] and not issue_dependencies.current_targets(cfg, parent)
+        )
+    if require_closed or parent["phase"] in STOPS or not current(parent).get("stackable"):
+        return True
+    view = live_position(child, cfg)
+    state = flow.step(view) if view else {}
+    return bool(
+        state.get("requires_closed")
+        or (not child["snapshot"] and (child["selection"] or {}).get("passed_prerequisites"))
+        or state.get("operation") in {"prerequisites", "close"}
+    )
+
+
 def board(tx, project):
     """Compute effective priority from dependents to prerequisites in one DAG walk."""
     rows = {
@@ -416,18 +436,7 @@ def board(tx, project):
         child, parent = rows[edge["card"]], rows[edge["prerequisite"]]
         child["dependencies"].append(parent["id"])
         children[child["id"]].add(parent["id"])
-        view = live_position(child, cfg)
-        state = flow.step(view) if view else {}
-        can_stack = (
-            not state.get("requires_closed")
-            and (child["snapshot"] or not (child["selection"] or {}).get("passed_prerequisites"))
-            and state.get("operation") not in {"prerequisites", "close"}
-            and parent["id"] not in child["require_closed"]
-        )
-        if parent["hold"] or (
-            parent["phase"] != "closed"
-            and not (can_stack and current(parent).get("stackable") and parent["phase"] not in STOPS)
-        ):
+        if waits_for(child, parent, cfg, parent["id"] in child["require_closed"]):
             child["waiting"].append(parent["id"])
     for edges in children.values():
         for target in edges:
@@ -450,6 +459,25 @@ def board(tx, project):
                 queue.append(parent_id)
     if visited != len(rows):
         raise Error("A dependency would create a cycle")
+    # A failed intake check can concern an edge rejected by cycle detection.
+    # Keep it out of the graph but enforce the wait wherever the board is consumed.
+    sources = {r["source"]: r["id"] for r in rows.values() if r["source"]}
+    for check in tx.all(
+        """SELECT c.id, json_extract(o.settings, '$.pending_check.targets') AS payload
+           FROM cards c JOIN options o ON o.name='intake-requirements-' || c.id
+           WHERE c.project=? AND c.deleted IS NULL AND c.phase!='closed'
+             AND json_extract(o.settings,'$.pending_check.generation')=c.generation
+             AND (c.hold='' OR json_extract(o.settings,'$.pending_check.on_resume') IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.handled=0
+                 AND r.id=json_extract(o.settings,'$.pending_check.after_run'))""",
+        project,
+    ):
+        row = rows[check["id"]]
+        targets = [sources.get(ref, ref) for ref in check["payload"]]
+        valid = [ref for ref in targets if ref in rows or ref in row["issue_dependencies"]]
+        for ref in valid or [row["source"]]:
+            if ref not in row["waiting"]:
+                row["waiting"].append(ref)
     # Reserving and claiming a verification retry changes the supervisor state only.
     for run in tx.all(
         """SELECT id,card,worker,purpose,
@@ -782,6 +810,8 @@ def _restart_review(tx, row, pending):
 def _reset(tx, row, pending):
     forget_conflict(tx, row)
     _restart_review(tx, row, pending)
+    if pending and row["source"]:
+        intake_requirements.restart(tx, row)
     tx.execute("DELETE FROM options WHERE name=?", "scope-review-" + row["id"])
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])

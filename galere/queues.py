@@ -127,7 +127,11 @@ def _entries(tx):
                 reasons.append(
                     "Waiting for "
                     + ", ".join(
-                        rows[c]["name"] if c in rows else c + " · " + row["issue_dependencies"][c]["status"]
+                        rows[c]["name"]
+                        if c in rows
+                        else c + " · " + row["issue_dependencies"][c]["status"]
+                        if c in row["issue_dependencies"]
+                        else "a current prerequisite check"
                         for c in row["waiting"]
                     )
                 )

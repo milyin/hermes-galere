@@ -9,7 +9,7 @@ import re
 from markdown_it import MarkdownIt
 
 from . import steps
-from .github import canonical, digest, reference, signed_by
+from .github import actor, canonical, digest, reference, signed_by
 from .store import Error
 
 INITIAL = "## Prerequisites"
@@ -18,8 +18,39 @@ EDGE = re.compile(r"- Blocked by (\S+) — (After review|Wait for merge) — (\S
 MARKER = re.compile(r"\b(?:Blocked by|Wait for merge)\b", re.I)
 HTML = re.compile(r"<!--|<(?:pre|code|blockquote|script|style|textarea)\b", re.I)
 INLINE_CODE = re.compile(r"<code>[^<>]*</code>", re.I)
+MARKDOWN = MarkdownIt("commonmark")
 BLOCKS = MarkdownIt("commonmark").disable("inline")
 SHA = re.compile("[0-9a-f]{40}")
+
+_HOLD_TITLE = re.compile(r"^\[hold\](?:\s|$)", re.I)
+_STOP_TITLE = re.compile(r"(?:please )?(?:hold|stop|pause) all work[.!]?", re.I)
+_WORK_STOP = re.compile(
+    r"^[ \t]*(?:please[ \t]+)?(?:\[hold\](?:\s|$)|hold[ \t]+until\b|"
+    r"(?:(?:hold|stop|pause)[ \t]+|(?:do not|don['’]t)[ \t]+(?:start|continue|resume|dispatch)[ \t]+)"
+    r"(?:(?:all|the|this|any|further|new|dependent)[ \t]+)*(?:work|tasks?|cards?|workers?|development|dependents?)"
+    r"(?=[ \t]*(?:$|[.!?])|[ \t]+(?:until|now|for now|yet)\b))",
+    re.I | re.M,
+)
+
+_INLINE_TAG = re.compile(r"<(/?)([a-z][a-z0-9-]*)\b", re.I)
+_INLINE_FORMAT = re.compile(r"</?(?:b|del|em|i|kbd|mark|s|small|span|strong|sub|sup)\s*>", re.I)
+_INLINE_BREAK = re.compile(r"<br\s*/?>", re.I)
+_VOID_TAGS = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
 
 
 def _lines(item):
@@ -47,6 +78,112 @@ def _lines(item):
         elif line:
             lines.append(line)
     return lines
+
+
+def _inline_text(children, *, link_destinations):
+    parts = []
+    hidden_tag, depth = "", 0
+    in_link = False
+    for child in children:
+        if in_link:
+            if child.type == "link_close":
+                in_link = False
+            continue
+        if child.type == "html_inline":
+            content = child.content
+            tag = _INLINE_TAG.match(content)
+            if depth:
+                if tag and tag[2].casefold() == hidden_tag:
+                    depth += -1 if tag[1] else 1
+            elif _INLINE_BREAK.fullmatch(content):
+                parts.append("\n")
+            elif not (content.startswith("<!--") or _INLINE_FORMAT.fullmatch(content)):
+                # Opaque tags must not hide surrounding prose or expose their own contents.
+                parts.append("\ufffc")
+                if tag and not tag[1] and tag[2].casefold() not in _VOID_TAGS:
+                    hidden_tag, depth = tag[2].casefold(), 1
+        elif not depth:
+            if link_destinations and child.type == "link_open":
+                # A declaration names the linked publication even if its label looks like a URL.
+                parts.append(child.attrGet("href") or "\ufffc")
+                in_link = True
+            elif child.type == "text":
+                parts.append(child.content)
+            elif child.type in {"softbreak", "hardbreak"}:
+                parts.append("\n")
+            elif child.type in {"code_inline", "image"}:
+                parts.append("\ufffc")
+    return "".join(parts)
+
+
+def visible_text_blocks(body, *, link_destinations=False):
+    """Read ordinary Markdown text without interpreting quoted or opaque content."""
+    quoted = 0
+    for block in MARKDOWN.parse(body):
+        if block.type == "blockquote_open":
+            quoted += 1
+        elif block.type == "blockquote_close":
+            quoted -= 1
+        elif not quoted and block.type == "inline":
+            yield _inline_text(block.children, link_destinations=link_destinations)
+
+
+def operator_stop(record, operator):
+    """Locate a direct work stop in the current GitHub discussion."""
+    title = (record.get("title") or "").strip()
+    # GitHub reports the opener, not who last edited the title. An explicit
+    # marker can defer this source without authorizing any other action.
+    if _HOLD_TITLE.match(title) or (actor(record) == operator and _STOP_TITLE.fullmatch(title)):
+        return record["html_url"]
+    for item in [record, *record.get("comments_log", ()), *record.get("reviews", ())]:
+        if actor(item) == operator and item.get("state") != "PENDING":
+            if any(_WORK_STOP.search(block) for block in visible_text_blocks(item.get("body") or "")):
+                return item["html_url"]
+    return None
+
+
+def visible_reference(item, url):
+    """Accept legacy plain and Markdown task links outside quotations and code examples."""
+    body = item.get("body") or ""
+    if not isinstance(body, str):
+        return False
+    plain = re.compile(r"(?:^|[\s(\[])" + re.escape(url) + r"/?(?=$|\s|[.,:;!?)\]]+(?:\s|$))", re.I)
+    quoted = 0
+    for token in MARKDOWN.parse(body):
+        if token.level >= MARKDOWN.options["maxNesting"] - 1:
+            return False
+        if token.type == "blockquote_open":
+            quoted += 1
+        elif token.type == "blockquote_close":
+            quoted -= 1
+        if quoted:
+            continue
+        if token.type == "html_block":
+            # A raw container left open could hide later paragraphs.
+            raw = token.content.lstrip()
+            if raw.startswith("<!--") or not HTML.search(raw):
+                continue
+            if re.fullmatch(r"<(pre|code)\b[^>]*>.*</\1>\s*", raw, re.I | re.S):
+                continue
+            return False
+        if not token.children:
+            continue
+        if any(t.type == "html_inline" for t in token.children):
+            visible = re.sub(r"<!--.*?-->", "", token.content, flags=re.S)
+            if HTML.search(INLINE_CODE.sub("", visible)):
+                return False
+            continue
+        in_link = False
+        for child in token.children:
+            if child.type == "link_open":
+                if child.attrGet("href").removesuffix("/").casefold() == url.casefold():
+                    return True
+                in_link = True
+            elif child.type == "link_close":
+                in_link = False
+            elif child.type == "text" and not in_link and plain.search(child.content):
+                return True
+    return False
 
 
 def _signed(item, lines, repo, authors):
@@ -84,7 +221,7 @@ def _requirements(cfg, source, rows):
     return requirements
 
 
-def prerequisites(cfg, issue, authors):
+def prerequisites(cfg, issue, authors, *, updates=None, verified=None):
     """Read the newest full declaration on this issue, independent of page order.
 
     Only a new comment replaces earlier declarations. Editing an older comment
@@ -121,18 +258,28 @@ def prerequisites(cfg, issue, authors):
         if ambiguous:
             return dict(status="conflict", source=ambiguous)
         expected = INITIAL if item is issue else UPDATE
+        eligible = authors if item is issue or updates is None else updates
+        # A new generation can reuse proof of this exact declaration, never
+        # the previous run's authority to sign edits or later comments.
+        receipt = dict(source=url, author=actor(item), digest=digest(item))
         if (
             len(headings) != 1
             or lines[headings[0]] != expected
             or any(MARKER.search(line) for line in lines[: headings[0]])
-            or not _signed(item, lines, repo, authors)
+            or (receipt != verified and not _signed(item, lines, repo, eligible))
         ):
             return dict(status="conflict", source=url)
         try:
             requirements = _requirements(cfg, source, lines[headings[0] + 1 : -1])
         except Error as exc:
             return dict(status="conflict", source=url, reason=str(exc))
-        return dict(status="explicit", source=url, digest=digest(item), requirements=requirements)
+        return dict(
+            status="explicit",
+            source=url,
+            digest=receipt["digest"],
+            receipt=receipt,
+            requirements=requirements,
+        )
     return dict(status="legacy", source=source)
 
 
@@ -210,6 +357,8 @@ def review_reference(cfg, pull, note, reviewer):
     else:
         matches = (
             note in pull["comments_log"]
+            and note.get("state") not in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}
+            and (not note.get("commit_id") or note["commit_id"] == head)
             and re.fullmatch(re.escape(url) + r"#issuecomment-[0-9]+", link, re.I)
             and len(lines) >= 2
             and lines[-2] == head
