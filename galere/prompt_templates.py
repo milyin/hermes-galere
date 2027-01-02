@@ -258,7 +258,8 @@ WORKFLOWS = {
 STAFF_DRAFT_7 = {**WORKFLOWS[6], **{k: v for k, v in MANAGERS.items() if k not in APPROVAL_FOLLOW_UPS}}
 WORKFLOWS[8] = {**WORKFLOWS[6], **MANAGERS}
 WORKFLOWS[9] = {**WORKFLOWS[7], **MANAGERS}
-PROJECT = WORKFLOWS[9]
+WORKFLOWS[10] = {**WORKFLOWS[9], "recovery_example_head": ()}
+PROJECT = WORKFLOWS[10]
 LIMITS = {"new_ready": 4096, "new_blocked": 4096, "example_reason": 4096, "example_link": 2048}
 OLLAMA_FILE = "ollama-v1.md"
 SHARED_FOLLOW_UPS = (
@@ -502,6 +503,13 @@ def ollama_text(context, name, **values):
     if "ollama_system" not in texts:
         texts = _old_ollama()
     return render(texts, name, values)
+
+
+def recovery_example_head(texts):
+    if "recovery_example_head" not in texts:
+        text = (ROOT / "recovery-example-v1.md").read_text(encoding="utf-8").strip()
+        texts = {"recovery_example_head": text}
+    return render(texts, "recovery_example_head")
 
 
 def recovery(texts, observations):

@@ -43,6 +43,13 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-save pnpm@12.15.0 @openai/codex@0.178.0 @github/copilot@1.0.128
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Check model instruction boundaries
+        working-directory: plugin
+        run: |
+          python -m tests.prompt_boundaries
+          python -m pytest -q tests/test_prompt_boundaries.py \
+            tests/test_completion.py::test_reserved_closure_guidance \
+            tests/test_decisions.py::test_reviewer_withdrawal_uses_reserved_manager_guidance
       - name: Check installer diagnostics, repair records, prerequisites and mixed Codex and Copilot sessions
         working-directory: plugin
         run: |

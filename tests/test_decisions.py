@@ -390,6 +390,58 @@ def test_same_head_later_reviewer_feedback_requires_judgment(tmp_path, kind, sta
             replay.manager.preflight(row)
 
 
+def test_reviewer_withdrawal_uses_reserved_manager_guidance(tmp_path, monkeypatch):
+    from galere import channel
+
+    from .test_cards import change
+    from .test_forum import registered_error
+
+    lab = Lab(
+        tmp_path,
+        apps=dict(default=A, review=B),
+        resources=[dict(type="github_repository", name=REPO, identities={"Reviewer": "review"})],
+    )
+    card = deliver(lab)
+    lab.forge.approve()
+    pull = lab.forge.pulls[PR]
+    saved = pull["comments_log"][0]
+    saved.update(created_at="2026-03-01T09:30:00Z", updated_at="2026-03-01T09:30:00Z")
+    pull["comments_log"].append(
+        item(
+            saved["user"]["login"],
+            PR + "#issuecomment-2",
+            "Changes requested. I withdraw my acceptance.\n" + saved["body"],
+            created_at="2026-03-01T11:00:00Z",
+        )
+    )
+    lab.boot()
+    replay = delivery_replay(lab)
+    assert decisions.preview(replay.scan()) == {ISSUE: "judgment"}
+
+    earlier, later = "Review the original withdrawal.", "Review the updated withdrawal."
+    change(lab, lambda cfg: cfg["prompt_templates"].update(github_independent=earlier))
+    error = registered_error(lab, lab.profile)
+    for wording in (earlier, later):
+        topic = lab.operator("forum.create", body="@GitHubManager " + wording)
+        lab.engine.deliver_forum(topic)
+        run = lab.active("GitHubManager")
+        if wording == earlier:
+            change(lab, lambda cfg: cfg["prompt_templates"].update(github_independent=later))
+        writes_before = len(lab.trace)
+        with monkeypatch.context() as invocation:
+            invocation.setenv("GALERE_STAFF_RUN", run["id"])
+            invocation.setattr(lab.service, "github", None)
+            with channel.serve(lab.store, run, replay.manager):
+                assert error("confirm", card=card) == (
+                    "The accepted review was superseded by newer signed Reviewer feedback. " + wording
+                )
+        row = lab.board()[card]
+        assert row["phase"] == "approval" and not row["acceptance"]
+        assert lab.forge.issues[ISSUE]["state"] == "open"
+        assert not any(event["operation"] == "github.writes" for event in lab.trace[writes_before:])
+        lab.act("GitHubManager")
+
+
 def assert_queue_stops(lab, card, run, replay, monkeypatch):
     from galere import runtime
 

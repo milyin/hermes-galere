@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from galere import cards, host, prompt_templates, prompts, queues, staff, views, workspace
+from galere import cards, documents, host, prompt_templates, prompts, queues, staff, views, workspace
 from galere import pipelines as flow
 from galere.config import Project
 from galere.scheduler import QuietSample, complete, slots
@@ -754,6 +754,41 @@ QUIET = {"max_busy_cpus": 1, "per_cpu": {"ids": [1, 5], "max_percent": 10}}
 
 def fake_load(monkeypatch, read):
     monkeypatch.setattr("galere.scheduler.logical_cpu_load", lambda: dict(enumerate(read())))
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_format_two_quiet_wait_keeps_saved_continuation_after_upgrade(tmp_path, monkeypatch, verified):
+    from .test_documents import earlier_workflow, new_templates
+
+    installed = documents.installed("workflow")
+    continuation = "Eight of thirty-two measurements are complete. Continue with the ninth pair."
+    with monkeypatch.context() as earlier:
+        new_templates(earlier, {"workflow": earlier_workflow(installed, 2)})
+        lab = Lab(tmp_path)
+        card = intake(lab)
+        first = lab.active("Developer")
+        lab.act("Developer", "blocked", quiet_host=QUIET, reason=continuation)
+        # Format 2 wrote the reason to the card and linked the wait in the journal.
+        # It did not persist the separate Worker feedback option.
+        with lab.store.transaction() as tx:
+            tx.execute("DELETE FROM options WHERE name=?", "worker-feedback-" + card)
+            assert tx.card(card)["snapshot"]["prompt_templates"].keys() == {"quiet_host"}
+            assert tx.run(first["id"])["result"] == "blocked"
+            if not verified:
+                tx.execute("UPDATE runs SET result=NULL WHERE id=?", first["id"])
+
+    lab.boot()
+    fake_load(monkeypatch, lambda: [0] * 6)
+    lab.t += 60
+    lab.engine.dispatch()
+
+    resumed = lab.active("Developer")
+    assert resumed["session"] == first["session"]
+    assert resumed["context"]["prompt_templates"] == first["context"]["prompt_templates"]
+    assert resumed["request"] != first["request"]
+    assert (continuation in lab.trace[-1]["prompt"]) is verified
+    if verified:
+        assert resumed["context"]["feedback"] == {"findings": continuation}
 
 
 @pytest.mark.parametrize("legacy", [False, True])

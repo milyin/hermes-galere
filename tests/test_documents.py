@@ -11,7 +11,7 @@ from galere.store import Error, encode
 
 from .fake import ISSUE, Lab, project
 from .test_cards import change
-from .test_projects import config, setup
+from .test_projects import config, git, setup, upstream
 from .test_reports import REPORT, comment
 
 
@@ -505,7 +505,9 @@ def test_project_priority_defaults_and_validation(tmp_path):
             Project.parse({**cfg, "priority": invalid})
 
 
-@pytest.mark.parametrize("key", ["project_scratch_directory", "priority", "card_prefix", "github_card_name"])
+@pytest.mark.parametrize(
+    "key", ["slots", "project_scratch_directory", "priority", "card_prefix", "github_card_name"]
+)
 def test_project_template_needs_all_settings(key):
     template = documents.installed("project")
     incomplete = "".join(line for line in template.splitlines(True) if not line.startswith(key + ":"))
@@ -697,9 +699,12 @@ def test_concurrent_template_edits_need_review(tmp_path, monkeypatch):
 
 def earlier_workflow(current, version, *, staff_draft=False):
     header, templates = current.split("\nprompt_templates:")
-    header = header.replace("version: 9", f"version: {version}", 1)
-    if version == 9:
+    header = header.replace("version: 10", f"version: {version}", 1)
+    if version == 10:
         return current
+    templates = templates.split("\n  # Recovery reply example")[0].rstrip() + "\n"
+    if version == 9:
+        return header + "\nprompt_templates:" + templates
     if version == 1:
         return header
     if version == 8 or version == 7 and staff_draft:
@@ -721,24 +726,37 @@ def earlier_workflow(current, version, *, staff_draft=False):
     return header + "\nprompt_templates:\n" + templates
 
 
-@pytest.mark.parametrize("version", [6, 7])
+@pytest.mark.parametrize("version", [4, 6, 7, 9])
 def test_backup_and_reserved_turn_keep_local_draft_and_recovery_corrections(tmp_path, monkeypatch, version):
     workflow = earlier_workflow(documents.installed("workflow"), version).replace(
         "Publish a fresh signed review for each current PR head",
         "This card restarted. Publish a fresh signed review for each current PR head",
     )
     with monkeypatch.context() as earlier:
-        new_templates(earlier, {"workflow": workflow})
-        lab, _, _ = setup(tmp_path)
-        local = {"reply_draft_delivery": "Local draft correction"}
-        if version == 7:
+        project_template = documents.installed("project")
+        if version == 4:
+            project_template = "".join(
+                line
+                for line in project_template.splitlines(keepends=True)
+                if not line.startswith("mergeability_analysis:")
+            )
+        new_templates(earlier, {"workflow": workflow, "project": project_template})
+        lab, seed, _ = setup(tmp_path)
+        local = {"conflict_review": "Local conflict rule · {{choices}} · {{comparison}}"}
+        if version >= 6:
+            local["reply_draft_delivery"] = "Local draft correction"
+        if version in (7, 9):
             local["delivery_recovery"] = "Local rejected turn recovery {{observations}}"
         change(lab, lambda cfg: cfg["prompt_templates"].update(local))
+        lab.operator("memory", worker="Reviewer", text="Local Reviewer note.")
+        note = History(lab.store, lab.project).memory("Reviewer")
         lab.create()
         run = lab.engine.reserve_next(lab.project)
         original = prompts.worker(run, "", [])
         assert lab.operator("sync") == ""
         remote = lab.service.projects.remote
+        git(seed, "pull", "--ff-only", "origin", "galere/active")
+        upstream(seed)
 
     lab.boot()
     lab.service.projects.remote = remote
@@ -746,16 +764,24 @@ def test_backup_and_reserved_turn_keep_local_draft_and_recovery_corrections(tmp_
     saved = history.document()
     assert prompt_templates.workflow_version(saved["prompt_templates"]) == version
     assert local.items() <= saved["prompt_templates"].items()
-    assert lab.operator("sync") == ""
     restored = lab.service.projects.restore({"apps": saved["apps"], "backup": saved["backup"]})
     backup = History(lab.store, restored)
     assert backup.document() == saved and backup.files(templates=True)["workflow"] == workflow
 
+    assert backup.memory("Reviewer") == note
+    assert backup.document()["mergeability_analysis"] is False
+    for _ in range(2):
+        assert lab.operator("sync") == ""
+        synced = history.document()
+        assert synced["slots"] == 7
+        assert synced["prompt_templates"] == saved["prompt_templates"]
+        assert history.memory("Reviewer") == note
+
     draft = edit(lab, "merge", file="workflow")
-    assert not draft["conflicts"] and history.document() == saved
+    assert not draft["conflicts"] and history.document() == synced
     save(lab, dict(history.files(), workflow=draft["text"]), merged={"workflow": draft["template"]})
     templates = history.document()["prompt_templates"]
-    assert prompt_templates.workflow_version(templates) == 9
+    assert prompt_templates.workflow_version(templates) == 10
     assert local.items() <= templates.items()
     assert "delivery_recovery" in templates
     with lab.store.transaction(read=True) as tx:
@@ -894,7 +920,7 @@ def test_manager_template_upgrade_keeps_reserved_turn_and_local_policy(tmp_path,
     assert "Our Forum policy" in before and "Our Forum policy" in after
     cfg = config(lab)["config"]
     assert cfg["workers"]["Reviewer"]["prompt"] == "Local review"
-    assert prompt_templates.workflow_version(cfg["prompt_templates"]) == 9
+    assert prompt_templates.workflow_version(cfg["prompt_templates"]) == 10
     if version == 6:
         assert cfg["prompt_templates"]["reply_draft_delivery"] == "Our draft correction"
     assert not lab.operator("sync")
@@ -996,7 +1022,7 @@ def test_upgrade_keeps_local_guidance_and_archived_worker_text_until_save(tmp_pa
     save(lab, dict(saved, workflow=merged), merged={"workflow": draft["template"]})
     assert edit(lab, "updates") is None
     templates = config(lab)["config"]["prompt_templates"]
-    assert prompt_templates.workflow_version(templates) == 9
+    assert prompt_templates.workflow_version(templates) == 10
     assert local.items() <= templates.items()
     assert "Pick a result" in protocol.preview(config(lab)["config"], DEVELOP_POSITION)["prompt"]
     with lab.store.transaction(read=True) as tx:
