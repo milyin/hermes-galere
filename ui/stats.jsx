@@ -107,8 +107,8 @@ function taskHint(card, report, disk) {
 function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe, lines, forecast }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
-  const width = forecast ? 660 : 1000
-  const x = (at) => ((at - stats.start) * width) / span
+  const x = (at) => ((at - stats.start) * 1000) / span
+  const marker = forecast && stats.start < forecast.at && forecast.at <= stats.end
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
   const height = 46
   const y = (v) => 40 - (35 * (v - min)) / (scale - min)
@@ -144,7 +144,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
         />
       )
     })
-  }, [areas, lines, color, caption, points, stats.start, span, min, scale, width])
+  }, [areas, lines, color, caption, points, stats.start, span, min, scale])
   const cursor = selected == null ? -1 : Math.min(points.length - 1, selected)
   const last = points[cursor] || points.at(-1)
   const reading = describe
@@ -160,7 +160,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
   const point = (e) => {
     if (!points.length) return
     const rect = e.currentTarget.getBoundingClientRect()
-    const at = stats.start + ((e.clientX - rect.x) * span * 1000) / (rect.width * width)
+    const at = stats.start + ((e.clientX - rect.x) * span) / rect.width
     let best = 0
     for (let i = 1; i < points.length; i++) {
       if (Math.abs(points[i][0] - at) < Math.abs(points[best][0] - at)) best = i
@@ -168,10 +168,10 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     select(best)
   }
   return (
-    <div className={forecast ? 'gl-axis-row gl-quota-forecast' : 'gl-axis-row'}>
+    <div className="gl-axis-row">
       <div>
         <b>{caption}</b>
-        <p>{lines && !describe ? 'Max ' + reading : reading}</p>
+        {stats.start < stats.now && <p>{lines && !describe ? 'Max ' + reading : reading}</p>}
         {forecast && (
           <div className="gl-pickup-time">
             <small>Expected pickup</small>
@@ -215,7 +215,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
                 }
               },
             }
-          : {})}
+          : marker ? { role: 'img', 'aria-label': 'Expected pickup ' + forecast.label } : {})}
       >
         <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" height={height} width="100%" aria-hidden="true">
           {limit && (
@@ -232,17 +232,11 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
             />
           )}
           {paths}
-          {forecast && (
-            <QuotaProjection forecast={forecast} left={width} height={height} y={y} color={color} />
+          {marker && (
+            <line className="gl-pickup-bar" x1={x(forecast.at)} x2={x(forecast.at)} y1="0" y2={height}
+              stroke="var(--accent)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
           )}
         </svg>
-        {forecast && (
-          <div aria-hidden="true" className="gl-projection-axis">
-            <span>−{interval(span)}</span>
-            <span style={{ left: pct(width / 10) }}>Now</span>
-            <span>+{interval(forecast.span)}</span>
-          </div>
-        )}
         {limit && (
           <span className="gl-chart-limit" aria-hidden="true" style={{ top: pct((limitY * 100) / height) }}>
             {limit}
@@ -260,15 +254,15 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
           </>
         )}
       </div>
-      {legend && (
+      {(legend || marker) && (
         <div className="gl-legend gl-sensors">
-          {legend.map(({ name, color, text }) => (
+          {legend?.map(({ name, color, text }) => (
             <span key={name}>
               <i style={{ background: color }} />
               {text}
             </span>
           ))}
-          {forecast && <span><i className="gl-pickup-key" />Expected pickup · in {age(forecast.wait)}</span>}
+          {marker && <span><i className="gl-pickup-key" />Expected pickup · in {age(forecast.at - stats.now)}</span>}
         </div>
       )}
     </div>
@@ -460,44 +454,12 @@ const pickupTime = new Intl.DateTimeFormat(undefined, {
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit',
 })
 
-function quotaForecast(stats, key, window, allowance) {
+function quotaForecast(stats, key, allowance) {
   const schedule = stats.codex_schedule
   if (!allowance || schedule?.quota_window !== key || schedule.pickup_at <= stats.now) return
-  const wait = schedule.pickup_at - stats.now
-  // Give the projection its own labelled scale. A week-long wait should
-  // leave the past 15 minutes legible, with no invented history samples.
-  const span = [300, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 345600, 604800]
-    .find((seconds) => seconds >= wait * 1.05) ?? Math.ceil(wait * 1.05 / 86400) * 86400
   const label = pickupTime.format(schedule.pickup_at * 1000)
   const check = schedule.next_check_at <= stats.now ? 'Recheck due' : 'Next check ' + format(schedule.next_check_at)
-  const duration = window?.minutes * 60
-  const reset = window?.resets_at - stats.now
-  const allowed = (seconds) => allowance * (1 + (seconds - reset) / duration)
-  const projection = window?.threshold != null && reset > 0
-    ? { used: 100 - window.remaining, end: Math.min(reset, span), allowed }
-    : null
-  return { wait, span, label, check, projection }
-}
-
-function QuotaProjection({ forecast, left, height, y, color }) {
-  const { span, wait, projection } = forecast
-  const x = (seconds) => left + (seconds * (1000 - left)) / span
-  const bar = x(wait)
-  return (
-    <g>
-      <rect x={left} y="0" width={1000 - left} height={height} fill="var(--tint)" />
-      {projection && (
-        <g strokeWidth="1.5" strokeDasharray="3 4">
-          <line x1={left} x2={x(projection.end)} y1={y(projection.used)} y2={y(projection.used)}
-            stroke={color} vectorEffect="non-scaling-stroke" />
-          <line x1={left} x2={x(projection.end)} y1={y(projection.allowed(0))} y2={y(projection.allowed(projection.end))}
-            stroke="var(--gl-red)" vectorEffect="non-scaling-stroke" />
-        </g>
-      )}
-      <line className="gl-pickup-bar" x1={bar} x2={bar} y1="0" y2={height}
-        stroke="var(--accent)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-    </g>
-  )
+  return { at: schedule.pickup_at, label, check }
 }
 
 function QuotaCharts({ stats, allowance, pollMinutes }) {
@@ -510,13 +472,12 @@ function QuotaCharts({ stats, allowance, pollMinutes }) {
       </div>
       {['primary', 'secondary'].map((key) => {
         const points = []
-        let minutes, reset, latest
+        let minutes, reset
         let max = 100
         let missing = false
         for (const sample of samples) {
           if (!sample.quotas?.codex) continue // A machine-only tick between quota polls.
           const window = sample.quotas?.codex?.[key]
-          latest = window
           if (window?.remaining == null) {
             missing = true
             continue
@@ -531,13 +492,11 @@ function QuotaCharts({ stats, allowance, pollMinutes }) {
           minutes = window.minutes
           missing = false
         }
-        const forecast = quotaForecast(stats, key, latest, allowance)
-        if (!points.length && key === 'secondary' && !forecast) return null
+        const forecast = quotaForecast(stats, key, allowance)
+        if (!points.length && !forecast && (key === 'secondary' || stats.start >= stats.now)) return null
         const duration = minutes && interval(minutes * 60)
         const color = key === 'primary' ? 'var(--gl-blue)' : 'var(--gl-green)'
         const paced = allowance > 0 && points.length > 0
-        const projected = forecast?.projection
-        if (projected) max = Math.max(max, projected.allowed(projected.end))
         return (
           <Chart
             key={key}
@@ -610,7 +569,7 @@ function HealthCharts({ stats, projects, limits }) {
   return (
     <>
       <div className="gl-group">Machine health · shared</div>
-      {!stats.samples.length && (
+      {!stats.samples.length && stats.start < stats.now && (
         <p>
           No measurements in this interval. Look at Settings → System for the scheduler and
           retention limits.
@@ -752,6 +711,7 @@ function agentColors(usage) {
 
 function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, onTaskFocus }) {
   const { open, state } = useApp()
+  const future = stats.start >= stats.now
   const colors = agentColors(stats.usage)
   const color = (agent) => colors.get(agent)
   const standalone = stats.timeline.filter(standaloneRun)
@@ -938,8 +898,9 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
             Colors stack when agents overlap. Runs without reports are omitted. Codex percentages
             show the quota left in each account window. With an allowance in Settings → System,
             compare usage with the dashed red line showing how much is allowed so far.
-            While waiting, the shaded area has its own time scale starting now. The vertical bar
-            marks the expected pickup across all windows if usage stays unchanged. Each check can move it.
+            All rows use the time scale at the top. The current interval ends at Now. While waiting,
+            use Later to see the expected pickup as a vertical bar in a future interval.
+            Each quota check can move it.
           </p>
           <p>
             Machine charts show the latest value in the interval. Dashed red lines start with the current
@@ -952,7 +913,9 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
       </div>
       {!stats.timeline.length && (
         <div className="gl-line">
-          <p>No events here yet. Try a longer interval or check the project’s schedules.</p>
+          <p>{future
+            ? 'Future interval. Return to Now for recorded activity.'
+            : 'No events here yet. Try a longer interval or check the project’s schedules.'}</p>
         </div>
       )}
       <div className="gl-legend">
@@ -985,13 +948,17 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
             <div>Local time</div>
             <div>
               {axis.map((n) => (
-                <time key={n} style={{ left: pct(100 * n), transform: 'translateX(-' + 100 * n + '%)' }}>
+                <time
+                  key={n}
+                  dateTime={new Date((stats.start + span * n) * 1000).toISOString()}
+                  style={{ left: pct(100 * n), transform: 'translateX(-' + 100 * n + '%)' }}
+                >
                   {tick(stats.start + span * n)}
                 </time>
               ))}
             </div>
           </div>
-          {projects.map((proj) => (
+          {!future && projects.map((proj) => (
             <TimelineProject
               key={proj.id}
               project={proj}
@@ -1381,6 +1348,8 @@ export function Stats() {
   const [runningOnly, setRunningOnly] = useState(!!destination?.running)
   const history = view === 'Runs and skips' || view === 'Event journal'
   const data = useQuery(history ? null : 'stats', { project: scope, span, step }, 15000)
+  const pickup = data?.codex_schedule?.pickup_at
+  const pickupStep = pickup > data?.now ? -Math.ceil((pickup - data.now) / span) : null
   const projects = state.projects
     .filter((p) => !scope || scope === p.id)
     .map((p) => ({ ...p, name: projectName(state, p.id) }))
@@ -1391,7 +1360,10 @@ export function Stats() {
       focusOnMount={!!destination?.running}
       items={tabs}
       selected={view}
-      choose={set}
+      choose={(tab) => {
+        if (step < 0) shift(0)
+        set(tab)
+      }}
     >
       <h2 className="gl-sr">Stats · {view}</h2>
       {!history && (
@@ -1421,11 +1393,19 @@ export function Stats() {
               icon="right"
               aria-label="Later"
               title="Next interval"
-              disabled={!step}
+              disabled={view !== 'Timeline' && step <= 0}
               onClick={() => shift(step - 1)}
             />
             {!!step && <Button onClick={() => shift(0)}>Now</Button>}
           </div>
+          {view === 'Timeline' && pickupStep !== null && Math.abs(pickupStep - step) > 1 && (
+            <Button onClick={() => {
+              setFolded({ ...folded, shared: false })
+              shift(pickupStep)
+            }}>
+              Show pickup
+            </Button>
+          )}
           {view === 'Timeline' && (
             <Check inputRef={runningFilter} checked={runningOnly} onChange={setRunningOnly}>
               Running tasks only

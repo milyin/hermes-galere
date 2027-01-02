@@ -35,6 +35,35 @@ def browser(tmp_path, monkeypatch):
     return client, lab
 
 
+def test_stats_pages_share_now_and_keep_observations_out_of_future_windows(browser):
+    client, lab = browser
+    lab.create()
+    lab.engine.dispatch()
+    lab.operator("settings", settings=dict(codex_allowance_percent=100))
+    lab.t += 0.125
+    window = dict(remaining=0, minutes=300, resets_at=int(lab.now()) + 1320)
+    lab.engine.sample(quotas={"codex": {"primary": window}})
+
+    def page(step):
+        body = dict(action="stats", data=dict(project=lab.project, span=900, step=step))
+        return client("/view", json=body).json()["value"]
+
+    earlier, current, later, second = map(page, (1, 0, -1, -2))
+    assert earlier["end"] == current["start"]
+    assert current["end"] == later["start"] == lab.now()
+    assert later["end"] == second["start"] == lab.now() + 900
+    assert second["end"] == lab.now() + 1800
+    assert current["samples"][-1]["at"] == current["now"]
+    assert current["lanes"] and current["timeline"] and current["usage"]
+    assert earlier["codex_schedule"] is None
+    assert current["codex_schedule"]["pickup_at"] == window["resets_at"]
+    for upcoming in (later, second):
+        assert upcoming["codex_schedule"] == current["codex_schedule"]
+        assert all(
+            not upcoming[k] for k in ("samples", "lanes", "timeline", "usage", "occurrences", "validation")
+        )
+
+
 def test_session_activity_and_detail_share_public_run_events(browser):
     client, lab = browser
     card = lab.create()
@@ -394,7 +423,8 @@ def test_verify_distinguishes_label_from_access(status, expected):
     [
         ("view", "detail", "card", []),
         ("view", "session", "run", {}),
-        ("view", "stats", "step", -1),
+        ("view", "stats", "step", -1.5),
+        ("view", "stats", "step", False),
         ("view", "stats", "span", False),
         ("view", "activity", "before", {}),
         ("action", "profile", "role", "Reviewer"),
