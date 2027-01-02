@@ -695,6 +695,11 @@ pipelines:
 <td><a href="/hermes-galere/docs/schedules/#machine-limits">Pace Codex starts</a> against elapsed quota windows. Use a positive integer, including values above 100. Zero disables pacing.</td>
 </tr>
 <tr>
+<td><code>codex_recheck_minutes</code></td>
+<td>15</td>
+<td>Whole minutes between regular Codex usage checks, at least 1. Galère also checks when it expects quota to be available sooner.</td>
+</tr>
+<tr>
 <td><code>retries</code></td>
 <td>2</td>
 <td>Resends for a missing or invalid reply, 0–10. An explicit provider rejection stops the card immediately.</td>
