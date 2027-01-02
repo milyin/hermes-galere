@@ -21,6 +21,7 @@ import psutil
 
 from . import (
     VERSION,
+    activation,
     channel,
     codex,
     copilot,
@@ -29,6 +30,7 @@ from . import (
     host,
     logs,
     ollama,
+    permission_notices,
     profiles,
     prompts,
     protocol,
@@ -830,6 +832,7 @@ def pulse(store):
                     diagnostics.step("Record machine readings before admission")
                     worker_quota = _sample(scheduler)
                 diagnostics.step("Check machine limits, schedules and health")
+                permission_notices.check(store, Apps(), activation.LOADED_BUILD)
                 scheduler.start_work(checked_at=checked_at, worker_quota=worker_quota)
                 if not pace_codex:
                     # Avoid delaying starts for optional network telemetry.

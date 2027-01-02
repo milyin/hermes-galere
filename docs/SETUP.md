@@ -277,6 +277,14 @@ Choose **Verify access**. **Back** preserves answers in the current dialog. Clos
 
 Choose **Check again** after a fix. To test changes later, open **Projects → project name → Settings → GitHub access → Verify access**. This checks the draft. Saving changes to repository access, the target branch, operator or label runs fresh checks before activating them. If a check fails, keep your draft open and use **View diagnostic log** to [trace the attempt](SCHEDULES.md#diagnostic-log).
 
+After a Galère update, the scheduler checks fresh repository grants for running projects. **Projects** lists any confirmed permission gap with the App and repository. For example, an older installation can still read a private pull request while missing **Checks** and **Commit statuses**. If GitHub denies CI reads on an outstanding approved pull request, the queue waits without spending a merge retry. Unrelated work can still start.
+
+The queue reconciles pull requests that already landed and verifies CI on the outstanding approved commits. A public pull request with readable, passing CI can proceed even while its App has a permission warning.
+
+Update the App on GitHub, accept the updated permissions for its installation, then choose **Open GitHub access → Verify access**. The notice clears after a successful automatic retry. Retries become due after five minutes and run on the scheduler. If the warning button has keyboard focus when it clears, focus returns to **Filter** on Projects or **Timeline** on Overview.
+
+[![Projects shows the App’s missing Checks and Commit statuses permissions and a button to open GitHub access.](images/github-permission-warning.png)](images/github-permission-warning.png)
+
 For a first project, keep the supplied workflow. If you already have a trusted team and pipeline definition, select **Use an existing workflow.yaml** on the review page. Choose a file or paste the text and select **Validate workflow**. [Reusing a workflow](CONFIGURATION.md#reuse-a-workflow) leaves the repository, operator and credentials on this installation.
 
 [![A missing intake label disables Create project. The failed row links to the repository’s labels.](images/project-prerequisites.png)](images/project-prerequisites.png)

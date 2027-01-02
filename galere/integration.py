@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from . import cards, ci, host, issue_dependencies, logs, queues
+from .config import selected_app
 from .github import GitHubResponseError, InvalidAgreement, Unavailable, cli_environment, reference
 from .merge_git import Candidate, MergeConflict, MissingGenerators, Rework
 from .store import Error, encode
@@ -105,10 +106,22 @@ class Integration:
         # Re-read all outstanding heads before each publication, including after
         # a stacked PR changes target. The override only applies to known failures.
         current = {url: p for url, p in pulls.items() if not p["merged"]}
+        denied = set()
         results = ci.inspect(
-            self.gh, self.manager.cfg, current, marked=self.run["context"].get("dormant_suites", ())
+            self.gh,
+            self.manager.cfg,
+            current,
+            marked=self.run["context"].get("dormant_suites", ()),
+            denied=denied,
         )
         self.metrics["ci"] = results
+        for url in current:
+            if url in denied:
+                repo = reference(self.manager.cfg, url, "pull")[0]
+                app = selected_app(self.manager.cfg, repo, "MergeQueue")["slug"]
+                raise PendingCI(
+                    f"GitHub denied CI reads for {url} using {app}. Check GitHub access → Verify access."
+                )
         ignore = self.run["context"].get("ignore_failed_ci") is True
         for result in results:
             if result["state"] == "Unknown" or any(p["state"] == "unavailable" for p in result["problems"]):

@@ -1,13 +1,16 @@
+import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 import yaml
 
 from galere import channel, host, runtime
+from galere.github import Apps
 from galere.manager import Manager
 from galere.store import Error, Store
 
-from .fake import ISSUE, Lab
+from .fake import ISSUE, Lab, project
 
 
 def test_install_skips_plugin_settings():
@@ -134,6 +137,96 @@ def test_asynchronous_supervision_respects_owner_stop(tmp_path):
     assert not lab.pending
     runtime.pulse(lab.store)
     assert not lab.service.read("overview", {})["pulse"]
+
+
+def test_pulse_warns_running_projects_of_new_app_permissions(tmp_path, monkeypatch):
+    primary = dict(type="github_repository", name="demo/project")
+    secondary = dict(type="github_repository", name="demo/other", identities={"MergeQueue": "queue"})
+    lab = Lab(tmp_path)
+    other = lab.service.projects.create(
+        project(
+            name="Another project",
+            resources=[primary, secondary],
+            apps=dict(
+                default=dict(id=1, installation=1, slug="example"),
+                queue=dict(id=2, installation=2, slug="merge-bot"),
+            ),
+        ),
+        paused=False,
+    )
+    lab.service.projects.create(project(name="Paused project"))
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True})
+    full = dict(issues="write", contents="write", pull_requests="write", checks="read", statuses="read")
+    before_ci = {k: v for k, v in full.items() if k not in {"checks", "statuses"}}
+    grants = {(1, "project"): full, (1, "other"): full, (2, "other"): full}
+    calls = []
+
+    def exchange(req):
+        assert req.method == "POST"
+        _, _, _, installation, operation = req.url.path.split("/")
+        assert operation == "access_tokens"
+        (repo,) = json.loads(req.content)["repositories"]
+        key = (int(installation), repo)
+        calls.append(key)
+        permissions = grants[key]
+        if isinstance(permissions, int):
+            return httpx.Response(permissions)
+        result = dict(repositories=[{"full_name": "demo/" + repo}], token="fixture-grant")
+        if permissions is not None:
+            result["permissions"] = permissions
+        return httpx.Response(201, json=result)
+
+    monkeypatch.setattr(runtime.reassessment, "observe", lambda store: True)
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime, "_codex_quota", lambda store: None)
+    with httpx.Client(transport=httpx.MockTransport(exchange)) as client:
+        apps = Apps(client=client)
+        monkeypatch.setattr(
+            apps, "_identity", lambda app, **kw: ("fixture", {1: "example", 2: "merge-bot"}[app])
+        )
+        monkeypatch.setattr(runtime, "Apps", lambda: apps)
+
+        def notices():
+            return lab.service.read("overview", {})["notices"]
+
+        monkeypatch.setattr(runtime.activation, "LOADED_BUILD", "a" * 16)
+        runtime.pulse(lab.store)
+        assert sorted(calls) == sorted(grants) and not notices()
+
+        monkeypatch.setattr(runtime.activation, "LOADED_BUILD", "b" * 16)
+        grants.update({(1, "project"): before_ci, (1, "other"): 404, (2, "other"): None})
+        lab.t = 60
+        card = lab.service.operator(
+            "card.create", dict(project=other, title="Unrelated task", links={"task": "work:unrelated"})
+        )
+        runtime.pulse(lab.store)
+        assert lab.active("Developer")["card"] == card
+        warnings = notices()
+        assert len(warnings) == 2 and {n["project"] for n in warnings} == {lab.project, other}
+        assert {n["title"] for n in warnings} == {
+            "example needs checks (read), commit statuses (read) on demo/project."
+        }
+        assert len(calls) == 6
+
+        lab.boot()
+        lab.t += 60
+        runtime.pulse(lab.store)
+        assert notices() == warnings and len(calls) == 6
+
+        lab.t += 300
+        grants.update({(1, "project"): full, (1, "other"): full, (2, "other"): before_ci})
+        runtime.pulse(lab.store)
+        (warning,) = notices()
+        assert warning["project"] == other
+        assert warning["title"] == "merge-bot needs checks (read), commit statuses (read) on demo/other."
+        assert sorted(calls[6:]) == sorted(grants)
+
+        lab.t += 300
+        grants[(2, "other")] = full
+        runtime.pulse(lab.store)
+        assert not notices() and calls[9:] == [(2, "other")]
 
 
 def test_owner_manager_channel_scoped_and_closed(tmp_path):

@@ -20,6 +20,7 @@ from galere import (
     diagnostics,
     documents,
     host,
+    permission_notices,
     runs,
     staff_models,
     updates,
@@ -48,9 +49,66 @@ from .test_ci import (
     suite,
     suite_job,
 )
+from .test_github import key as github_key
 from .token_stats_browser import forum_turns, standalone
 from .update_browser import scenarios as overview_recovery
 from .usability import browser, hold_reply
+
+
+def permission_warning(w, folder):
+    home = w.home
+    keyboard = w.page.keyboard
+
+    def focus_with_keyboard(button):
+        button.focus()
+        keyboard.press("Shift+Tab")
+        tab_to(keyboard, button)
+
+    home.secret = json.dumps({1: github_key()[1]})
+    project = home.create(name="Portside", apps={"default": {"id": 1, "installation": 2, "slug": "example"}})
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    home.permissions.pop("checks")
+    home.permissions.pop("statuses")
+    permission_notices.check(home.store, home.service.apps, activation.LOADED_BUILD)
+    w.click("Refresh")
+    w.has("example needs checks (read), commit statuses (read) on demo/project.")
+    w.audit("github-permission-warning")
+    w.root.screenshot(path=folder / "github-permission-warning.png", animations="disabled")
+    w.button("Open GitHub access").press("Enter")
+    w.has("Test repository access")
+    expect(w.root.get_by_role("tab", name="GitHub access")).to_have_attribute("aria-selected", "true")
+    w.click("Verify access")
+    w.contains("Grant example checks (read), commit statuses (read) on demo/project.")
+    home.permissions.update(checks="read", statuses="read")
+    w.click("Verify access")
+    w.has("Access verified")
+    home.now += permission_notices.RETRY_SECONDS
+    permission_notices.check(home.store, home.service.apps, activation.LOADED_BUILD)
+    w.click("All projects")
+    expect(w.button("Open GitHub access")).to_have_count(0)
+    w.page.clock.install()
+    for view, fallback in (("Projects", "Filter"), ("Overview", "Timeline →")):
+        w.nav(view)
+        for move_focus in (False, True):
+            build = f"{home.now:016x}"
+            home.permissions.pop("checks")
+            home.permissions.pop("statuses")
+            permission_notices.check(home.store, home.service.apps, build)
+            w.click("Refresh")
+            warning = w.button("Open GitHub access")
+            focus_with_keyboard(warning)
+            target = w.button(fallback)
+            if move_focus:
+                target = w.button("Refresh")
+                focus_with_keyboard(target)
+            home.permissions.update(checks="read", statuses="read")
+            home.now += permission_notices.RETRY_SECONDS
+            permission_notices.check(home.store, home.service.apps, build)
+            w.page.clock.fast_forward(5000)
+            expect(warning).to_have_count(0)
+            visible_focus(target)
+    assert not w.failures
 
 
 def rejected_turn(w, folder):
@@ -1647,6 +1705,8 @@ if __name__ == "__main__":
     args.output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         gallery(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        permission_warning(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         merge_queues(browser(stack, pw, target, Path(tmp)), args.output)
     for proposal in (True, False):

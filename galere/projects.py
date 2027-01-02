@@ -18,6 +18,18 @@ DOCUMENT_LIMIT = 2_000_000
 MEMORY_LIMIT = 256_000
 
 
+def captured(tx, project):
+    return [
+        row["snapshot"]
+        for row in tx.all(
+            """SELECT snapshot FROM cards WHERE project=? AND deleted IS NULL
+                 AND phase!='closed' AND snapshot IS NOT NULL
+                 GROUP BY json_extract(snapshot,'$.revision')""",
+            project,
+        )
+    ]
+
+
 def document_text(cfg):
     text = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
     if len(text.encode()) > DOCUMENT_LIMIT:

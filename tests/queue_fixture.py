@@ -162,8 +162,8 @@ def integration_lab(tmp_path, monkeypatch, repo, *, policy=None, second=None, pa
     def checkout(store, run, auth):
         return workspace.prepare(store, run, auth, remote=lambda name: remotes[name].url)
 
-    def run():
-        r = lab.engine.reserve_next(lab.project)
+    def run(r=None):
+        r = r or lab.engine.reserve_next(lab.project)
         assert r and r["kind"] == "merge" and r["session"] is None
         with monkeypatch.context() as queue:
             queue.setattr(forge, "grants", {n: "fixture-grant" for n in remotes})
