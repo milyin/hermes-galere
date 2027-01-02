@@ -86,6 +86,12 @@ def test_reviewed_boundaries():
             "Staff follow-up",
         ),
         (
+            "galere/manager.py",
+            '"github_independent", "The accepted review was superseded by newer signed Reviewer feedback."',
+            '"github_independent", "The accepted review was superseded by newer signed Reviewer feedback. Check the feedback now."',
+            "Staff follow-up",
+        ),
+        (
             "galere/repairs.py",
             'return self.cause.installation_instruction(texts) + " " + retry',
             'return "Restart the gateway now. " + self.cause.installation_instruction(texts) + " " + retry',

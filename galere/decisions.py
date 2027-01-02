@@ -37,7 +37,7 @@ def suggestions(tx, row, wait, operator):
         return {
             url: _approve(_pr(url, proof["head"]))
             for url, proof in receipt.get("review_evidence", {}).items()
-            if proof["published"] and proof["author"] == operator.casefold() and url in refs.values()
+            if proof.get("published") and proof["author"] == operator.casefold() and url in refs.values()
         }
     if wait == "proposal":
         proof = tx.option("proposal-" + key, {})
@@ -257,7 +257,7 @@ class _Decision:
             repo = reference(manager.cfg, url)[0]["name"]
             pull = self.case["pulls"][url]
             notes = pull["comments_log"] + pull["reviews"]
-            manager._verify_signed_review(manager._authors(row, "Reviewer"), repo, notes, proof)
+            manager._verify_signed_review(manager._authors(row, "Reviewer"), url, pull, notes, proof)
             if not manager._prior_delivery(
                 row, url, pull, row["links"], manager._excluded_publications(row["id"], row["generation"])
             ):

@@ -373,6 +373,18 @@ class Manager:
             if prev and prev["phase"] != "closed":
                 return prev["id"]
         issue = self.gh.issue(url)
+        with self.store.transaction("GitHubManager") as tx:
+            created = self.admit(tx, issue, prev, data)
+        issue_dependencies.refresh(self, created)
+        if not prev and UMBRELLA in labels(issue):
+            roadmap._sync(self, self.card(created), issue, {})
+        return created
+
+    def admit(self, tx, issue, prev, data):
+        """Admit an observed issue under the same authorization and routing rules for both callers."""
+        url = canonical(self.cfg, data["issue"], "issues")
+        if issue["html_url"].casefold() != url.casefold():
+            raise Error("The observation does not match the intake source")
         tags = labels(issue)
         if issue["state"] != "open" or self.cfg["label"].casefold() not in tags:
             if prev:
@@ -380,55 +392,49 @@ class Manager:
             raise Error("Only open issues with this installation's intake label are eligible")
         if needs_authorization(self.cfg, issue):
             evidence(issue["comments_log"], data.get("authorization"), self.operator)
-        with self.store.transaction("GitHubManager") as tx:
-            # A Manager turn can straddle a settings edit. Pick the route under
-            # the same lock as creation, while respecting the original grants.
-            cfg = tx.project(self.project)["config"]
-            if any(
-                self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")
-            ):
-                raise FollowUp("github_intake_changed", "Intake settings changed during this turn.")
-            prerequisites = dependency_fields(tx, self.project, data, external=True)
-            kind = "objective" if UMBRELLA in tags else "task"
-            if prev:
-                # The issue was reopened and selected for intake again. Keep one
-                # card, but never reuse a closed generation's sessions or approval.
-                card = prev["id"]
-                row = tx.card(card, self.project)
-                if row["phase"] != "closed" or row["generation"] != prev["generation"]:
-                    return card
-                cards.command(
-                    tx,
-                    self.project,
-                    card,
-                    "edit",
-                    {
-                        "title": issue["title"][:250],
-                        "pipeline": cards.default_pipeline(cfg, kind),
-                        "priority": data.get("priority", row["priority"]),
-                        **prerequisites,
-                    },
-                )
-                issue_dependencies.reopen(tx, card)
-                created = cards.command(tx, self.project, card, "restart", reopened=True)
-            else:
-                created = cards.create(
-                    tx,
-                    self.store.ident,
-                    self.project,
-                    {
-                        "title": issue["title"][:250],
-                        "links": {"task": url},
-                        **({"name": data["name"]} if "name" in data else {}),
-                        "priority": data.get("priority", 0),
-                        **prerequisites,
-                    },
-                    source=url,
-                    kind=kind,
-                )
-        issue_dependencies.refresh(self, created)
-        if not prev and UMBRELLA in tags:
-            roadmap._sync(self, self.card(created), issue, {})
+        # A Manager turn can straddle a settings edit. Pick the route under
+        # the same lock as creation, while respecting the original grants.
+        cfg = tx.project(self.project)["config"]
+        if any(self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")):
+            raise FollowUp("github_intake_changed", "Intake settings changed during this turn.")
+        prerequisites = dependency_fields(tx, self.project, data, external=True)
+        kind = "objective" if UMBRELLA in tags else "task"
+        if prev:
+            # The issue was reopened and selected for intake again. Keep one
+            # card, but never reuse a closed generation's sessions or approval.
+            card = prev["id"]
+            row = tx.card(card, self.project)
+            if row["phase"] != "closed" or row["generation"] != prev["generation"]:
+                return card
+            cards.command(
+                tx,
+                self.project,
+                card,
+                "edit",
+                {
+                    "title": issue["title"][:250],
+                    "pipeline": cards.default_pipeline(cfg, kind),
+                    "priority": data.get("priority", row["priority"]),
+                    **prerequisites,
+                },
+            )
+            issue_dependencies.reopen(tx, card)
+            created = cards.command(tx, self.project, card, "restart", reopened=True)
+        else:
+            created = cards.create(
+                tx,
+                self.store.ident,
+                self.project,
+                {
+                    "title": issue["title"][:250],
+                    "links": {"task": url},
+                    **({"name": data["name"]} if "name" in data else {}),
+                    "priority": data.get("priority", 0),
+                    **prerequisites,
+                },
+                source=url,
+                kind=kind,
+            )
         return created
 
     def track(self, card):
@@ -517,21 +523,40 @@ class Manager:
             raise FollowUp("github_pipeline", "The pipeline changed.")
         return any(steps.has(s, output) for s in flow.definition(snap)["states"].values())
 
-    def _signed(self, row, role, repo, items, *, head=None):
-        return self._find_signed(self._authors(row, role), role, repo, items, head=head)
+    def _signed(self, row, role, repo, items):
+        return self._find_signed(self._authors(row, role), role, repo, items)
 
     @staticmethod
     def _find_signed(authors, role, repo, items, *, head=None):
         for item in sorted(items, key=edited, reverse=True):
-            body = item.get("body") or ""
             if item.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}:
                 continue
-            for cfg in authors:
-                if signed_by(item, cfg, repo) and (
-                    not head or (head == item["commit_id"] if item.get("commit_id") else head in body)
-                ):
-                    return item
+            commit = item.get("commit_id")
+            if head and (commit != head if commit else head not in (item.get("body") or "")):
+                continue
+            if any(signed_by(item, cfg, repo) for cfg in authors):
+                return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
+
+    def _signed_reviews(self, authors, url, pull, notes):
+        """Read signed review publications newest first."""
+        if (pull.get("html_url") or "").casefold() != url.casefold():
+            raise InvalidAgreement("The reviewed delivery changed.")
+        repo = reference(self.cfg, url, "pull")[0]["name"]
+        for note in sorted(reversed(notes), key=edited, reverse=True):
+            for author in authors:
+                if signed_by(note, author, repo):
+                    yield note, author
+                    break
+
+    def _find_review(self, authors, url, pull, notes):
+        """Require the latest signed review publication to identify the current commit."""
+        for note, author in self._signed_reviews(authors, url, pull, notes):
+            try:
+                return note, publications.review_reference(self.cfg, pull, note, author)
+            except Error:
+                break
+        raise InvalidAgreement("A signed Reviewer publication for this deliverable is missing")
 
     def developer_reference(self, row, pull, expected=None):
         """Identify the signed declaration, including a follow-up on an operator PR."""
@@ -597,6 +622,7 @@ class Manager:
         task_revision = self._task_revision(run)
         heads = {}
         scopes = {}
+        stack_bases = {}
         drafts = []
         ready = []
         notes = []
@@ -609,8 +635,12 @@ class Manager:
                 )
             heads[url] = head
             notes.extend(pull["comments_log"] + pull["reviews"])
+            resource = reference(self.cfg, url, "pull")[0]
+            repo = resource["name"]
+            base = (pull.get("base") or {}).get("ref")
+            if base and base != resource["branch"]:
+                stack_bases[url] = base
             scopes[url] = self._publication_scope(pull)
-            repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
             try:
@@ -641,6 +671,8 @@ class Manager:
         # A delivery without a review step has no before_review hook. Pin
         # the republished set and exclude consent already present at publication.
         receipt = dict(delivery_heads=heads, delivery_scopes=scopes, task_revision=task_revision)
+        if stack_bases:
+            receipt["stack_bases"] = stack_bases
         if drafts:
             receipt["drafts"] = drafts
         card = run["card"]
@@ -780,7 +812,7 @@ class Manager:
         return pull
 
     def _prior_delivery(self, row, url, pull, links, existing):
-        """Recheck only the previous Developer's signed PR for this exact task."""
+        """Return retained delivery metrics only after rechecking the signed PR for this task."""
         with self.store.transaction(read=True) as tx:
             prior = tx.option("restart-review-" + row["id"])
             if not prior or prior["generation"] != row["generation"]:
@@ -803,7 +835,7 @@ class Manager:
             raise AgreementFollowUp("github_republish", "The delivery changed.")
         repo = reference(self.cfg, url, "pull")[0]["name"]
         self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
-        return True
+        return run["metrics"]
 
     def check_review(self, run, links, *, original=None):
         """Check the current reviewer's own publication before asking for approval."""
@@ -852,7 +884,6 @@ class Manager:
             task_revision = None
         reviews = {}
         for url in urls:
-            repo, _, _ = reference(self.cfg, url)
             try:
                 pull = self._review_pull(url, recovered)
                 if renewal and renewal[url] != pull["head"]["sha"]:
@@ -862,20 +893,15 @@ class Manager:
                 notes = pull["comments_log"] + pull["reviews"]
                 if restarted:
                     self._prior_delivery(restarted, url, pull, links, existing)
-                note = self._find_signed(
-                    [run["config"]],
-                    "Reviewer",
-                    repo["name"],
-                    new_publications(notes, existing),
-                    head=pull["head"]["sha"],
+                note, review = self._find_review(
+                    [run["config"]], url, pull, new_publications(notes, existing)
                 )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
-            if renewal:
-                publications.review_reference(self.cfg, pull, note, run["config"])
             scope = delivery.get("delivery_scopes", {}).get(url, {})
             description = roadmap.scope_revision(pull)
             pushed = None
+            reviews[url] = review
             if run["context"].get("conflict"):
                 pushed = self.gh.head_pushed_at(pull)
                 signed = note.get("submitted_at") or note.get("created_at")
@@ -883,10 +909,8 @@ class Manager:
                     pushed and signed and signed <= pushed
                 ):
                     pushed = None
-            reviews[url] = dict(
-                head=pull["head"]["sha"],
-                review=note["html_url"],
-                review_digest=digest(note),
+            repo = reference(self.cfg, url, "pull")[0]
+            review.update(
                 author=actor(pull),
                 pushed_at=pushed,
                 task_revision=task_revision,
@@ -942,7 +966,7 @@ class Manager:
             if record["head"] != head:
                 raise AgreementFollowUp("github_fresh_review", "The delivery changed.")
             self._verify_signed_review(
-                self._authors(row, "Reviewer"), repo, new_publications(notes, existing), record
+                self._authors(row, "Reviewer"), url, pull, new_publications(notes, existing), record
             )
             proof.update(review=record["review"], review_digest=record["review_digest"])
         elif (
@@ -1319,20 +1343,59 @@ class Manager:
         # their pinned publications independently of the new signed assessment.
         authors = self._authors(row, "Reviewer")
         for prior in record.get("prior_reviews", []):
-            self._verify_signed_review(authors, repo, notes, prior)
+            previous = dict(pull, head=dict(sha=prior["head"]))
+            self._verify_signed_review(authors, url, previous, notes, prior, historical=True)
         self._verify_signed_review(
-            [reviewer["config"]] if reviewer else authors, repo, new_publications(notes, existing), record
+            [reviewer["config"]] if reviewer else authors,
+            url,
+            pull,
+            new_publications(notes, existing),
+            record,
         )
 
-    def _verify_signed_review(self, authors, repo, notes, record):
+    def _verify_signed_review(self, authors, url, pull, notes, record, *, historical=False):
+        independent = [n for n in notes if actor(n) != self.operator]
         signed = [
             n
-            for n in notes
-            if n.get("html_url") == record["review"]
-            and digest(n) == record["review_digest"]
-            and actor(n) != self.operator
+            for n in independent
+            if n.get("html_url") == record["review"] and digest(n) == record["review_digest"]
         ]
-        self._find_signed(authors, "Reviewer", repo, signed, head=record["head"])
+        saved, proof = self._find_review(authors, url, pull, signed)
+        if proof["head"] != record["head"]:
+            raise InvalidAgreement("The independently reviewed revision changed.")
+        if historical:
+            return
+
+        def formal_approval(note, reviewer):
+            return note.get("state") == "APPROVED" and note["body"].strip() == reviewer["signature"]
+
+        def order(entry):
+            note, reviewer = entry
+            accepts = note == saved or formal_approval(note, reviewer)
+            if accepts:
+                # A cosmetic edit cannot move an acceptance past later feedback.
+                return (note.get("submitted_at") or note.get("created_at") or "", False)
+            at = edited(note)
+            # GitHub timestamps have second precision. Feedback takes precedence at a known tie.
+            return (at, bool(at))
+
+        reviews = self._signed_reviews(authors, url, pull, independent)
+        for note, reviewer in sorted(reviews, key=order, reverse=True):
+            if note == saved:
+                return
+            try:
+                current = publications.review_reference(self.cfg, pull, note, reviewer)
+            except Error:
+                break
+            if formal_approval(note, reviewer):
+                return
+            # Repeating the accepted text adds no decision. Keep looking for
+            # intervening feedback that needs a fresh accepted review.
+            if actor(note) != actor(saved) or current["review_digest"] != proof["review_digest"]:
+                break
+        raise AgreementFollowUp(
+            "github_independent", "The accepted review was superseded by newer signed Reviewer feedback."
+        )
 
     def preflight(self, row, *, review=None, retained_drafts=False):
         """Return the exact live PRs covered by the current operator agreement."""

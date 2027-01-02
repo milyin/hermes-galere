@@ -248,7 +248,8 @@ def test_prerequisite_check_is_shared_without_refreshing_the_card(tmp_path):
     replay = Replay(lab)
     scan = replay.scan()
     assert all(c["prerequisites"][PAST]["verified"] for c in scan["cases"].values())
-    assert replay.reads.total() == 8 and max(replay.reads.values()) == 1
+    # Issue comments and the three PR discussion streams are shared too.
+    assert replay.reads.total() == 12 and max(replay.reads.values()) == 1
     lab.forge.pulls[DELIVERY]["merged"] = False
     wait = replay.scan()
     assert wait["status"] == "complete" and set(intake.preview(wait).values()) == {"wait"}

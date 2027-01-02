@@ -14,13 +14,12 @@ from .github import (
     digest,
     integrated,
     labels,
-    linked,
     pull_links,
     read_status,
     reference,
 )
 from .manager import Manager, needs_authorization
-from .store import Error
+from .store import Error, Tx
 
 
 def _tags(issue):
@@ -72,6 +71,8 @@ class _Reads(GitHub):
         issue = super().issue_record(url)
         if issue.get("state") not in {"open", "closed"}:
             raise Unavailable("Missing issue state.")
+        if not isinstance(issue.get("html_url"), str) or issue["html_url"].casefold() != url.casefold():
+            raise Unavailable("Unexpected prerequisite issue.")
         _tags(issue)
         if issue.get("closed_by") is not None and not isinstance(issue["closed_by"], dict):
             raise Unavailable("Invalid closure record.")
@@ -79,6 +80,8 @@ class _Reads(GitHub):
 
     def pull_record(self, url):
         pull = super().pull_record(url)
+        if not isinstance(pull.get("html_url"), str) or pull["html_url"].casefold() != url.casefold():
+            raise Unavailable("Unexpected delivery record.")
         if not isinstance(pull.get("merged"), bool):
             raise Unavailable("Missing delivery merge state.")
         if pull.get("body") is not None and not isinstance(pull["body"], str):
@@ -111,7 +114,7 @@ def _publication(item):
     if item.get("body") is not None and not isinstance(item["body"], str):
         raise Unavailable("Invalid publication body.")
     author = actor(item)
-    if not author or not item.get("html_url"):
+    if not author or not isinstance(item.get("html_url"), str) or not item["html_url"]:
         raise Unavailable("Missing publication author or permalink.")
     fields = (
         "created_at",
@@ -178,7 +181,7 @@ def _delivery(manager, row, url, heads, *, inspect=True):
         merge_commit_sha=pull.get("merge_commit_sha"),
         target=repo["branch"],
     )
-    if not linked(pull.get("body"), row["source"]):
+    if not publications.visible_reference(pull, row["source"]):
         raise Error("The delivery does not reference its task.")
     if not heads.get(repo["name"]):
         raise Unavailable("Waiting for the configured delivery target.")
@@ -216,6 +219,10 @@ def _source(manager, case, row, heads):
     if not row or row["closed"]:
         case["selected"] = issue["state"] == "open" and manager.cfg["label"].casefold() in tags
         case["needs_authorization"] = needs_authorization(manager.cfg, issue)
+        if case["selected"] and case["umbrella"] and not case["needs_authorization"]:
+            # The incoming generation has no prior assessment or approval.
+            incoming = dict(id=None, source=url, phase="tracking")
+            case["objective"] = roadmap.observe(manager, incoming, issue, heads, verify=True)
     elif row["phase"] == "report_decision":
         case["proposal"] = reports.current(manager, row, issue)
     elif cards.tracking(row):
@@ -235,14 +242,9 @@ def _source(manager, case, row, heads):
 def _explicit_publications(manager, row, pull, receipt):
     """Only explicit declarations can bypass Manager interpretation of prose."""
     reviewers = manager._authors(row, "Reviewer")
-    if not reviewers:
-        return None
     notes = pull["comments_log"] + pull["reviews"]
-    review = next((n for n in notes if n["html_url"] == receipt["review"]), None)
-    if not review:
-        return None
     try:
-        publications.review_reference(manager.cfg, pull, review, reviewers[0])
+        manager._verify_signed_review(reviewers, pull["html_url"], pull, notes, receipt)
         return manager.developer_reference(row, pull)
     except Error:
         return None
@@ -291,6 +293,8 @@ def _propose(case):
     if case["problems"]:
         statuses = {problem["status"] for problem in case["problems"].values()}
         return problem_status(statuses)
+    if case.get("operator_stop"):
+        return "inconsistent"
     if "selected" in case:
         if not case["selected"]:
             return "stale"
@@ -311,9 +315,36 @@ def _propose(case):
     return "inspect"
 
 
-def _tracked(tx, project):
+def _snapshot(tx, project):
+    """Keep local dependency paths for cycle checks without treating manual cards as sources."""
     table = cards.board(tx, project)
-    return {r["source"].casefold(): r for r in table.values() if r["source"]}
+    tracked = {r["source"].casefold(): r for r in table.values() if r["source"]}
+    manual = {r["id"]: r["dependencies"] for r in table.values() if not r["source"] and r["dependencies"]}
+    return tracked, manual
+
+
+def same_settings(manager, project):
+    keys = (
+        "resources",
+        "apps",
+        "operator",
+        "label",
+        "external_issues",
+        "default_pipeline",
+        "umbrella_pipeline",
+    )
+    return all(manager.cfg[key] == project["config"][key] for key in keys)
+
+
+def checkpoint(tracked, manual):
+    """Identify the observed card states without serializing every workflow definition."""
+    return roadmap.fingerprint(
+        [
+            {**row, "snapshot": Tx.position(row["snapshot"]) if row["snapshot"] else None}
+            for row in tracked.values()
+        ],
+        manual,
+    )
 
 
 def pause_marker(tx, project):
@@ -327,7 +358,7 @@ def collect(manager, *, verify=None, limit=None):
     """Collect once with the scheduled Manager's existing App grants. Never reuse a previous scan."""
     with manager.store.transaction(read=True) as tx:
         project = tx.project(manager.project)
-        tracked = _tracked(tx, manager.project)
+        tracked, manual = _snapshot(tx, manager.project)
         pause = pause_marker(tx, manager.project)
     scan = dict(
         project=manager.project,
@@ -339,17 +370,9 @@ def collect(manager, *, verify=None, limit=None):
         problems={},
         cases={},
         status="complete",
+        checkpoint=checkpoint(tracked, manual),
     )
-    keys = (
-        "resources",
-        "apps",
-        "operator",
-        "label",
-        "external_issues",
-        "default_pipeline",
-        "umbrella_pipeline",
-    )
-    if project["paused"] or any(manager.cfg[k] != project["config"][k] for k in keys):
+    if project["paused"] or not same_settings(manager, project):
         scan["status"] = "stale"
         return scan
 
@@ -410,6 +433,10 @@ def collect(manager, *, verify=None, limit=None):
             if row and not row["closed"]:
                 _related(reader, case, row, scan["heads"])
             _source(reader, case, row, scan["heads"])
+            for discussion in (case["issue"], *case.get("pulls", {}).values()):
+                if stop := publications.operator_stop(discussion, reader.operator):
+                    case["operator_stop"] = stop
+                    break
         except (Error, KeyError, TypeError) as exc:
             case["problems"][url] = _problem(exc)
         case["action"] = _propose(case)
@@ -424,7 +451,7 @@ def collect(manager, *, verify=None, limit=None):
             pause_marker(tx, manager.project) != pause
             or current["paused"]
             or current["revision"] != project["revision"]
-            or _tracked(tx, manager.project) != tracked
+            or _snapshot(tx, manager.project) != (tracked, manual)
         ):
             scan.update(status="stale", cases={}, heads={})
     return scan
