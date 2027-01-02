@@ -180,7 +180,7 @@ def test_pulse_warns_running_projects_of_new_app_permissions(tmp_path, monkeypat
     monkeypatch.setattr(runtime.reassessment, "observe", lambda store: True)
     monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
     monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
-    monkeypatch.setattr(runtime, "_quotas", lambda store: {})
+    monkeypatch.setattr(runtime, "_codex_quota", lambda store: None)
     with httpx.Client(transport=httpx.MockTransport(exchange)) as client:
         apps = Apps(client=client)
         monkeypatch.setattr(

@@ -785,11 +785,35 @@ def test_pending_and_unavailable_are_not_failures(tmp_path, monkeypatch):
     assert result["result"] == "ready", detail
 
 
+def test_readable_public_ci_can_merge_with_missing_grant_permissions(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo")
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo)
+    checks = Actions(lab.forge)
+    checks.checks[REPO] = [action(head=repo.head)]
+    permission_notices.check(
+        lab.store,
+        SimpleNamespace(
+            repository_permissions=lambda *args, **kwargs: {
+                "issues": "write",
+                "contents": "write",
+                "pull_requests": "write",
+            }
+        ),
+        runtime.activation.LOADED_BUILD,
+    )
+    assert lab.service.read("delivery_ci", dict(card=card))[0]["state"] == "Passed"
+    assert any(n["kind"] == "GitHub permissions" for n in lab.service.read("overview", {})["notices"])
+    result, detail = run()
+    assert result["result"] == "ready" and lab.forge.writes == [REPO], detail
+    assert result["metrics"]["ci"][0]["state"] == "Passed"
+
+
 def test_update_audits_approved_delivery_before_spending_merge_retry(tmp_path, monkeypatch):
     repo, second = Repo(tmp_path / "repo"), Repo(tmp_path / "second")
     lab, card, run = integration_lab(tmp_path, monkeypatch, repo, second=second)
     unrelated = lab.create(title="Unrelated task")
     lab.operator("settings", settings={"retries": 0})
+    lab.operator("card.ci", **decision(lab, card), ignore_failed_ci=True)
     with lab.store.transaction() as tx:
         tx.set_option("cron", {"enabled": True})
     checks = Actions(lab.forge)
@@ -801,7 +825,6 @@ def test_update_audits_approved_delivery_before_spending_merge_retry(tmp_path, m
         SimpleNamespace(repository_permissions=lambda *args, **kwargs: grants),
         "a" * 16,
     )
-    lab.engine.permission_build = runtime.activation.LOADED_BUILD
     now = [0]
     attempts = []
     launches = []
@@ -829,25 +852,33 @@ def test_update_audits_approved_delivery_before_spending_merge_retry(tmp_path, m
     monkeypatch.setattr(runtime.reassessment, "observe", lambda store: True)
     monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
     monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
-    monkeypatch.setattr(runtime, "_quotas", lambda store: {})
+    monkeypatch.setattr(runtime, "_codex_quota", lambda store: None)
     monkeypatch.setattr(runtime, "Apps", Audit)
     monkeypatch.setattr(permission_notices, "time", SimpleNamespace(monotonic=lambda: now[0]))
 
     runtime.pulse(lab.store)
-    assert attempts == [SECOND] and not launches
+    assert attempts == [SECOND]
     assert lab.active("Developer")["card"] == unrelated
+    result, detail = run(launches.pop())
+    assert result["result"] == "ci_pending" and result["metrics"]["ci"][0]["state"] == "Unknown", detail
     assert not lab.board()[card]["failures"] and not lab.forge.writes
+    assert not [n for n in lab.service.read("overview", {})["notices"] if n["kind"] == "GitHub permissions"]
 
     lab.t = 60
     runtime.pulse(lab.store)
-    assert attempts == [SECOND, REPO] and not launches
+    assert attempts == [SECOND, REPO]
+    result, detail = run(launches.pop())
+    assert result["result"] == "ci_pending" and not lab.forge.writes, detail
     assert not lab.board()[card]["failures"] and lab.board()[card]["acceptance"]
     [warning] = [n for n in lab.service.read("overview", {})["notices"] if n["kind"] == "GitHub permissions"]
     assert warning["title"].endswith(f"checks (read), commit statuses (read) on {REPO}.")
     queue = next(q for q in lab.service.read("merge.queues", {})["queues"] if q["name"] == REPO)
     [item] = queue["items"]
     assert item["run"] is None and item["position"] is None
-    assert f"example needs CI permissions on {REPO} · GitHub access → Verify access" in item["reasons"]
+    assert (
+        f"GitHub denied CI reads for {PR} using example. Check GitHub access → Verify access."
+        in item["reasons"]
+    )
 
     lab.t = 660
     checks.checks[REPO] = [action(head=repo.head, conclusion=None)]

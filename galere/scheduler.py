@@ -1065,16 +1065,13 @@ def before_approval(tx, store, row, destination, checked, reason=""):
 
 
 class Scheduler:
-    def __init__(
-        self, store, transport, *, probe=None, memory=None, apps=None, github=None, permission_build=None
-    ):
+    def __init__(self, store, transport, *, probe=None, memory=None, apps=None, github=None):
         self.store = store
         self.transport = transport
         self.probe = probe or (lambda: measure(store.root))
         self.memory = memory
         self.apps = apps or Apps()
         self.github = github
-        self.permission_build = permission_build
 
     def sample(self, *, quotas=None, quota_started_at=None):
         value = self.probe()
@@ -1485,7 +1482,7 @@ class Scheduler:
             if pending:
                 return pending
             limits = settings(tx)
-            if card := queues.next_card(tx, project, permission_build=self.permission_build):
+            if card := queues.next_card(tx, project):
                 if not self._loop(tx, project, card):
                     if self._resources(tx, project, metrics, limits, card=card):
                         return None

@@ -7,11 +7,12 @@ import shutil
 import ssl
 import subprocess
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from galere import documents, github, logs, prompts, runtime, workspace
+from galere import documents, github, logs, permission_notices, prompts, runtime, workspace
 from galere.github import GitHub, Unavailable
 from galere.merge_git import Candidate
 from galere.projects import History
@@ -920,8 +921,8 @@ def test_validate_all_destinations_before_first_remote_write(tmp_path, monkeypat
     assert not lab.forge.writes and OTHER in lab.board()[card]["reason"]
 
 
-@pytest.mark.parametrize("conflict", [False, True])
-def test_crash_between_two_writes_reconciles_exactly_once(tmp_path, monkeypatch, conflict):
+@pytest.mark.parametrize("case", ["resume", "conflict", "landed-permission-gap"])
+def test_crash_between_two_writes_reconciles_exactly_once(tmp_path, monkeypatch, case):
     first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
     lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
     original = lab.forge.api
@@ -937,17 +938,39 @@ def test_crash_between_two_writes_reconciles_exactly_once(tmp_path, monkeypatch,
     lab.boot()
     lab.t += 31
     lab.forge.api = original
-    if conflict:
+    if case == "conflict":
         second.commit({"feature.txt": "competing update after the partial delivery"})
         second.git("-C", "src", "push", second.url, "main")
+    elif case == "landed-permission-gap":
+
+        def permissions(app, name, *, deadline):
+            grant = dict(contents="write", issues="write", pull_requests="write")
+            if name == SECOND:
+                grant.update(checks="read", statuses="read")
+            return grant
+
+        def outstanding_ci(name, path, *, key):
+            assert name == SECOND and second.head in path
+            return [{"context": "Build", "state": "success"}] if key == "statuses" else []
+
+        permission_notices.check(
+            lab.store, SimpleNamespace(repository_permissions=permissions), runtime.activation.LOADED_BUILD
+        )
+        lab.forge.pages = outstanding_ci
     result, detail = run()
-    if conflict:
+    if case == "conflict":
         assert result["result"] == "decline" and lab.forge.writes == [REPO], detail
         lab.engine.dispatch()
         reason = lab.active("Developer")["context"]["reason"]
         assert "Already merged " + PR in reason and OTHER in reason and "feature.txt" in reason
         return
     assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
+    if case == "landed-permission-gap":
+        assert [(ci["url"], ci["state"]) for ci in result["metrics"]["ci"]] == [(OTHER, "Passed")]
+        assert [(landing["url"], landing["commit"]) for landing in result["metrics"]["landings"]] == [
+            (PR, first.tip()),
+            (OTHER, second.tip()),
+        ]
     assert lab.tool("close", card=card)
 
 

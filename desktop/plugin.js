@@ -1,4 +1,4 @@
-const GALERE_BUILD = "d4ecd18531e9d5c1";
+const GALERE_BUILD = "eba8f5785e7e3a2b";
 // main.jsx
 import React24, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef14, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";

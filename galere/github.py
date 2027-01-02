@@ -561,21 +561,6 @@ def _access_refusal(cfg, index, identity, key, row):
     return FollowUp("github_check_missing", f"{repo} · {key} unverified.")
 
 
-CI_PERMISSIONS = {"checks": "read", "statuses": "read"}
-
-
-def _permission_gaps(expected, grants):
-    return [
-        f"{'commit statuses' if key == 'statuses' else key.replace('_', ' ')} ({level})"
-        for key, level in expected.items()
-        if grants.get(key) not in {level, "write", "admin"}
-    ]
-
-
-def ci_permission_gaps(grants):
-    return _permission_gaps(CI_PERMISSIONS, grants)
-
-
 def permission_gaps(roles, grants):
     """Report likely limits without requiring broad access for a specialized App."""
     expected = {}
@@ -592,8 +577,12 @@ def permission_gaps(roles, grants):
             "write" if roles & {"Developer", "MergeQueue", "GitHubManager"} else "read"
         )
     if roles & {"GitHubManager", "MergeQueue"}:
-        expected.update(CI_PERMISSIONS)
-    return _permission_gaps(expected, grants)
+        expected.update(checks="read", statuses="read")
+    return [
+        f"{'commit statuses' if key == 'statuses' else key.replace('_', ' ')} ({level})"
+        for key, level in expected.items()
+        if grants.get(key) not in {level, "write", "admin"}
+    ]
 
 
 def grant_groups(cfg, worker):

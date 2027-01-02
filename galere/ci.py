@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from urllib.parse import quote
 
-from .github import Unavailable, reference
+from .github import GitHubResponseError, Unavailable, reference
 from .store import Error
 
 FAILURES = {"failure", "error", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
@@ -214,8 +214,8 @@ def _checks(suites, runs, repo, head, link, *, open_pull):
     yield from jobs
 
 
-def inspect(gh, cfg, pulls, *, marked=()):
-    """Report each PR independently. Never accept a missing read as a passing check."""
+def inspect(gh, cfg, pulls, *, marked=(), denied=None):
+    """Report each PR independently and optionally collect explicit CI read denials."""
     results = []
     for url, pull in pulls.items():
         resource, _, number = reference(cfg, url, "pull")
@@ -245,7 +245,9 @@ def inspect(gh, cfg, pulls, *, marked=()):
         ):
             try:
                 pages[key] = gh.pages(repo, f"commits/{head}/{path}", key=key)
-            except Error:
+            except Error as exc:
+                if denied is not None and isinstance(exc, GitHubResponseError) and exc.status == 403:
+                    denied.add(url)
                 pages[key] = []
                 problems.append(dict(name=label, state="unavailable", url=link))
         open_pull = pull.get("state") == "open" and not pull.get("merged")

@@ -3,8 +3,7 @@
 import time
 
 from . import diagnostics
-from .config import selected_app
-from .github import LINK, assignments, ci_permission_gaps, permission_gaps
+from .github import LINK, assignments, permission_gaps
 from .store import Error
 
 OPTION = "github-permission-audit"
@@ -38,20 +37,6 @@ def _targets(tx):
 def _scope(build, target):
     _, _, app, roles = target
     return [build, app["slug"], sorted(permission_gaps(roles, {}))]
-
-
-def merge_waits(project, config, acceptance, build, scopes):
-    repositories = _repositories(acceptance)
-    for repo in config["resources"]:
-        name = repo["name"]
-        if name.casefold() not in repositories:
-            continue
-        app = selected_app(config, repo, "MergeQueue")
-        record = scopes.get(_key(project, name, app), {})
-        if record.get("scope", [])[:2] != [build, app["slug"]] or record.get("ci_ready") is None:
-            yield f"Waiting to verify CI permissions for {app['slug']} on {name}"
-        elif record["ci_ready"] is False:
-            yield f"{app['slug']} needs CI permissions on {name} · GitHub access → Verify access"
 
 
 def check(store, apps, build):
@@ -98,11 +83,7 @@ def check(store, apps, build):
                 # evidence of a particular permission gap.
                 grants[identity] = None
         permissions = grants[identity]
-        results[key] = (
-            (None, None)
-            if permissions is None
-            else (permission_gaps(roles, permissions), not ci_permission_gaps(permissions))
-        )
+        results[key] = None if permissions is None else permission_gaps(roles, permissions)
 
     if not results and previous.keys() == targets.keys():
         return
@@ -111,7 +92,7 @@ def check(store, apps, build):
         state = {key: value for key, value in previous.items() if key in current}
         for key in previous.keys() - current.keys():
             tx.clear(key)
-        for key, (missing, ci_ready) in results.items():
+        for key, missing in results.items():
             if key not in current or current[key] != targets[key]:
                 continue
             project, name, app, _ = current[key]
@@ -124,9 +105,7 @@ def check(store, apps, build):
                 tx.notice(key, KIND, f"{app['slug']} needs {', '.join(missing)} on {name}.", project=project)
             else:
                 tx.clear(key)
-            state[key] = dict(
-                scope=scope, retry=tx.at + RETRY_SECONDS if missing != [] else None, ci_ready=ci_ready
-            )
-        updated = dict(build=build, scopes=state)
+            state[key] = dict(scope=scope, retry=tx.at + RETRY_SECONDS if missing != [] else None)
+        updated = dict(scopes=state)
         if updated != saved:
             tx.set_option(OPTION, updated)

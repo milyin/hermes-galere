@@ -186,9 +186,7 @@ class Processes:
 
 
 def engine(store):
-    return Scheduler(
-        store, Processes(store), memory=Projects(store).remember, permission_build=activation.LOADED_BUILD
-    )
+    return Scheduler(store, Processes(store), memory=Projects(store).remember)
 
 
 def _staff_output(child, payload, store, run, log, check):
