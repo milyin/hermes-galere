@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from galere import documents
+from galere import documents, workspace
 from galere.github import GitHub, Unavailable
 from galere.store import Error, encode
 
@@ -879,7 +879,9 @@ def test_ci_read_block_releases_reviewed_stack_only(tmp_path, monkeypatch, mode)
 
 
 @pytest.mark.parametrize("mode", ["first", "quiet"])
-@pytest.mark.parametrize("retry_cause", ["failed_check", "landing_receipt", "unreadable", "pending"])
+@pytest.mark.parametrize(
+    "retry_cause", ["failed_check", "landing_receipt", "missing_checkout", "unreadable", "pending"]
+)
 def test_ci_stack_uses_latest_queue_retry(tmp_path, monkeypatch, mode, retry_cause):
     lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
     if mode == "quiet":
@@ -900,6 +902,8 @@ def test_ci_stack_uses_latest_queue_retry(tmp_path, monkeypatch, mode, retry_cau
         api.checks[REPO] = [action(conclusion="failure", head=first.head)]
     elif retry_cause == "pending":
         api.checks[SECOND] = [action(conclusion=None, repo=SECOND, head=second.head)]
+    elif retry_cause == "missing_checkout":
+        api.checks[SECOND] = [action(repo=SECOND, head=second.head)]
     with monkeypatch.context() as failures:
         if retry_cause == "landing_receipt":
 
@@ -907,21 +911,48 @@ def test_ci_stack_uses_latest_queue_retry(tmp_path, monkeypatch, mode, retry_cau
                 raise Unavailable("Cannot read a landing receipt")
 
             failures.setattr("galere.integration.Integration.reconcile", unavailable)
+        elif retry_cause == "missing_checkout":
+            prepare = workspace.prepare
+
+            def missing_checkout(*args, **kwargs):
+                folder, env, checkouts = prepare(*args, **kwargs)
+                return folder, env, [checkout for checkout in checkouts if checkout["name"] != SECOND]
+
+            monkeypatch.setattr(workspace, "prepare", missing_checkout)
         attempt, _ = run()
-    assert attempt["result"] == ("ci_pending" if retry_cause == "pending" else "retry")
+    assert attempt["result"] == {"pending": "ci_pending", "missing_checkout": "blocked"}.get(
+        retry_cause, "retry"
+    )
     assert attempt["metrics"].get("ci_unreadable", False) == (retry_cause == "unreadable")
     lab.boot()
     fake_load(monkeypatch, lambda: [0] * 8)
 
-    if retry_cause in {"failed_check", "landing_receipt"}:
-        # The board and dispatch must honor the new evidence before another scan.
+    if retry_cause == "missing_checkout":
+        assert attempt["metrics"]["merge_result"] == "blocked"
+        assert attempt["metrics"]["detail"] == "Missing checkouts for approved deliveries."
         assert lab.board()[child]["waiting"] == [parent]
         lab.engine.dispatch()
         assert not lab.pending
+        lab.operator("card.retry", card=parent)
+        lab.boot()
+
+    if retry_cause in {"failed_check", "landing_receipt", "missing_checkout"}:
+        # The board and dispatch must honor the new evidence before another scan.
+        assert lab.board()[child]["waiting"] == [parent]
+        if retry_cause != "missing_checkout":
+            lab.engine.dispatch()
+            assert not lab.pending
         for _ in range(2):
             assert stack_scan(lab)[CHILD] == "wait"
             assert lab.board()[child]["waiting"] == [parent]
         assert sources(lab)[CLIENT]["waiting"] == [parent]
+        if retry_cause == "missing_checkout":
+            lab.engine.dispatch()
+            assert [r["kind"] for r in lab.pending.values()] == ["merge"]
+            lab.reply(next(iter(lab.pending)), "paused")
+            lab.engine.reconcile()
+            assert lab.board()[child]["waiting"] == [parent]
+            monkeypatch.setattr(workspace, "prepare", prepare)
         lab.t += 31
         if retry_cause == "landing_receipt":
             with monkeypatch.context() as failures:
@@ -933,6 +964,7 @@ def test_ci_stack_uses_latest_queue_retry(tmp_path, monkeypatch, mode, retry_cau
             lab.operator("card.retry", card=parent)
             assert lab.board()[child]["waiting"] == [parent]
         api.checks[REPO] = [action(head=first.head)]
+        api.checks[SECOND] = Unavailable("no permission")
         recovered, _ = run()
         assert recovered["result"] == "retry" and recovered["metrics"]["ci_unreadable"]
         lab.boot()

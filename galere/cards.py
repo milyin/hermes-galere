@@ -428,7 +428,6 @@ def _merge_stack_evidence(tx, row):
         and attempt["details"]["step"] == snap["state"]
         and attempt["details"]["pipeline"] == snap["active"]
         and attempt["details"]["revision"] == snap["revision"]
-        and attempt["metrics"].get("merge_result") == "retry"
     ):
         return {}
     if row["phase"] == "delivery":
@@ -456,7 +455,7 @@ def _merge_stack_evidence(tx, row):
         if attempt["result"] == "ci_pending":
             if not unreadable:
                 return dict(ci_block_run=attempt["id"])
-        elif unreadable and metrics.get("ci_unreadable", True):
+        elif metrics.get("merge_result") == "retry" and unreadable and metrics.get("ci_unreadable", True):
             # Older runs recorded the exact CI observations without a typed cause.
             return dict(ci_block_run=attempt["id"])
     return dict(merge_retry_wait=True)

@@ -1392,55 +1392,10 @@
 .gl-pickup-time b {
   color: var(--accent);
 }
-.gl-projection-axis {
-  display: flex;
-  justify-content: space-between;
-  position: absolute;
-  inset: 0 0 auto;
-  pointer-events: none;
-}
-.gl-projection-axis span {
-  padding: 0 4px;
-  font-size: 11px;
-  color: var(--accent);
-}
-.gl-projection-axis span:nth-child(2) {
-  position: absolute;
-  right: 0;
-  background: var(--tint);
-}
-.gl-projection-axis span:last-child {
-  position: relative;
-}
-.gl-quota-forecast .gl-track {
-  background-size: 16.5% 100%;
-}
-.gl-quota-forecast .gl-track svg {
-  top: 17px;
-  height: calc(100% - 17px);
-}
 .gl-legend .gl-pickup-key {
   width: 3px;
   height: 12px;
   background: var(--accent);
-}
-@container (max-width: 660px) {
-  .gl-quota-forecast {
-    position: sticky;
-    left: 10px;
-    width: calc(100cqw - 68px);
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .gl-quota-forecast > div:first-child {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 8px;
-  }
-  .gl-pickup-time {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    margin: 0;
-  }
 }
 .gl-track .gl-wait,
 .gl-legend .gl-stripe {
