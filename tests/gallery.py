@@ -26,6 +26,7 @@ from galere import (
     updates,
     workspace,
 )
+from galere.github import Unavailable
 from galere.manager import Manager
 from galere.prompts import signature
 from galere.scheduler import complete
@@ -36,7 +37,18 @@ from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
 from .projects_browser import tab_to, visible_focus
 from .queues_browser import scenarios as merge_queues
 from .stats_browser import check_quota_polling
-from .test_ci import OTHER, REPO, SECOND, Actions, action, resource, suite
+from .test_ci import (
+    OTHER,
+    REPO,
+    SECOND,
+    Actions,
+    action,
+    completed_suite,
+    dormant_suite,
+    resource,
+    suite,
+    suite_job,
+)
 from .test_github import key as github_key
 from .token_stats_browser import forum_turns, standalone
 from .update_browser import scenarios as overview_recovery
@@ -510,6 +522,46 @@ def delivery_ci(w, folder):
     w.audit("delivery-ci-phone")
     w.close()
     w.page.set_viewport_size(dict(width=1280, height=1000))
+    failed = api.checks[SECOND]
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    w.click("View card")
+    w.field("Failed CI at merge").select_option("false")
+    mark = dialog.get_by_role("button", name="Mark suite dormant · CodSpeed suite #42")
+    expect(mark).to_be_enabled()
+    mark.focus()
+    w.page.keyboard.press("Enter")
+    confirmation = w.dialog("Mark suite dormant")
+    expect(confirmation).to_contain_text("from an inactive integration")
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    restore = dialog.get_by_role("button", name="Wait for suite · Suite #42")
+    expect(restore).to_be_visible()
+    expect(dialog.get_by_text("CI · Passed", exact=True)).to_have_count(2)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("dormant-check-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "dormant-check-suite.png")
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    w.close()
+    w.click("Refresh")
+    w.click("View card")
+    expect(dialog).to_contain_text("CI · Unknown")
+    expect(restore).to_be_enabled()
+    expect(mark).to_have_count(0)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("dormant-suite-listing-outage")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "dormant-suite-listing-outage.png")
+    restore.click()
+    expect(restore).to_have_count(0)
+    api.suites[SECOND] = suites
+    w.close()
+    w.click("Refresh")
+    w.click("View card")
+    expect(mark).to_be_visible()
+    expect(dialog).to_contain_text("CI · Pending")
+    api.suites[SECOND] = []
+    api.checks[SECOND] = failed
+    w.close()
     w.nav("Project")
     policy = w.field("Ignore failed CI by default when merging")
     expect(policy).not_to_be_checked()
@@ -541,6 +593,60 @@ def delivery_ci(w, folder):
     w.page.evaluate("document.activeElement?.blur()")
     w.audit("delivery-rework")
     dialog.screenshot(path=folder / "delivery-rework.png")
+    w.close()
+
+    api.suites[REPO] = []
+    api.checks[REPO][0].pop("check_suite")
+    api.suites[SECOND] = [completed_suite(HEAD, 40), dormant_suite()]
+    api.checks[SECOND] = [suite_job(HEAD, 40, 100, "Integration tests")]
+    for url in (PR, OTHER):
+        forge.report(home.pending[0], url)
+    home.finish("accept")
+    manager.reconcile()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(mark).to_be_enabled()
+    mark.click()
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    expect(restore).to_be_visible()
+    for url in (PR, OTHER):
+        forge.approve(url=url)
+    manager.confirm(dict(card=card))
+    suites = api.suites[SECOND]
+    api.suites[SECOND] = Unavailable("Cannot list suites.")
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(dialog).to_contain_text("CI · Unknown")
+    expect(restore).to_be_enabled()
+    restore.click()
+    expect(restore).to_have_count(0)
+    api.suites[SECOND] = suites
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(mark).to_be_enabled()
+    mark.click()
+    confirmation.get_by_role("button", name="Mark suite dormant", exact=True).click()
+    expect(restore).to_be_visible()
+    with home.store.transaction("supervisor") as tx:
+        cards.advance(tx, tx.card(card), "blocked", reason="Cannot verify CI for the consumer.")
+    api.rules[SECOND] = Unavailable("Cannot read destination rules.")
+    w.close()
+    w.click("Refresh")
+    w.click("Open card " + forge.issues[ISSUE]["title"])
+    expect(restore).to_be_enabled()
+    expect(dialog).to_contain_text("CI · Unknown")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("blocked-dormant-suite")
+    dialog.locator(".gl-card-pulls").screenshot(path=folder / "blocked-dormant-suite.png")
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("blocked-dormant-suite-phone")
+    restore.click()
+    expect(restore).to_have_count(0)
+    expect(dialog).to_contain_text("CI · Pending")
+    with home.store.transaction(read=True) as tx:
+        assert tx.card(card)["phase"] == "blocked"
     assert not w.failures
 
 
@@ -1261,8 +1367,20 @@ def gallery(w, folder):
     with diagnostics.operation(w.home.store, "run", {"project": project_id, "job": "plan"}) as operation:
         assert not w.home.engine.now(project_id, "plan")
         operation.outcome(None)
+    with patch.object(staff_models, "uses_codex", return_value=True):
+        assert not w.home.engine.now(project_id, "intake")
+        # Advance to the next regular scan with allowance available and
+        # eligible cards waiting behind the two running Workers.
+        w.home.now += 600 - w.home.now % 600
+        window = dict(remaining=95, minutes=300, resets_at=w.home.now + 9000)
+        w.home.engine.sample(quotas={"codex": {"primary": window}})
+        with w.home.store.transaction() as tx:
+            tx.execute("UPDATE schedules SET due=? WHERE project=? AND job='intake'", tx.at, project_id)
+        w.home.engine.start_work()
     w.nav("Runs")
     w.contains("All Worker slots")
+    w.contains("Codex usage reached the current allowance")
+    w.contains("Codex Workers had priority")
     capture("runs")
     history = w.root.locator(".gl-history-table tbody tr")
     history.filter(has_text="Support overlapping key rotation").get_by_role("button", name="View run").click()
@@ -1439,6 +1557,52 @@ def pipeline_guide(w, folder):
     w.nav("Pipelines")
     w.has("Delivery decision")
     capture("pipeline")
+    w.nav("Instructions")
+    w.root.get_by_text("Instruction sources", exact=True).wait_for()
+
+    def instruction_example(position, mode, phrase, name, height=920, correction=None):
+        w.field("Worker position").select_option(position)
+        w.field("Turn example").select_option(mode)
+        if correction:
+            w.field("Reply correction").select_option(correction)
+        preview = w.root.get_by_label("User instructions", exact=True)
+        expect(preview).to_contain_text(phrase)
+        sources = w.root.get_by_text("Instruction sources", exact=True)
+        if not sources.evaluate("(summary) => summary.parentElement.open"):
+            sources.click()
+        w.page.set_viewport_size(dict(width=1280, height=height))
+        w.page.mouse.move(1, 1)
+        w.page.evaluate("document.activeElement?.blur()")
+        preview.evaluate(
+            """(element, {phrase, before}) => {
+            const offset = element.textContent.indexOf(phrase)
+            const range = document.createRange()
+            range.setStart(element.firstChild, offset)
+            range.setEnd(element.firstChild, offset + phrase.length)
+            element.scrollTop = range.getBoundingClientRect().top - element.getBoundingClientRect().top - before
+        }""",
+            {"phrase": phrase, "before": 220 if correction else 120},
+        )
+        w.audit(name)
+        w.root.get_by_role("region", name="Prompt preview").screenshot(path=folder / (name + ".png"))
+
+    instruction_example("develop / review", "conflict", "keep_approval", "instruction-preview")
+    instruction_example(
+        "report / propose",
+        "approval_changed",
+        "The previous agreement could not be verified.",
+        "report-instruction-preview",
+        height=1150,
+    )
+    instruction_example(
+        "develop / develop",
+        "retry",
+        "/links/task · A report discussion needs an external task.",
+        "retry-instruction-preview",
+        height=1150,
+        correction="external",
+    )
+    w.nav("Pipelines")
     w.click("Open operation for develop")
     w.contains("develop / develop")
     capture("step")
@@ -1447,6 +1611,7 @@ def pipeline_guide(w, folder):
     w.audit("team")
     conditional = w.root.locator(".gl-panel").filter(has_text="Conditional prompts")
     for key, name in (
+        ("staff_mention", "staff-mention"),
         ("quiet_host", "conditional-prompts"),
         ("conflict_review", "conflict-review"),
         ("ollama_after_tool", "ollama-prompts"),

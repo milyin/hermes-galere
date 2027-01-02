@@ -23,7 +23,7 @@ from . import documents
 from . import pipelines as flow
 from . import prompt_templates as templates
 from . import steps as library
-from .store import Error
+from .store import ValidationFailure
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
 RepoName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", max_length=160)]
@@ -37,13 +37,29 @@ STAFF = {"GitHubManager", "ProjectManager", "Technician", "RepairService"}
 UMBRELLA = "umbrella"
 
 
-class InvalidFields(Error):
+class InvalidFields(ValidationFailure):
     """Keep the useful location, without sending supplied values or regular expressions."""
 
-    def __init__(self, fields, *, checks=None):
+    def __init__(self, fields, *, checks=None, facts=None):
         self.fields = fields
         self.checks = checks
-        super().__init__(" · ".join(dict.fromkeys(fields.values())))
+        # A new validator's operator prose is never a default Staff response.
+        self.facts = facts or dict.fromkeys(fields, "Invalid value.")
+        message = " ".join(f"{key} · {value}" for key, value in self.facts.items())
+        super().__init__(message, " · ".join(dict.fromkeys(fields.values())))
+
+
+def _fact(item):
+    cause = item.get("ctx", {}).get("error")
+    if isinstance(cause, ValidationFailure):
+        return cause.fact
+    return {
+        "missing": "Required field missing.",
+        "extra_forbidden": "Unrecognized field.",
+        "string_pattern_mismatch": "Invalid format.",
+        "string_too_long": "Text exceeds the length limit.",
+        "string_too_short": "Text is too short.",
+    }.get(item["type"], "Invalid value.")
 
 
 def _explain(item):
@@ -85,13 +101,18 @@ def _explain(item):
     return f"{name} · {item['msg']}"
 
 
-def _location(item):
+def _location(item, *, staff=False):
     loc = item["loc"]
     # Extra names and invalid dictionary keys are user input too.
     if item["type"] == "extra_forbidden":
         loc = loc[:-1]
     elif loc and loc[-1] == "[key]":
         loc = (*loc[:-2], "[key]")
+    if staff:
+        cause = item.get("ctx", {}).get("error")
+        if isinstance(cause, templates.TemplateFailure):
+            loc = (*loc, cause.name)
+        loc = [k if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(k)) else "[key]" for k in loc]
     return ".".join(map(str, loc)) or "config"
 
 
@@ -103,11 +124,10 @@ class Document(BaseModel):
         try:
             return cls.model_validate(raw).model_dump()
         except ValidationError as exc:
-            fields = {
-                _location(item): _explain(item)
-                for item in exc.errors(include_input=False, include_url=False)[:8]
-            }
-            raise InvalidFields(fields) from None
+            problems = exc.errors(include_input=False, include_url=False)[:8]
+            fields = {_location(item): _explain(item) for item in problems}
+            facts = {_location(item, staff=True): _fact(item) for item in problems}
+            raise InvalidFields(fields, facts=facts) from None
 
 
 class App(Document):
@@ -244,9 +264,9 @@ class Worker(Agent):
     @classmethod
     def valid_model(cls, value):
         if re.search(r"\d\.{2,}\d", value):
-            raise ValueError(
-                "The model version has consecutive dots. "
-                "Check the exact identifier or leave it empty for the default."
+            fact = "The model version has consecutive dots."
+            raise ValidationFailure(
+                fact, fact + " Check the exact identifier or leave it empty for the default."
             )
         return value
 
@@ -424,6 +444,7 @@ class Settings(Document):
     cpu_percent: int = Field(default=95, ge=0, le=100)
     cpu_temperature_c: int = Field(default=0, ge=0)
     codex_allowance_percent: int = Field(default=0, ge=0)
+    codex_recheck_minutes: int = Field(default=15, ge=1)
     retries: int = Field(default=2, ge=0, le=10)
     detail_days: int = Field(default=30, ge=1, le=3650)
     detail_mib: int = Field(default=512, ge=1)

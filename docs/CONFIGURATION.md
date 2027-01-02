@@ -38,7 +38,7 @@ You can also open **Workflow** from a project. A notice lists the supplied promp
 
 1. Choose **Merge**. Galère runs `git merge-file` on your current draft, its base and the installed template. You can include unsaved edits. Your running project continues to use the saved files.
 2. Galère applies clean updates automatically to the draft. Review the result. If both sides changed the same lines, choose **Accept ours** for the project text or **Accept theirs** for the incoming text in each block. When Git combines separate edits to the same prompt, operation or pipeline without a conflict, Galère also offers the combined block for review in standard block-style YAML. You can also edit the lines directly. Remove all three marker lines in each block.
-3. For assistance, choose **Ask Repair Service** before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in **Settings → Services**. Model charges may apply. **View run log** shows progress. Inspect **Review proposed YAML**, then choose **Use proposal in draft** or **Dismiss proposal**.
+3. For assistance, choose **Ask Repair Service** before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. For a large workflow, Galère sends the two sets of changes as unified diffs against the base. The base and marked conflict blocks stay intact. If the case still exceeds 250,000 characters, resolve it in YAML. Asking for a proposal requires the shared scheduler and a managed Repair Service profile in **Settings → Services**. Model charges may apply. **View run log** shows progress. Inspect **Review proposed YAML**, then choose **Use proposal in draft** or **Dismiss proposal**.
 4. Choose **Validate** and **Compare**. **Undo merge** restores the pre-merge draft. **Save changes** commits your chosen text and advances only this file’s template base. Galère blocks saving while markers remain or either file is invalid.
 
 For example, to keep a project’s two Worker slots after the default increases to three, retain the `slots: 2` line and remove the rest of this block.
@@ -181,11 +181,11 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `7` | File format of `workflow.yaml`. [Versions 1–6 remain readable](#upgrading-an-existing-workflow). |
+| `version` | Integer `9` | File format of `workflow.yaml`. [Versions 1–8 remain readable](#upgrading-an-existing-workflow). |
 | `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
-| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required from version 2. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
+| `prompt_templates` | Map of named templates, each 1–32,000 characters | Required from version 2 onward. Edit [conditional prompts](#conditional-prompts) in Team or YAML. |
 | `operations` | Map of up to 4,096 Worker operations | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
 | `choice_presets` | Map of up to 128 choices, empty | Starting text and required fields for new choices. Copies remain independent. |
 | `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
@@ -193,6 +193,21 @@ Enabling generators authorizes a direct fast-forward push for rebuilt conflicts 
 | `umbrella_pipeline` | Name, `umbrella` | Pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
 | `default_pipeline` | Name, `develop` | Selected for ordinary tasks unless a pipeline is chosen explicitly. |
 | `schedules` | Name to job map | The template enables `intake` and `plan`. Use `{}` to remove all project jobs. |
+
+## Review instructions before a run
+
+Open **Workflow → Instructions** and choose a Worker position and turn example. For a delivery Reviewer, switch from **Ordinary Worker turn** to **Conflict review** to see how Galère describes the approved, previous and corrected heads and when it asks whether to keep approval. **Retry after a rejected reply** offers corrections for the selected position and its reply fields. For example, choose **External** at a position that can publish a report. A saved or draft preview uses a local sample task and its reply requirements to show why the report needs an external issue. A captured preview uses the card's task type. **Required** appears when the position requires an extra named link. Select **Revisit a report after its evidence changes** at a report proposal, or **Reassess an umbrella after its evidence changes** at an umbrella assessment, to preview the Architect’s follow-up and open its template. Use **Operations → Preview prompt** to inspect an operation while editing it. The Instructions tab uses the selected pipeline position's routes, including eligibility for a quiet-host retry.
+
+![Conflict review preview with the selected workflow version and instruction sources](images/instruction-preview.png)
+
+[Report proposal preview after evidence changes](images/report-instruction-preview.png) · [Local report retry preview](images/retry-instruction-preview.png)
+
+- **Editable project draft** renders unsaved Workflow edits to the team, operations, pipelines and schedules. **Saved project version** uses the current project revision. If the editor reports a stale draft, review the saved version or reload the draft before previewing it again.
+- On a started card, open **Pipeline → Review captured instructions**. Choose any Worker position in its captured workflow. Future saves and plugin updates leave the captured wording in place. The source buttons open the corresponding current editors. A future card uses the workflow saved when it starts.
+- For project Staff, select a scheduled turn, chat or a Forum mention under **Workflow → Instructions**. Open **Settings → Services → Preview installation turns** for Technician, Repair Service, automatic reassessment, a YAML proposal or a standalone Ollama task. **Installation instructions** edits individual installation overrides. Restoring a packaged default removes that entry's override. Reload the page or instruction editor if another session updated the file.
+- Expand **Instruction sources** to find relevant edits in Team, Operations, Schedules, project settings or installation settings. A packaged fallback identifies wording used by an earlier workflow format. Review the workflow update before adopting the editable form of a fallback.
+
+Galère shows messages in order and labels sample runtime inputs. Actual repository commands, PRs and revisions, prior messages, project memory, Forum threads, repair evidence and merge YAML are private to the run. The preview uses placeholders, performs no model or GitHub call and leaves cards and settings untouched. It also shows Ollama tool definitions and any next user message after a routine command or at the command limit. The CPU runner shows its tool definition in the system message. Expand the follow-up to see how the system message changes when the tools are removed.
 
 ## Conditional prompts
 
@@ -232,6 +247,70 @@ prompt_templates:
 
 A template accepts only the slots listed in Team. Use each exactly once. Write `\{{example}}` to show the literal placeholder in addition to the filled example. Single braces and JSON objects are ordinary text. Values are inserted once, so braces in runtime data stay literal. Expressions, attribute access and undeclared names fail validation. The separate `{{choices}}` slot in operation prompts still inserts the choices once.
 
+### Project managers
+
+To change how both managers answer a Forum request in one project, open **Workflow → Team → Conditional prompts** and select **staff mention**. Keep `{{topic}}` once. For example, add “Include a link to the test results when replying.” Save the workflow. A mention reserved before the save retains the earlier instructions. A later mention in this project includes your addition.
+
+[![Team with the manager mention instructions and topic slot](images/staff-mention.png)](images/staff-mention.png)
+
+| Where the wording appears | Entries in `prompt_templates` |
+| --- | --- |
+| Interactive chat | `staff_chat` and `staff_assignment` with the project name and operator |
+| Scheduled pass or Forum mention | `staff_project` with project facts and `staff_summary` with the opening and closing instructions |
+| Forum mention only | `staff_mention` with the topic ID. The manager reads the discussion through the tool. |
+| GitHub Manager with authorized reads | `github_commands` with the repository prefixes. Outside a mention, `github_query` also receives the encoded intake label. |
+| Role actions in tool help | `github_help_*` and `project_help_*` |
+| Manager follow-up guidance | For example, `github_schedule` when a chat has no repository access, `github_review` when confirmation is premature and `project_label` for an incorrect intake label |
+
+Use `github_verify` for an unavailable prerequisite or conflict check and `github_conflict` after Galère has returned a delivery for revision. A Manager waits for a new delivery while the Developer gets the project's `delivery_rework` instructions. Edit `github_latest_approval` for a stale operator approval link, `github_permissions` for a 403 and `github_rate_limit` for a 429. GitHub response guidance for installation profiles lives separately in `staff-v1.yaml`.
+
+Edit `github_repository` for a repository absent from the project and `github_grant` for a missing run grant. Neither proves an installation permission gap. `github_installation` covers an unverified installation during token exchange. The operator’s access checks keep their packaged guidance.
+
+When verification stops, use `github_targets` for changed assessment targets and `github_child` for an open required task. Use `github_history` for an unavailable comparison, `github_merge_history` for a branch that moved during verification, `github_discussion` for a changed task and `github_reopen` for an earlier close request. Conflict filenames are bounded separately. The tool preserves the revisions, routing outcome and complete next step.
+
+Edit `github_help_confirm` to explain [approval recovery](CONTRACTS.md). With an older approval, `confirm` without a comment can report missing review evidence. Use `github_renew_review` for the step that requests a fresh review with `renew_review=true`, `github_missing_scope` for a missing scope confirmation and `github_scope_reply` for an outdated reply. Independent acceptance alone cannot release the queue. The operator must still confirm the scope, and a later hold prevents confirmation.
+
+A scheduled GitHub Manager normally reads `cards` first. The scan records what changed and routes the card for reassessment. For example, a moved target leaves “The integrated revision changed.” in the card reason. A direct `confirm` refusal adds the caller’s `github_targets` instructions. A reserved turn keeps its saved wording and chat uses the current project wording.
+
+Use `project_reload` for a stale configuration save. Repair Service takes its own `project_reload` and `repair_reload` (stale document requests) from the installation file.
+
+Keep the role and general Forum policy in **Project base prompts**. Use **Team → Edit** for profile additions and **Schedules** for a job's own prompt. Each applies once. A direct chat uses the current project settings and receives no turn-specific GitHub commands.
+
+### Installation Staff and shared tools
+
+The active installation resource is [staff-v1.yaml](../galere/prompts/staff-v1.yaml). It supplies tool descriptions, common action help and follow-up guidance across profiles. Its separate chat, mention, summary and role-specific entries serve only Technician and Repair Service. The packaged defaults for `Technician`, `RepairService` and `forum` come from [Technician.md](../galere/prompts/Technician.md), [RepairService.md](../galere/prompts/RepairService.md) and [forum-v1.md](../galere/prompts/forum-v1.md). **Settings → Services** still adds instructions for an individual profile.
+
+To override a default, use **Settings → Services → Installation instructions**, or create `plugin-data/galere/staff-v1.yaml` in the default Hermes profile, beside the Galère database. Keep this file private and outside project Git. Copy just the keys you want to replace. For example, to request the test name in every automatic review, use this file.
+
+```yaml
+repair_review: |-
+  Reassess repair {{repair}} on this release. Read repairs with id {{read_id}}.
+  Repeat the original test. Give its name and result with assess (closed or postponed).
+  If it still fails, prepare with replaces={{replaces}} and propose a tested correction.
+```
+
+All three slots receive the same assigned ID. Keep each declared slot once. For YAML conflicts, `repair_merge` takes one `{{case}}` containing the untrusted files and marked conflicts. The only output is a draft. Review it and explicitly save to change the project. Tool permissions, the first read, review scope and the emergency stop remain enforced by Galère.
+
+The tool keeps observed facts separate from editable next steps. For example, a stale close reports “A new reply arrived.” Set `forum_stale` to change what Staff should do next, or `forum_closed` to explain how to continue after closure. These entries apply across profiles. Use `repair_state_topic` for a malformed `state.apply` call and `repair_upstream_topic` for an unknown upstream review. Follow-up guidance uses the same reserved or interactive version as action help, including when a separate process performs the action.
+
+For Repair Service, edit `repair_help_documents` for the YAML preview instructions and `repair_file` for an invalid selector. Both `compare` and `merge` use the extensionless keys `project` and `workflow`. For example, `{"action":"documents","data":{"project":"demo","op":"compare","file":"workflow"}}` compares the saved workflow. To compare a draft, add both YAML strings in `data.files`. A preview leaves project Git unchanged.
+
+Project Manager and Repair Service share the installation's YAML correction text. For example, edit `repair_version` for a missing declaration or `project_save_template` for an invalid accepted-template key. The next reservation captures the edit. A pending turn keeps the previous text through a restart. Template and slot names reported by validation come from the schema.
+
+Use `repair_field` for an invalid repair title or evidence field, `repair_state_key` for missing object keys and `forum_text` for a missing or oversized message. The tool supplies the field names and limits even when you change the instructions.
+
+If a draft lacks its version, the validator reports the declaration matching its template keys. For example, a format 6 workflow with its original 104 keys needs `version: 6`. A workflow without a template section uses format 1. When the keys do not identify a format, the validator leaves the choice open. Edit `repair_version` and `repair_templates` for the two next steps. Validation never upgrades or saves a draft.
+
+Staff see the affected setting and validation fact, for example “workflow.yaml · operations · Expected a mapping.” Operator screens keep their editing instructions. A rejected credential is never echoed.
+
+Removing a pipeline with waiting cards rejects the save and keeps the previous workflow. Edit `project_waiting_pipeline` for the retry advice. To rename the pipeline and move its waiting cards together, use the visual editor or pass the matching `rename_pipeline` mapping to `configure`.
+
+A failed automatic installation retains the candidate and its evidence. Edit `repair_rebuild` for build verification failures, `repair_release` for a release check in progress and `repair_changed` for a changed plugin. Galère also supplies `repair_retry_install` for a fresh installation attempt or `repair_retry_replacement` for a replacement. Keep `{{replaces}}` once in the latter so the tool identifies the original repair.
+
+Use plain YAML text values. Unknown keys, duplicates, blank instructions, invalid slots and detected credentials prevent new Staff reservations. The scheduler displays one configuration notice. It skips affected schedule occurrences, leaves mentions pending and preserves the repair review attempt count. Independent Worker dispatch continues. Interactive chats report the problem and use the complete packaged installation defaults with the current profile additions. Project managers keep their project instructions. Correct the file or remove the faulty entry. The next successful Staff reservation clears the notice.
+
+Remove an entry to restore its packaged default. New turns read overrides at reservation and interactive context and help read them at use. Hermes registers tool descriptions at startup, so reopen or reload an existing profile to refresh those descriptions. The optional file survives package updates. Unspecified entries follow the installed build. A different resource filename denotes a new version. Review its slots and copy applicable edits to the new filename before using it. Galère never rewrites the override or includes it in project backups.
+
 ### Editing a retry
 
 A Reviewer who returns `{}` gets a correction at `/status`. In **Workflow → Team → Conditional prompts**, select **reply status** to edit the sentence. Keep `{{choices}}` once. For example, after renaming `accept` to `verified`, the correction lists `verified` alongside the other results for that step. The slot contains result names only.
@@ -257,11 +336,11 @@ The same entries appear under `prompt_templates` in **workflow.yaml**. Use these
 
 Editing text does not grant [shell access](SETUP.md#how-ollama-runs), change command limits or relax reply validation. Both backends run locally. Keep credentials and private histories out of templates.
 
-**Standalone tasks** use a separate [installation system prompt](../galere/prompts/ollama-v1.md). To replace it, save a private UTF-8 file named `ollama-v1.md` beside the Galère database in the default Hermes profile’s `plugin-data/galere` directory. Use 1–32,000 characters with no slots. Keep the instructions for `answer` and the `ready` and `blocked` statuses. An invalid override stops reservation. Remove the override to restore the packaged default. Each `hermes galere-local` task captures this text on reservation, even with multiple projects. It has no project or shell access.
+**Standalone tasks** use a separate [installation system prompt](../galere/prompts/ollama-v1.md). To replace it, choose **Standalone Ollama** in **Settings → Services → Installation instructions** or save a private UTF-8 file named `ollama-v1.md` beside the Galère database in the default Hermes profile’s `plugin-data/galere` directory. Use 1–32,000 characters with no slots. Keep the instructions for `answer` and the `ready` and `blocked` statuses. An invalid override stops reservation. Remove the override to restore the packaged default. Each `hermes galere-local` task captures this text on reservation, even with multiple projects. It has no project or shell access.
 
 ### Upgrading an existing workflow
 
-Workflows in versions 1–6 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 7` in the same draft.
+Workflows in versions 1–8 and their accepted templates remain valid. Upgrading Galère leaves project Git untouched. [Review the workflow update](#merge-a-template-update), merge the new version into a draft and inspect local edits. **Save changes** adopts the result for this project. If an imported workflow has an already current base, copy the missing entries from the [installed template](../galere/templates/workflow.yaml) and set `version: 9` in the same draft.
 
 Version 2 added `prompt_templates.quiet_host`. Version 3 added editable corrections. Older workflows, started cards and reserved turns without these corrections use a [fixed compatibility resource](../galere/prompts/0.9/corrections.yaml). Older stores cannot reliably distinguish a prior finding from a diagnostic or reconstruct a failed check from prose alone. The retry uses the saved failure category and field path when available. It keeps the recovery instructions and any separately saved quiet-host continuation. It omits unclassified error text.
 
@@ -275,11 +354,13 @@ Version 6 added `reply_draft_delivery` under **Workflow → Team → Conditional
 
 Version 7 adds `delivery_recovery` for [rejected Developer turns](CONTRACTS.md#github-evidence). Older workflows use the [packaged guidance](../galere/prompts/recovery-v1.md) for this new condition. The tested commit IDs remain mandatory for recovered PRs even if you edit the wording.
 
+The earlier Staff drafts also used versions 7 and 8. Both remain readable by their template keys. Version 9 combines recovery with the editable manager instructions and approval follow-ups. Check local changes to `github_help_confirm` when merging. A reserved Manager keeps the earlier help. Workflows without manager entries keep the [archived manager wording](../galere/prompts/0.9/managers.yaml) until adoption.
+
 Before version 2, two builds of Galère 0.9.0 used identical workflows and signatures but supplied different CPU advice. A saved version 1 workflow or an old snapshot alone cannot distinguish them. Galère omits this extra advice when the evidence is missing. A pending turn whose saved reply contract already offers a quiet-host wait uses the archived 0.9 wording. Collection retains that fact for later turns of the same card generation. Previously collected turns have already discarded the contract. Galère does not infer instructions from private logs. These rules affect wording only.
 
 A card waiting for its first dispatch uses the saved instructions at dispatch. A started card retains its captured version across reloads, retries, conversations and pipeline transfers. A conversation uses only the instructions applicable to dialogue. Scheduled Workers and project Staff take their project text when a turn is reserved. A scheduled GitHub Manager keeps the reserved role, profile additions and Forum text even if you edit them before the model runs. Opening a separate chat uses the current settings.
 
-Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts.
+Installation Staff have separate Forum text in the installed package. Older Technician and Repair Service reservations saved their profile additions but omitted the packaged role and Forum instructions. Galère uses the archived Galère 0.9 role and Forum version 1 for those turns. It cannot reconstruct local changes to those packaged files that were never saved with the run. New reservations store both texts and the selected turn and tool guidance. The run configuration records the resource filename in `staff_resource`.
 
 ## Agents and jobs
 
@@ -373,6 +454,7 @@ These settings apply across projects and stay on this installation. Edit them in
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |
 | `cpu_temperature_c` | 0 | Wait when any available CPU sensor reaches or exceeds this temperature in °C. Zero disables the check. [Stats](SCHEDULES.md#activity-and-stats) still shows readings. |
 | `codex_allowance_percent` | 0 | [Pace Codex starts](SCHEDULES.md#machine-limits) against elapsed quota windows. Use a positive integer, including values above 100. Zero disables pacing. |
+| `codex_recheck_minutes` | 15 | Whole minutes between regular Codex usage checks, at least 1. Galère also checks when it expects quota to be available sooner. |
 | `retries` | 2 | Resends for a missing or invalid reply, 0–10. An explicit provider rejection stops the card immediately. |
 | `run_minutes` | 50 | Turn timeout, 1–1440 minutes. |
 | `miss_limit` | 6 | Misses that trigger repair, at least 2. |

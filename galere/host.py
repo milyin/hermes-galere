@@ -243,7 +243,9 @@ def _slug(label):
 
 def _saved_suffix(tx, project):
     suffix = tx.option("profile-suffix-" + project)
-    if suffix is not None and not re.fullmatch("[a-z0-9][a-z0-9_-]{0,53}", suffix):
+    if suffix is not None and (
+        not isinstance(suffix, str) or not re.fullmatch("[a-z0-9][a-z0-9_-]{0,53}", suffix)
+    ):
         raise Error("Invalid managed profile suffix")
     return suffix
 
@@ -272,7 +274,12 @@ def _project_suffix(tx, project):
 
 def owns_profile_name(tx, row):
     role, project, name = row["role"], row["project"], row["name"]
-    suffix = _saved_suffix(tx, project) if project else ""
+    # Invalid ownership must refuse access to this profile without preventing
+    # quota checks or refreshes for the other projects.
+    try:
+        suffix = _saved_suffix(tx, project) if project else ""
+    except Error:
+        return False
     return suffix is not None and name == profile_name(role, suffix)
 
 

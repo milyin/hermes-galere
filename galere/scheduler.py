@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,7 +20,9 @@ from croniter import croniter
 from . import (
     cards,
     ci,
+    codex,
     conflicts,
+    diagnostics,
     forum,
     issue_dependencies,
     logs,
@@ -30,8 +33,10 @@ from . import (
     prompts,
     protocol,
     queues,
+    quota,
     reassessment,
     runs,
+    staff_models,
     workspace,
 )
 from . import pipelines as flow
@@ -71,10 +76,13 @@ def slots(tx, project=None):
     return tx.one(query + " AND project=?", project)["used"]
 
 
-def slot_refusal(tx, proj, limits, *, keep_free=0):
-    if proj is not None and slots(tx, proj["id"]) + keep_free >= proj["config"]["slots"]:
+def slot_refusal(tx, proj, limits, *, keep_free=0, count_active=True):
+    def full(limit, project=None):
+        return keep_free + (slots(tx, project) if count_active else 0) >= limit
+
+    if proj is not None and full(proj["config"]["slots"], proj["id"]):
         return "slots"
-    if limits["global_slots"] and slots(tx) + keep_free >= limits["global_slots"]:
+    if limits["global_slots"] and full(limits["global_slots"]):
         return "global_slots"
     return ""
 
@@ -396,32 +404,259 @@ class QuietSample:
         return allowed, summary
 
 
-def quota_threshold(window, allowance, sampled_at, *, now=None):
-    """Percent of a Codex window available by this instant, or no usable limit."""
-    duration = window.get("minutes", 0) * 60
-    reset = window.get("resets_at")
-    at = sampled_at if now is None else now
-    if allowance and reset and reset - duration <= sampled_at <= at < reset:
-        return allowance * (at - (reset - duration)) / duration
-    return None
+def scheduled_project(tx, key):
+    """A project captured by the pulse may since have been paused or removed."""
+    return tx.one("SELECT * FROM projects WHERE id=? AND removed IS NULL AND paused=0", key)
 
 
-def quota_refusal(tx, limits, worker):
-    allowance = limits["codex_allowance_percent"]
-    if not allowance or not worker or worker.get("harness") != "codex":
+def planning_request(tx, proj, board=None):
+    """Pending reaction to new evidence, before Worker slots and quota admission."""
+    key = proj["id"]
+    cfg = proj["config"]
+    cursor = tx.option("planning-cursor-" + key, {})
+    latest = planning_evidence(tx, key)
+    if not latest or latest["seq"] <= cursor.get("seq", 0) or proj["paused"]:
         return None
-    # Manual starts and wake-ups share the pulse reading. Never reuse a
-    # previous window after reset or reach back across a failed poll.
-    sample = tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1")
-    if not sample:
+    job = next(
+        ((n, j) for n, j in cfg["schedules"].items() if j["enabled"] and j["assignment"] == "plan"),
+        None,
+    )
+    if not job:
         return None
-    for key, window in sample["metrics"].get("quotas", {}).get("codex", {}).items():
-        threshold = quota_threshold(window, allowance, sample["at"], now=tx.at)
-        if threshold is None:
+    name, spec = job
+    if planning_busy(tx, key):
+        return None
+    if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
+        return None
+    if board is None:
+        board = cards.board(tx, key)
+    # The last review already led to approval. Wait for the
+    # publication result before asking the Architect to assess it.
+    if latest["kind"] == "result.applied" and board.get(latest["card"], {}).get("phase") == "delivery":
+        return None
+    rows = board.values()
+    # Do not take the last available slots from a pending handoff,
+    # a final check, or an operator already waiting for a reply.
+    urgent = sum(r["eligible"] and (cards.tracking(r) or cards.reporting(r)) for r in rows)
+    urgent += tx.one(
+        """SELECT COUNT(DISTINCT m.card) AS total FROM messages m
+        JOIN sessions s ON s.id=m.session WHERE s.project=?""",
+        key,
+    )["total"]
+    if not any(
+        r["source"] and not r["hold"] and (not r["closed"] or latest["kind"] == "card.close") for r in rows
+    ):
+        return None
+    idle = not any(
+        r["eligible"] or r["run"] or (r["phase"] == "delivery" and not r["hold"] and not r["waiting"])
+        for r in rows
+    )
+    # Reconciliation can uncover work before the Manager admits its issues.
+    # Give that turn a chance to fill the queue before reacting to new evidence.
+    if idle and tx.one(
+        """SELECT 1 FROM runs WHERE project=? AND worker='GitHubManager'
+           AND handled=0 AND start<=? AND json_type(context,'$.forum') IS NULL""",
+        key,
+        latest["at"],
+    ):
+        return None
+    # Coalesce a burst of results. An active project gives productive work
+    # precedence, while a newly idle one can get a planning pass sooner.
+    if cursor and tx.at - cursor["at"] < (300 if idle else 1800):
+        return None
+    trigger = "idle" if idle else "evidence"
+    if not spec.get("on_" + trigger, True):
+        return None
+    return name, spec, trigger, latest["kind"], urgent
+
+
+def card_resources(tx, cfg, card, metrics, capacity):
+    root = (
+        workspace.card_root(tx, card["id"]) if card["snapshot"] else cfg.get("project_scratch_directory", "")
+    )
+    if root and (root not in capacity or capacity[root] is not None):
+        return root, dict(metrics, workspace_mib=capacity.get(root))
+    return root, metrics
+
+
+def worker_candidates(tx, proj, rows=None):
+    """Resolve the same ordered queue for dispatch and for shared quota priority.
+    Leave invalid work in order for dispatch to report or retire.
+    """
+    project, cfg = proj["id"], proj["config"]
+    if rows is None:
+        rows = cards.board(tx, project)
+    candidates = [
+        (r, None, None)
+        for r in rows.values()
+        if r["eligible"] or (r.get("quiet_host") and cards.available(r) and tx.at >= r["quiet_host"]["after"])
+    ]
+    candidates.sort(key=lambda i: (-i[0]["effective"], i[0]["position"], i[0]["created"], i[0]["id"]))
+    for msg in tx.all(
+        """SELECT m.*,s.worker,s.harness FROM messages m JOIN sessions s ON m.session=s.id
+                         WHERE s.project=? ORDER BY m.at DESC,m.rowid DESC""",
+        project,
+    ):
+        row = rows.get(msg["card"])
+        if row and row["hold"] == "controlled" and not row["run"]:
+            candidates.insert(0, (row, msg, msg["worker"]))
+    for card, message, override in candidates:
+        if tx.one("SELECT id FROM cleanup WHERE card=?", card["id"]):
             continue
-        used = 100 - window["remaining"]
-        if used >= threshold:
-            return dict(quota_window=key, used_percent=used, threshold_percent=round(threshold, 4))
+        snap = cards.live_position(card, cfg)
+        state = flow.step(snap) if snap else {}
+        name = override or state.get("worker")
+        workers = (snap or {}).get("workers", cfg["workers"])
+        worker = workers.get(name)
+        if message:
+            if not worker or worker["harness"] != message["harness"]:
+                worker = None
+        else:
+            access = (
+                "apply"
+                if library.has(state, "plan")
+                else "propose"
+                if library.has(state, "proposal")
+                else "assess"
+                if library.has(state, "assessment")
+                else None
+            )
+            if planning_busy(tx, project, access):
+                continue
+            if (library.has(state, "plan") and not card["acceptance"]) or (
+                library.has(state, "findings") and not cards.plan(tx, card).get("candidate")
+            ):
+                worker = None
+        yield card, message, snap, name, worker
+
+
+def schedule_busy(tx, project, name, job):
+    planning = job.get("assignment") == "plan"
+    if planning and planning_busy(tx, project):
+        return True
+    return bool(
+        tx.one(
+            """SELECT 1 FROM runs WHERE project=? AND handled=0
+           AND (job=? OR ((kind='staff' OR ?) AND worker=?)) LIMIT 1""",
+            project,
+            name,
+            bool(planning),
+            job["agent"],
+        )
+    )
+
+
+def due_codex_work(tx, proj):
+    # A deferred scan can become a Worker schedule during dispatch without
+    # changing its cron expression. Check the current selection under the lock.
+    cfg = proj["config"]
+    for timer in tx.all(
+        """SELECT job FROM schedules s WHERE project=? AND due<=? AND NOT EXISTS
+            (SELECT 1 FROM occurrences o WHERE o.project=s.project AND o.job=s.job AND o.at=s.due)""",
+        proj["id"],
+        tx.at,
+    ):
+        name = timer["job"]
+        job = cfg["schedules"].get(name)
+        if not job or job["agent"] in STAFF:
+            continue
+        if cfg["workers"][job["agent"]]["harness"] == "codex" and not schedule_busy(
+            tx, proj["id"], name, job
+        ):
+            return True
+    return False
+
+
+class WorkerPriority:
+    """Check account demand under the reservation lock using pre-probed resources."""
+
+    def __init__(self, store, metrics):
+        self.metrics = metrics
+        self.capacity = {root: free for _, root, _, free in workspace_readings(store)}
+
+    def pending(self, tx, limits, since):
+        # A Worker can finish or release its slot for verification in the same
+        # pulse. Include older reservations still waiting for a supervisor,
+        # but not failed launches or cancelled unclaimed reservations.
+        if tx.one(
+            """SELECT 1 FROM runs WHERE
+               ((project IN (SELECT id FROM projects) AND start>=? AND heartbeat IS NOT NULL)
+                OR (handled=0 AND heartbeat IS NULL AND cancel=''))
+               AND kind='worker' AND json_extract(config,'$.harness')='codex' LIMIT 1""",
+            since,
+        ):
+            return True
+        for proj in tx.all("SELECT id,config,paused FROM projects WHERE removed IS NULL AND paused=0"):
+            if due_codex_work(tx, proj):
+                return True
+            board = cards.board(tx, proj["id"])
+            cfg = proj["config"]
+            request = planning_request(tx, proj, board)
+            if request:
+                _, spec, _, _, urgent = request
+                # Active turns will finish, but the planner must still fit
+                # beside the slots reserved for urgent work.
+                if cfg["workers"][spec["agent"]]["harness"] == "codex" and not slot_refusal(
+                    tx, proj, limits, keep_free=urgent, count_active=False
+                ):
+                    return True
+            # Keep priority while waiting for a slot, including operator
+            # replies. A missing scratch disk or a quiet-host wait isn't ready.
+            for card, message, _, _, worker in worker_candidates(tx, proj, board):
+                if not worker or worker["harness"] != "codex" or not (message or card["eligible"]):
+                    continue
+                _, readings = card_resources(tx, cfg, card, self.metrics, self.capacity)
+                if not refusal(readings, limits):
+                    return True
+        return False
+
+
+@dataclass(frozen=True)
+class CodexCheck:
+    # Keep only numeric readings here, never account identifiers. Workers
+    # use the shared pulse reading, including during an operator wake-up.
+    sources: tuple[dict, ...] = ()
+    priority: WorkerPriority | None = None
+    fallback_to_sample: bool = True
+    scheduled_profile: staff_models.QuotaRoute | None = None
+
+
+WORKER_CODEX = CodexCheck()
+
+
+@dataclass(frozen=True)
+class StaffCheck:
+    route: staff_models.QuotaRoute
+    codex: CodexCheck | None
+
+
+@dataclass(frozen=True)
+class ForumRequest:
+    topic: str
+
+
+def quota_refusal(tx, limits, check=WORKER_CODEX):
+    allowance = limits["codex_allowance_percent"]
+    if not allowance:
+        return None
+    sample = quota.latest(tx)
+    # Starts during this dispatch have priority even on a machine-only pulse.
+    # A previous pulse's active Worker is not a waiting reservation.
+    since = max(sample.since if sample else tx.at, tx.option("pulse", 0))
+    measured = [w for raw in check.sources for w in quota.windows(raw, allowance, tx.at, tx.at)]
+    if not measured and check.fallback_to_sample and sample:
+        measured = list(quota.windows(sample.readings, allowance, sample.at, tx.at))
+    if window := quota.limiting_window(measured, allowance):
+        return dict(
+            reason="codex_quota",
+            quota_window=window.key,
+            used_percent=window.used,
+            threshold_percent=round(window.threshold, 4),
+            pickup_at=window.pickup(allowance),
+        )
+    # A newer Staff reading does not erase starts during the shared poll.
+    if measured and check.priority and check.priority.pending(tx, limits, since):
+        return dict(reason="codex_priority")
     return None
 
 
@@ -709,7 +944,9 @@ def _resume_scope(tx, row, run, result):
     snap = dict(row["snapshot"], active=saved["active"], state=saved["state"])
     cards.enter(tx, row, snap, approval=saved["proof"])
     if cards.current(row).get("operation") == "merge":
-        cards.change(tx, row, phase="blocked", reason="Confirm the approved scope before retrying.")
+        cards.change(
+            tx, row, phase="blocked", reason="The renewed review still lacks operator scope confirmation."
+        )
     cards.record_move(tx, row, previous, "approval.reviewed", run=run["id"])
 
 
@@ -839,15 +1076,13 @@ class Scheduler:
         self.github = github
         self.permission_build = permission_build
 
-    def sample(self, *, quotas=None):
+    def sample(self, *, quotas=None, quota_started_at=None):
         value = self.probe()
         if disks := workspace_disks(self.store):
             value["workspace_disks"] = disks
         with self.store.transaction() as tx:
-            if quotas:
-                value["quotas"] = quotas
-                # Preserve the expected spacing even if the operator changes the schedule.
-                value["poll_seconds"] = tx.option("cron", {}).get("minutes", 1) * 60
+            if quotas is not None:
+                quota.record(tx, value, quotas, quota_started_at, settings(tx))
             value["slots"] = {
                 r["id"]: slots(tx, r["id"]) for r in tx.all("SELECT id FROM projects WHERE removed IS NULL")
             }
@@ -924,10 +1159,23 @@ class Scheduler:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
             context["merge"] = merge
+        if staff:
+            agent["staff_resource"] = prompt_templates.STAFF_FILE
+            texts = prompt_templates.installation(self.store.root)
+            tx.clear(prompt_templates.STAFF_FILE)
+            if project:
+                context["installation_templates"] = {key: texts[key] for key in prompt_templates.SHARED}
+            else:
+                context["base_prompts"] = prompts.installation_instructions(name, texts)
+                context["installation_templates"] = {
+                    key: text
+                    for key, text in texts.items()
+                    if key not in ("Technician", "RepairService", "forum")
+                }
+                if review:
+                    agent["cron_prompt"] = prompts.repair_review(texts, review)
         if local:
             context["installation_templates"] = prompt_templates.local_instructions(self.store.root)
-        if not project and staff:
-            context["base_prompts"] = prompts.installation_instructions(name)
         if project:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.
@@ -1081,21 +1329,78 @@ class Scheduler:
         )
         return tx.run(run)
 
-    def _admit(self, tx, proj, metrics, *, job, staff=False):
+    def _schedule_admission(self, reserve, *, manual=False, deferred=None, compare_accounts=None):
+        """Only a ready Staff occurrence can ask for a provider check.
+
+        As in checked_transition, do external work without a transaction and
+        repeat the actual reservation with the result. A new selection cannot
+        reuse a previous reading or jump ahead of the Worker pass.
+        """
+        checked = None
+        metrics = self.probe()
+        for attempt in range(3):
+            with self.store.transaction("operator" if manual else "scheduler") as tx:
+                result = reserve(tx, metrics, checked)
+            if isinstance(result, ForumRequest):
+                self.deliver_forum(result.topic)
+                metrics = self.probe()
+                continue
+            if not isinstance(result, staff_models.QuotaRoute):
+                if result:
+                    self.launch(result)
+                return result["id"] if manual and result else None
+            if attempt == 2:
+                break
+            route = result
+            paced = route == deferred or staff_models.uses_codex(route)
+            if paced and not manual and deferred is None:
+                return route
+            report = staff_models.codex_quota(route) if paced else None
+            # Run now has no pulse to supply the CLI login. Compare the
+            # current reports without storing identity in the sample.
+            worker_quota = (
+                compare_accounts(report) if report and report.account and compare_accounts else None
+            )
+            metrics = self.probe()
+            check = None
+            if report:
+                same = report.same_account(worker_quota)
+                priority = WorkerPriority(self.store, metrics) if same is not False and not manual else None
+                # Hermes may report only the short window. Keep all valid
+                # limits on a confirmed match, including CLI-only windows.
+                sources = (report.windows, worker_quota.windows) if same else (report.windows,)
+                check = CodexCheck(
+                    sources,
+                    priority,
+                    fallback_to_sample=same is None,
+                    scheduled_profile=None if manual else route,
+                )
+            checked = StaffCheck(route, check)
+        if manual:
+            raise Error("The Staff provider changed during admission. Refresh and try again.")
+        # Leave a repeatedly edited timer due for the next pulse.
+        return None
+
+    def _admit(self, tx, proj, metrics, *, job, staff=False, check=None, scheduled=False):
         limits = settings(tx)
-        worker = None
+        project = proj["id"] if proj else ""
         if not staff:
             if reason := slot_refusal(tx, proj, limits):
                 return reason
             cfg = proj["config"]
-            worker = cfg["workers"][cfg["schedules"][job]["agent"]]
-        return self._resources(tx, proj["id"] if proj else "", metrics, limits, job=job, worker=worker)
+            if cfg["workers"][cfg["schedules"][job]["agent"]]["harness"] == "codex":
+                if scheduled and quota.deferred(tx, limits):
+                    return "codex_quota"
+                check = WORKER_CODEX
+        return self._resources(tx, project, metrics, limits, job=job, check=check)
 
-    def _resources(self, tx, project, metrics, limits, *, card=None, job=None, worker=None):
+    def _resources(self, tx, project, metrics, limits, *, card=None, job=None, check=None):
         why = refusal(metrics, limits)
-        if not why and (quota := quota_refusal(tx, limits, worker)):
-            why = "codex_quota"
-            metrics = {**metrics, **quota}
+        if not why and check and (denied := quota_refusal(tx, limits, check)):
+            why = denied.pop("reason")
+            if why == "codex_quota" and check.scheduled_profile:
+                quota.defer_profile(tx, project, check.scheduled_profile, limits, denied["pickup_at"])
+            metrics = {**metrics, **denied}
         if why:
             # Keep full sensor histories in samples and just the peak in the event.
             metrics = metrics.copy()
@@ -1166,12 +1471,11 @@ class Scheduler:
         metrics = self.probe()
         capacity = {root: free for _, root, _, free in workspace_readings(self.store, project)}
         refused = set()
-        codex_waiting = False
         with self.store.transaction() as tx:
-            proj = tx.project(project)
-            cfg = proj["config"]
-            if proj["paused"] or tx.option("cron", {}).get("enabled") is False:
+            proj = scheduled_project(tx, project)
+            if not proj or tx.option("cron", {}).get("enabled") is False:
                 return None
+            cfg = proj["config"]
             pending = cards.settle(
                 tx,
                 project,
@@ -1188,72 +1492,34 @@ class Scheduler:
                     return queues.reserve(tx, proj, card)
             if slot_refusal(tx, proj, limits):
                 return None
-            rows = cards.board(tx, project)
-            candidates = [
-                (r, None, None)
-                for r in rows.values()
-                if r["eligible"]
-                or (r.get("quiet_host") and cards.available(r) and tx.at >= r["quiet_host"]["after"])
-            ]
-            candidates.sort(key=lambda i: (-i[0]["effective"], i[0]["position"], i[0]["created"], i[0]["id"]))
-            for msg in tx.all(
-                """SELECT m.*,s.worker,s.harness FROM messages m JOIN sessions s ON m.session=s.id
-                                 WHERE s.project=? ORDER BY m.at DESC,m.rowid DESC""",
-                project,
-            ):
-                row = rows.get(msg["card"])
-                if row and row["hold"] == "controlled" and not row["run"]:
-                    candidates.insert(0, (row, msg, msg["worker"]))
-            for card, message, override in candidates:
-                if tx.one("SELECT id FROM cleanup WHERE card=?", card["id"]):
-                    continue
-                snap = cards.live_position(card, cfg)
-                state = flow.step(snap) if snap else {}
-                name = override or state.get("worker")
-                workers = (snap or {}).get("workers", cfg["workers"])
-                if message and workers.get(name, {}).get("harness") != message["harness"]:
+            codex_waiting = quota.deferred(tx, limits)
+            for card, message, snap, name, worker in worker_candidates(tx, proj):
+                if message and not worker:
                     tx.execute("DELETE FROM messages WHERE id=?", message["id"])
                     tx.event("session.unavailable", project, card=card["id"], worker=name)
                     continue
-                access = (
-                    "apply"
-                    if library.has(state, "plan")
-                    else "propose"
-                    if library.has(state, "proposal")
-                    else "assess"
-                    if library.has(state, "assessment")
-                    else None
-                )
-                if not override and planning_busy(tx, project, access):
-                    continue
-                invalid = (
-                    name not in workers
-                    or (library.has(state, "plan") and not card["acceptance"])
-                    or (library.has(state, "findings") and not cards.plan(tx, card).get("candidate"))
-                )
-                if not override and invalid:
+                if not worker:
                     position = " / ".join(filter(None, (card["active_pipeline"], card["node"])))
                     reason = f"Unavailable Worker or incompatible pipeline at {position}"
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
                     incident(tx, {"project": project, "card": card["id"]}, reason)
                     continue
-                if not override and self._loop(tx, project, card):
-                    continue
-                root = (
-                    workspace.card_root(tx, card["id"])
-                    if card["snapshot"]
-                    else cfg.get("project_scratch_directory", "")
-                )
-                if root in refused:
-                    continue
-                readings = metrics
-                if root and (root not in capacity or capacity[root] is not None):
-                    readings = dict(metrics, workspace_mib=capacity.get(root))
-                worker = workers[name]
                 if codex_waiting and worker["harness"] == "codex":
                     continue
-                reason = self._resources(tx, project, readings, limits, card=card, worker=worker)
+                if not message and self._loop(tx, project, card):
+                    continue
+                root, readings = card_resources(tx, cfg, card, metrics, capacity)
+                if root in refused:
+                    continue
+                reason = self._resources(
+                    tx,
+                    project,
+                    readings,
+                    limits,
+                    card=card,
+                    check=WORKER_CODEX if worker["harness"] == "codex" else None,
+                )
                 if reason == "codex_quota":
                     codex_waiting = True
                     continue
@@ -1295,29 +1561,74 @@ class Scheduler:
                 return self._reserve(tx, project, name, card=card, message=message)
         return None
 
-    def _occurrence(self, tx, project, name, job, due, metrics, *, missed=False, trigger="schedule"):
+    def _automatic(self, tx, project, name, **kwargs):
+        """Refuse a broken Staff policy locally without aborting the scheduler pulse."""
+        try:
+            return self._reserve(tx, project, name, **kwargs)
+        except prompt_templates.InvalidOverride as exc:
+            if kwargs.get("trigger") == "manual":
+                raise
+            tx.notice(prompt_templates.STAFF_FILE, "configuration", str(exc))
+            return None
+
+    def _occurrence(
+        self,
+        tx,
+        project,
+        name,
+        job,
+        due,
+        metrics,
+        *,
+        missed=False,
+        trigger="schedule",
+        checked=None,
+        deferred=None,
+    ):
         reason = "missed" if missed else ""
         agent = job["agent"]
         proj = tx.project(project) if project else None
-        planning = job.get("assignment") == "plan"
         if tx.option("cron", {}).get("enabled") is False or (proj and proj["paused"]):
             reason = "paused"
-        if not reason and planning and planning_busy(tx, project):
-            reason = "running"
-        if not reason and tx.one(
-            """SELECT id FROM runs WHERE project=? AND handled=0
-                                    AND (job=? OR ((kind='staff' OR ?) AND worker=?))""",
-            project,
-            name,
-            bool(planning),
-            agent,
-        ):
+        if not reason and schedule_busy(tx, project, name, job):
             reason = "running"
         if not reason:
-            reason = self._admit(tx, proj, metrics, job=name, staff=agent in STAFF)
+            check = None
+            if agent in STAFF:
+                limits = settings(tx)
+                ready = not refusal(metrics, limits)
+                if ready and trigger == "schedule":
+                    # A reply may have arrived after the first delivery pass,
+                    # including while Hermes was checking this profile.
+                    for case in forum.pending(tx):
+                        if case["project"] == project and case["member"] == agent:
+                            return ForumRequest(case["topic"])
+                if ready and limits["codex_allowance_percent"]:
+                    cfg = proj["config"] if proj else limits
+                    route = staff_models.quota_route(tx, project, agent, cfg["staff"][agent]["provider"])
+                    if route == deferred and quota.profile_deferred(tx, project, route, limits):
+                        reason = "codex_quota"
+                    elif not checked or checked.route != route:
+                        return route
+                    else:
+                        check = checked.codex
+            if not reason:
+                reason = self._admit(
+                    tx,
+                    proj,
+                    metrics,
+                    job=name,
+                    staff=agent in STAFF,
+                    check=check,
+                    scheduled=trigger == "schedule",
+                )
         run = None
         if not reason:
-            run = self._reserve(tx, project, agent, job=name, due=due, prompt=job["prompt"], trigger=trigger)
+            run = self._automatic(
+                tx, project, agent, job=name, due=due, prompt=job["prompt"], trigger=trigger
+            )
+            if run is None:
+                reason = prompt_templates.STAFF_FILE
         tx.execute(
             "INSERT INTO occurrences VALUES(?,?,?,?,?,?)",
             project,
@@ -1376,49 +1687,101 @@ class Scheduler:
                 return
         workspace.clean(self.store)
 
-    def timers(self, *, checked_at=None):
+    def start_work(self, *, checked_at=None, worker_quota=None):
         pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
             # Hermes can tick just before a minute boundary. Allow one poll
             # interval and a little CLI startup time, measured at pulse entry.
             interval = tx.option("cron", {}).get("minutes", 1) * 60
-            cutoff = (tx.at if checked_at is None else checked_at) - interval - 15
-            timers = tx.all("SELECT * FROM schedules WHERE due<=? ORDER BY due,project,job", tx.at)
-        for timer in timers:
-            project, name = timer["project"], timer["job"]
-            metrics = self.probe()
-            with self.store.transaction() as tx:
-                if not tx.one(
-                    "SELECT * FROM schedules WHERE project=? AND job=? AND due=?", project, name, timer["due"]
-                ):
-                    continue
-                job = (
-                    tx.project(project)["config"]["schedules"][name]
-                    if project
-                    else settings(tx)["technician"]
-                )
-                due = timer["due"]
-                # A long outage must not delay the first healthy pulse.
-                # Summarize very old gaps and never replay a missed occurrence.
-                if due < tx.at - 86400:
-                    tx.event("schedule.gap", project, job=name, start=due, finish=tx.at - 86400)
-                    due = next_due(job["cron"], tx.at - 86400)
-                iterator = croniter(job["cron"], datetime.fromtimestamp(due, timezone.utc))
-                run = None
-                while due <= tx.at:
-                    following = iterator.get_next(float)
-                    if not tx.one(
-                        "SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", project, name, due
-                    ):
-                        # Even within the tolerance, never reserve an old run
-                        # when a more recent occurrence is already due.
-                        missed = following <= tx.at or due < cutoff
-                        run = self._occurrence(tx, project, name, job, due, metrics, missed=missed)
-                    due = following
-                tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
-            if run:
-                self.launch(run)
+            checked_at = tx.at if checked_at is None else checked_at
+            cutoff = checked_at - interval - 15
+            scheduled = tx.all("SELECT * FROM schedules WHERE due<=? ORDER BY due,project,job", tx.at)
+        # A routine scan must not repeatedly take the same profile from a
+        # queued conversation. Recovery likewise gets the first available turn.
+        diagnostics.step("Deliver outstanding Forum mentions")
+        self.deliver_forum()
+        self.review_repairs()
+        background = []
+        for timer in scheduled:
+            if route := self._timer(timer, cutoff):
+                background.append((timer, route))
         self.plan_changes()
+        diagnostics.step("Dispatch eligible work")
+        self.dispatch()
+        # A routine scan shares the account across projects. Give ordinary
+        # dispatch first use of the reading, regardless of cron or project order.
+        # The managed Hermes pulse has a 100 s timeout. Start optional profile
+        # reads only in its first minute, leaving time for an in-flight call
+        # and health checks. Unread timers remain due, oldest first.
+        deadline = checked_at + 60
+
+        def compare_accounts(profile):
+            # A machine-only pulse has no account identity. Only compare live
+            # accounts if the profile could start, once for this group of scans.
+            nonlocal worker_quota
+            if worker_quota is None:
+                with self.store.transaction(read=True) as tx:
+                    allowance = settings(tx)["codex_allowance_percent"]
+                    if any(w.blocked for w in quota.windows(profile.windows, allowance, tx.at, tx.at)):
+                        return None
+                worker_quota = codex.quota(self.store)
+            return worker_quota
+
+        for timer, route in background:
+            if self.store.now() >= deadline:
+                break
+            self._timer(timer, cutoff, deferred=route, compare_accounts=compare_accounts)
+        self.health(checked_at=checked_at)
+
+    def _timer(self, timer, cutoff, *, deferred=None, compare_accounts=None):
+        project, name = timer["project"], timer["job"]
+
+        def reserve(tx, metrics, checked):
+            if not tx.one(
+                "SELECT * FROM schedules WHERE project=? AND job=? AND due=?", project, name, timer["due"]
+            ):
+                return
+            job = tx.project(project)["config"]["schedules"][name] if project else settings(tx)["technician"]
+            due = timer["due"]
+            # A long outage must not delay the first healthy pulse.
+            # Summarize very old gaps and never replay a missed occurrence.
+            gap = due < tx.at - 86400
+            if gap:
+                due = next_due(job["cron"], tx.at - 86400)
+            iterator = croniter(job["cron"], datetime.fromtimestamp(due, timezone.utc))
+            run = None
+            while due <= tx.at:
+                following = iterator.get_next(float)
+                if not tx.one(
+                    "SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", project, name, due
+                ):
+                    # Even within the tolerance, never reserve an old run
+                    # when a more recent occurrence is already due.
+                    missed = following <= tx.at or due < cutoff
+                    run = self._occurrence(
+                        tx,
+                        project,
+                        name,
+                        job,
+                        due,
+                        metrics,
+                        missed=missed,
+                        checked=checked,
+                        deferred=deferred,
+                    )
+                    if isinstance(run, (staff_models.QuotaRoute, ForumRequest)):
+                        # The newest occurrence stays due until it has a
+                        # decision. Earlier misses are already recorded.
+                        break
+                due = following
+            if gap:
+                tx.event("schedule.gap", project, job=name, start=timer["due"], finish=tx.at - 86400)
+            if due != timer["due"]:
+                tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
+                timer["due"] = due
+            return run
+
+        return self._schedule_admission(reserve, deferred=deferred, compare_accounts=compare_accounts)
 
     def plan_changes(self):
         """One enabled Architect job per project reacts to new evidence within normal limits."""
@@ -1432,93 +1795,40 @@ class Scheduler:
                     continue
             metrics = self.probe()
             with self.store.transaction() as tx:
-                proj = tx.project(key)
-                cfg = proj["config"]
-                cursor = tx.option("planning-cursor-" + key, {})
-                latest = planning_evidence(tx, key)
-                if not latest or latest["seq"] <= cursor.get("seq", 0) or proj["paused"]:
-                    continue
-                job = next(
-                    (
-                        (n, j)
-                        for n, j in cfg["schedules"].items()
-                        if j["enabled"] and j["assignment"] == "plan"
-                    ),
-                    None,
-                )
+                proj = scheduled_project(tx, key)
                 limits = settings(tx)
-                if not job or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
+                if not proj or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
                     continue
-                name, spec = job
-                if quota_refusal(tx, limits, cfg["workers"][spec["agent"]]) or planning_busy(tx, key):
+                request = planning_request(tx, proj)
+                if not request:
                     continue
-                if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
-                    continue
-                board = cards.board(tx, key)
-                # The last review already led to approval. Wait for the
-                # publication result before asking the Architect to assess it.
-                if (
-                    latest["kind"] == "result.applied"
-                    and board.get(latest["card"], {}).get("phase") == "delivery"
-                ):
-                    continue
-                rows = board.values()
-                # Do not take the last available slots from a pending handoff,
-                # a final check, or an operator already waiting for a reply.
-                urgent = sum(r["eligible"] and (cards.tracking(r) or cards.reporting(r)) for r in rows)
-                urgent += tx.one(
-                    """SELECT COUNT(DISTINCT m.card) AS total FROM messages m
-                    JOIN sessions s ON s.id=m.session WHERE s.project=?""",
-                    key,
-                )["total"]
+                name, spec, trigger, source, urgent = request
                 if urgent and slot_refusal(tx, proj, limits, keep_free=urgent):
                     continue
-                if not any(
-                    r["source"] and not r["hold"] and (not r["closed"] or latest["kind"] == "card.close")
-                    for r in rows
+                if proj["config"]["workers"][spec["agent"]]["harness"] == "codex" and (
+                    quota.deferred(tx, limits) or quota_refusal(tx, limits)
                 ):
-                    continue
-                idle = not any(
-                    r["eligible"]
-                    or r["run"]
-                    or (r["phase"] == "delivery" and not r["hold"] and not r["waiting"])
-                    for r in rows
-                )
-                # Reconciliation can uncover work before the Manager admits its issues.
-                # Give that turn a chance to fill the queue before reacting to new evidence.
-                if idle and tx.one(
-                    """SELECT 1 FROM runs WHERE project=? AND worker='GitHubManager'
-                       AND handled=0 AND start<=? AND json_type(context,'$.forum') IS NULL""",
-                    key,
-                    latest["at"],
-                ):
-                    continue
-                # Coalesce a burst of results. An active project gives productive work
-                # precedence, while a newly idle one can get a planning pass sooner.
-                if cursor and tx.at - cursor["at"] < (300 if idle else 1800):
-                    continue
-                trigger = "idle" if idle else "evidence"
-                if not spec.get("on_" + trigger, True):
                     continue
                 run = self._occurrence(tx, key, name, spec, tx.at, metrics, trigger=trigger)
                 if run:
-                    tx.event("plan.triggered", key, run=run["id"], reason=trigger, source=latest["kind"])
+                    tx.event("plan.triggered", key, run=run["id"], reason=trigger, source=source)
             if run:
                 self.launch(run)
 
     def now(self, project, name):
         pause_invalid_scratch(self.store, project)
-        metrics = self.probe()
-        with self.store.transaction("operator") as tx:
+
+        def reserve(tx, metrics, checked):
             job = tx.project(project)["config"]["schedules"].get(name)
             if not job:
                 raise Error("Choose a schedule listed in this project. Refresh Schedules if it was renamed.")
             if tx.one("SELECT * FROM occurrences WHERE project=? AND job=? AND at=?", project, name, tx.at):
                 raise Error("This occurrence has already been processed")
-            run = self._occurrence(tx, project, name, job, tx.at, metrics, trigger="manual")
-        if run:
-            self.launch(run)
-        return run and run["id"]
+            return self._occurrence(tx, project, name, job, tx.at, metrics, trigger="manual", checked=checked)
+
+        return self._schedule_admission(
+            reserve, manual=True, compare_accounts=lambda _: codex.quota(self.store)
+        )
 
     def launch(self, run):
         try:
@@ -1935,7 +2245,7 @@ class Scheduler:
                     incident(tx, run, "Cannot verify Worker ownership")
             self.collect(run["request"])
 
-    def health(self):
+    def health(self, *, checked_at=None):
         with self.store.transaction() as tx:
             limits = settings(tx)
             queues.check_blocked(tx)
@@ -1943,12 +2253,24 @@ class Scheduler:
                 "DELETE FROM options WHERE name GLOB 'merge-proposal-*' AND json_extract(settings,'$.at')<=?",
                 tx.at - 86400,
             )
-            cursor = max(tx.at - limits["miss_minutes"] * 60, tx.option("counted-through", 0))
-            count = tx.one(
-                """SELECT count(*) AS n FROM occurrences WHERE at>? AND
-                 ((outcome='skipped' AND reason NOT IN ('paused','codex_quota')) OR outcome='failed')""",
+            # A slow launch can span several windows. Check the peak in any
+            # one window since pulse entry without combining distant misses.
+            since = tx.at if checked_at is None else checked_at
+            window = limits["miss_minutes"] * 60
+            cursor = max(since - window, tx.option("counted-through", 0))
+            count = 0
+            recent = deque()
+            for hit in tx.execute(
+                """SELECT at FROM occurrences WHERE at>? AND at<=? AND
+                   ((outcome='skipped' AND reason NOT IN ('paused','codex_quota','codex_priority'))
+                    OR outcome='failed') ORDER BY at""",
                 cursor,
-            )["n"]
+                tx.at,
+            ):
+                while recent and recent[0] <= hit["at"] - window:
+                    recent.popleft()
+                recent.append(hit["at"])
+                count = max(count, len(recent))
             if count >= limits["miss_limit"]:
                 incident(tx, None, f"{count} missed or failed occurrences across services", repair=True)
                 tx.set_option("counted-through", tx.at)
@@ -1987,7 +2309,12 @@ class Scheduler:
                 job = "Forum · " + role
                 if self._admit(tx, proj, metrics, job=job, staff=True) or not forum.can_start(tx, case):
                     continue
-                run = self._reserve(tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case)
+                run = self._automatic(
+                    tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case
+                )
+                if run is None:
+                    # All Staff use this same installation resource. Leave posts unclaimed.
+                    break
                 forum.claim(tx, case, run)
                 selected.add((project, role))
                 launches.append(run)
@@ -2018,8 +2345,6 @@ class Scheduler:
         self.reconcile()
         if timers:
             self.relieve_disk_pressure()
-            self.timers()
-            self.health()
-            self.deliver_forum()
-            self.review_repairs()
-        self.dispatch()
+            self.start_work()
+        else:
+            self.dispatch()

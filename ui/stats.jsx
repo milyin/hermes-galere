@@ -58,6 +58,7 @@ const titles = {
   quota_window: 'Codex window',
   used_percent: 'Quota used (%)',
   threshold_percent: 'Allowed so far (%)',
+  pickup_at: 'Expected pickup',
   cpu_percent: 'CPU usage (%)',
   hottest_cpu_c: 'Hottest CPU sensor (°C)',
   temperature_limit_c: 'CPU temperature limit (°C)',
@@ -67,6 +68,7 @@ const titles = {
 }
 function reasonLabel(reason) {
   if (reason === 'codex_quota') return 'Codex quota allowance reached'
+  if (reason === 'codex_priority') return 'Codex Workers had priority'
   if (reason === 'workspace_disk') return 'Low free space on the project scratch disk'
   if (reason === 'workspace_unavailable') return 'Project scratch directory unavailable'
   return reason === 'cpu' ? 'CPU' : String(reason)
@@ -102,10 +104,11 @@ function taskHint(card, report, disk) {
   return lines.join('\n')
 }
 
-function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe, lines }) {
+function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe, lines, forecast }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
-  const x = (at) => ((at - stats.start) * 1000) / span
+  const width = forecast ? 660 : 1000
+  const x = (at) => ((at - stats.start) * width) / span
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
   const height = 46
   const y = (v) => 40 - (35 * (v - min)) / (scale - min)
@@ -141,7 +144,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
         />
       )
     })
-  }, [areas, lines, color, caption, points, stats.start, span, min, scale])
+  }, [areas, lines, color, caption, points, stats.start, span, min, scale, width])
   const cursor = selected == null ? -1 : Math.min(points.length - 1, selected)
   const last = points[cursor] || points.at(-1)
   const reading = describe
@@ -157,7 +160,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
   const point = (e) => {
     if (!points.length) return
     const rect = e.currentTarget.getBoundingClientRect()
-    const at = stats.start + ((e.clientX - rect.x) * span) / rect.width
+    const at = stats.start + ((e.clientX - rect.x) * span * 1000) / (rect.width * width)
     let best = 0
     for (let i = 1; i < points.length; i++) {
       if (Math.abs(points[i][0] - at) < Math.abs(points[best][0] - at)) best = i
@@ -165,10 +168,17 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
     select(best)
   }
   return (
-    <div className="gl-axis-row">
+    <div className={forecast ? 'gl-axis-row gl-quota-forecast' : 'gl-axis-row'}>
       <div>
         <b>{caption}</b>
         <p>{lines && !describe ? 'Max ' + reading : reading}</p>
+        {forecast && (
+          <div className="gl-pickup-time">
+            <small>Expected pickup</small>
+            <b>{forecast.label}</b>
+            <small>{forecast.check}</small>
+          </div>
+        )}
       </div>
       <div
         className={lines ? 'gl-track gl-sensor-track' : 'gl-track'}
@@ -177,7 +187,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
               role: 'slider',
               tabIndex: 0,
               'aria-label': caption + ' readings',
-              'aria-description': limit ? 'Current limit ' + limit : undefined,
+              'aria-description': forecast ? 'Expected pickup ' + forecast.label : limit ? 'Current limit ' + limit : undefined,
               'aria-valuemin': 1,
               'aria-valuemax': points.length,
               'aria-valuenow': cursor < 0 ? points.length : cursor + 1,
@@ -222,7 +232,17 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
             />
           )}
           {paths}
+          {forecast && (
+            <QuotaProjection forecast={forecast} left={width} height={height} y={y} color={color} />
+          )}
         </svg>
+        {forecast && (
+          <div aria-hidden="true" className="gl-projection-axis">
+            <span>−{interval(span)}</span>
+            <span style={{ left: pct(width / 10) }}>Now</span>
+            <span>+{interval(forecast.span)}</span>
+          </div>
+        )}
         {limit && (
           <span className="gl-chart-limit" aria-hidden="true" style={{ top: pct((limitY * 100) / height) }}>
             {limit}
@@ -248,6 +268,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
               {text}
             </span>
           ))}
+          {forecast && <span><i className="gl-pickup-key" />Expected pickup · in {age(forecast.wait)}</span>}
         </div>
       )}
     </div>
@@ -435,9 +456,53 @@ function TokenChart({ stats, color }) {
   )
 }
 
+const pickupTime = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit',
+})
+
+function quotaForecast(stats, key, window, allowance) {
+  const schedule = stats.codex_schedule
+  if (!allowance || schedule?.quota_window !== key || schedule.pickup_at <= stats.now) return
+  const wait = schedule.pickup_at - stats.now
+  // Give the projection its own labelled scale. A week-long wait should
+  // leave the past 15 minutes legible, with no invented history samples.
+  const span = [300, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 345600, 604800]
+    .find((seconds) => seconds >= wait * 1.05) ?? Math.ceil(wait * 1.05 / 86400) * 86400
+  const label = pickupTime.format(schedule.pickup_at * 1000)
+  const check = schedule.next_check_at <= stats.now ? 'Recheck due' : 'Next check ' + format(schedule.next_check_at)
+  const duration = window?.minutes * 60
+  const reset = window?.resets_at - stats.now
+  const allowed = (seconds) => allowance * (1 + (seconds - reset) / duration)
+  const projection = window?.threshold != null && reset > 0
+    ? { used: 100 - window.remaining, end: Math.min(reset, span), allowed }
+    : null
+  return { wait, span, label, check, projection }
+}
+
+function QuotaProjection({ forecast, left, height, y, color }) {
+  const { span, wait, projection } = forecast
+  const x = (seconds) => left + (seconds * (1000 - left)) / span
+  const bar = x(wait)
+  return (
+    <g>
+      <rect x={left} y="0" width={1000 - left} height={height} fill="var(--tint)" />
+      {projection && (
+        <g strokeWidth="1.5" strokeDasharray="3 4">
+          <line x1={left} x2={x(projection.end)} y1={y(projection.used)} y2={y(projection.used)}
+            stroke={color} vectorEffect="non-scaling-stroke" />
+          <line x1={left} x2={x(projection.end)} y1={y(projection.allowed(0))} y2={y(projection.allowed(projection.end))}
+            stroke="var(--gl-red)" vectorEffect="non-scaling-stroke" />
+        </g>
+      )}
+      <line className="gl-pickup-bar" x1={bar} x2={bar} y1="0" y2={height}
+        stroke="var(--accent)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+    </g>
+  )
+}
+
 function QuotaCharts({ stats, allowance, pollMinutes }) {
   const samples = stats.samples
-  if (!samples.some((s) => s.quotas?.codex)) return null
+  if (!stats.codex_schedule && !samples.some((s) => s.quotas?.codex)) return null
   return (
     <>
       <div className="gl-group">
@@ -445,11 +510,13 @@ function QuotaCharts({ stats, allowance, pollMinutes }) {
       </div>
       {['primary', 'secondary'].map((key) => {
         const points = []
-        let minutes, reset
+        let minutes, reset, latest
         let max = 100
         let missing = false
         for (const sample of samples) {
+          if (!sample.quotas?.codex) continue // A machine-only tick between quota polls.
           const window = sample.quotas?.codex?.[key]
+          latest = window
           if (window?.remaining == null) {
             missing = true
             continue
@@ -464,16 +531,20 @@ function QuotaCharts({ stats, allowance, pollMinutes }) {
           minutes = window.minutes
           missing = false
         }
-        if (!points.length && key === 'secondary') return null
+        const forecast = quotaForecast(stats, key, latest, allowance)
+        if (!points.length && key === 'secondary' && !forecast) return null
         const duration = minutes && interval(minutes * 60)
         const color = key === 'primary' ? 'var(--gl-blue)' : 'var(--gl-green)'
         const paced = allowance > 0 && points.length > 0
+        const projected = forecast?.projection
+        if (projected) max = Math.max(max, projected.allowed(projected.end))
         return (
           <Chart
             key={key}
             stats={stats}
             points={points}
             caption={'Codex ' + key + (duration ? ' · ' + duration : '')}
+            forecast={forecast}
             unit="%"
             color={color}
             max={max}
@@ -867,6 +938,8 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup, 
             Colors stack when agents overlap. Runs without reports are omitted. Codex percentages
             show the quota left in each account window. With an allowance in Settings → System,
             compare usage with the dashed red line showing how much is allowed so far.
+            While waiting, the shaded area has its own time scale starting now. The vertical bar
+            marks the expected pickup across all windows if usage stays unchanged. Each check can move it.
           </p>
           <p>
             Machine charts show the latest value in the interval. Dashed red lines start with the current
@@ -1052,7 +1125,10 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project, run
               <Pairs
                 items={Object.entries(selected.details || { reason: selected.reason, job: selected.job })
                   .filter(([, v]) => v != null)
-                  .map(([k, v]) => [titles[k] || k, k === 'reason' ? reasonLabel(v) : String(v)])}
+                  .map(([k, v]) => [
+                    titles[k] || k,
+                    k === 'reason' ? reasonLabel(v) : k === 'pickup_at' ? pickupTime.format(v * 1000) : String(v),
+                  ])}
               />
             )}
           </div>

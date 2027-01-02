@@ -31,6 +31,7 @@ import { projectOptions } from './lists'
 import { Cron, Team, validName } from './configuration'
 import { useDocument, SaveBar } from './document-draft'
 import { YamlEditor } from './yaml-editor'
+import { InstallationInstructions } from './instruction-preview'
 import { Updates } from './updates'
 import { Prerequisites, ProjectChecks, projectReady } from './prerequisites'
 import {
@@ -65,7 +66,7 @@ const globalTabs = ['System', 'Services', 'GitHub', 'Repairs', 'Updates', 'Devel
 export function Settings() {
   const { state, selection, destination, guard, defaultProfile } = useApp()
   const [section, show] = useState(
-    destination?.repair ? 'Repairs' : globalTabs.includes(destination) ? destination : 'System',
+    destination?.repair ? 'Repairs' : destination?.instruction ? 'Services' : globalTabs.includes(destination) ? destination : 'System',
   )
   const scope =
     section === 'Repairs' && !defaultProfile
@@ -88,7 +89,12 @@ export function Settings() {
           <Limits />
         </>
       )}
-      {section === 'Services' && <Team installation />}
+      {section === 'Services' && (
+        <>
+          <Team installation />
+          {defaultProfile && <InstallationInstructions destination={destination?.instruction} />}
+        </>
+      )}
       {section === 'GitHub' && <GitHubSettings />}
       {section === 'Repairs' && (
         <>
@@ -1077,7 +1083,13 @@ const limits = {
     'Codex quota allowance (%)',
     0,
     null,
-    'At 100%, Codex Workers can start when usage is below the elapsed share of each quota window. Higher values allow faster use. Windows without timing data are skipped.',
+    'Workers get priority over routine Staff checks on the same Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off.',
+  ],
+  codex_recheck_minutes: [
+    'Codex quota recheck (minutes)',
+    1,
+    null,
+    'Refresh usage every 15 minutes by default. If quota is expected sooner, Galère checks on the first scheduler pass at or after that time. See Stats for the expected pickup.',
   ],
   retries: [
     'Resend attempts',
@@ -1090,7 +1102,7 @@ const limits = {
     'Misses before repair',
     2,
     null,
-    'Skipped or failed jobs across services. Pauses and Codex quota waits are excluded.',
+    'Skipped or failed jobs across services. Pauses and waits for Codex quota or Worker priority are excluded.',
   ],
   miss_minutes: [
     'Count misses over (minutes)',
@@ -1189,7 +1201,8 @@ function Limits() {
           <p>Set a resource threshold to zero to disable that check. See Stats for machine readings.</p>
         </div>
         {fields('global_slots', 'memory_mib', 'disk_mib')}
-        {fields('cpu_percent', 'cpu_temperature_c', 'codex_allowance_percent')}
+        {fields('cpu_percent', 'cpu_temperature_c')}
+        {fields('codex_allowance_percent', 'codex_recheck_minutes')}
         <h4>Recovery</h4>
         {fields('retries', 'run_minutes', 'miss_limit', 'miss_minutes')}
         {value.run_minutes > 55 && (

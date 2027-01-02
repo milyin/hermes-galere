@@ -6,6 +6,7 @@ import subprocess
 from urllib.parse import quote
 
 from . import activation, forum, github, host, logs
+from .prompt_templates import FollowUp
 from .repairs import _field, _git, _record, _require_current, saved_patch
 from .store import Error, encode
 
@@ -21,7 +22,7 @@ def _target(tx, project):
     for repo in cfg["resources"]:
         if repo["name"].casefold() == REPOSITORY.casefold():
             return repo["branch"], cfg["apps"][repo["app"]]
-    raise Error(f"Choose a project configured for {REPOSITORY}")
+    raise FollowUp("repair_project", f"This project is not configured for {REPOSITORY}.")
 
 
 def checkout(store, project, path):
@@ -33,9 +34,7 @@ def checkout(store, project, path):
         _git(path, "reset", "--hard", "FETCH_HEAD")
         return dict(repository=REPOSITORY, branch=branch, baseline=_git(path, "rev-parse", "HEAD"))
     except (OSError, subprocess.SubprocessError, Error) as exc:
-        raise Error(
-            "Could not fetch the configured public Hermes branch. Check connectivity and retry."
-        ) from exc
+        raise FollowUp("repair_fetch", "Could not fetch the configured public Hermes branch.") from exc
 
 
 def _private(text):
@@ -45,13 +44,9 @@ def _private(text):
 def _patch(store, record, *, repository=REPOSITORY):
     details = record["details"]
     if record["status"] != "proposed" or details.get("repository") != repository:
-        raise Error(
-            "Propose a tested hermes-agent candidate first"
-            if repository
-            else "Choose a proposed Galère repair"
-        )
+        raise FollowUp("repair_propose_first" if repository else "repair_proposed")
     if details["build"] != activation.LOADED_BUILD:
-        raise Error("Prepare a new repair on this build")
+        raise FollowUp("repair_build")
     return reviewed_patch(store, record)
 
 
@@ -59,7 +54,7 @@ def reviewed_patch(store, record):
     """Recheck the original bytes even when a local fix has changed the running build."""
     path, diff = saved_patch(store, record)
     if _private(diff.decode()):
-        raise Error("Review the patch for changed or private content")
+        raise FollowUp("repair_private")
     return path, diff
 
 
@@ -74,11 +69,11 @@ def review(store, record, data):
     body = "\n\n".join(f"## {k.title()}\n\n{_field(data, k, 2000)}" for k in ("problem", "fix", "tests"))
     body += "\n\nGalère Repair Service"
     if "\n" in title or "\r" in title or "\0" in title + body or _private(title + body):
-        raise Error("Provide a single-line title and remove private data")
+        raise FollowUp("repair_title")
     with _record(store) as tx:
         branch, app = _target(tx, project)
         if branch != details["branch"]:
-            raise Error("The configured branch changed. Prepare a new repair.")
+            raise FollowUp("repair_branch", "The configured branch changed.")
         proposal = dict(
             app=app,
             base=branch,
@@ -94,7 +89,7 @@ def review(store, record, data):
         if old:
             if _request(tx, old["id"])["proposal"] == proposal:
                 return old["id"]
-            raise Error("Close the previous upstream review before changing the proposal")
+            raise FollowUp("repair_review_open")
         text = (
             f"Review the complete repair.patch and every regression case for private data. "
             f"To publish this branch and PR as {app['slug']}[bot] reply exactly @RepairService publish. "
@@ -104,7 +99,7 @@ def review(store, record, data):
             f"Patch SHA-256 {digest}\n\n{title}\n\n{body}"
         )
         if forum._clean(text) != text or len(text) > 8000:
-            raise Error("Shorten the proposal and remove private data")
+            raise FollowUp("repair_shorten")
         topic = forum.automatic(
             tx,
             origin,
@@ -126,7 +121,7 @@ def _request(tx, topic):
         topic,
     )
     if not row:
-        raise Error("Choose an upstream review topic")
+        raise FollowUp("repair_upstream_topic")
     return row["details"]
 
 
@@ -138,9 +133,9 @@ def _authorize(tx, topic, record, proposal):
         record["id"],
     )
     if not post or post["author"] != forum.OPERATOR or post["body"] != "@RepairService publish":
-        raise Error("Await explicit operator authorization in the open upstream review topic")
+        raise FollowUp("repair_upstream_authorization")
     if _target(tx, record["project"]) != (proposal["base"], proposal["app"]):
-        raise Error("The upstream target or App changed. Request a fresh review.")
+        raise FollowUp("repair_target", "The upstream target or App changed.")
     return post["seq"]
 
 
@@ -162,10 +157,10 @@ def _tree(path, proposal):
         else:
             size += int(_git(path, "cat-file", "-s", blob))
             if size > 2000000:
-                raise Error("Keep the changed files under 2 MB for publication")
+                raise FollowUp("repair_size")
             entry["content"] = _git(path, "cat-file", "blob", blob, raw=True).decode()
             if "\0" in entry["content"]:
-                raise Error("Publish only UTF-8 text files")
+                raise FollowUp("repair_encoding")
         entries.append(entry)
     return dict(base_tree=_git(path, "rev-parse", base + "^{tree}"), tree=entries)
 
@@ -179,12 +174,12 @@ def _deliver(call, path, proposal, *, repository=REPOSITORY):
     owner = repository.split("/")[0]
     pulls = call("GET", f"/pulls?state=all&head={owner}%3A{head}")
     if not isinstance(pulls, list) or len(pulls) > 1:
-        raise Error("Check existing upstream pull requests before retrying")
+        raise FollowUp("repair_pulls")
     if pulls:
         number = pulls[0]["number"]
     else:
         if call("GET", "/git/ref/heads/" + quote(base, safe=""))["object"]["sha"] != baseline:
-            raise Error("The upstream base moved. Reproduce the fix on a fresh checkout.")
+            raise FollowUp("repair_base", "The upstream base moved.")
         try:
             commit = call("GET", "/git/ref/heads/" + head)["object"]["sha"]
         except github.GitHubResponseError as exc:
@@ -196,7 +191,7 @@ def _deliver(call, path, proposal, *, repository=REPOSITORY):
             call("POST", "/git/refs", dict(ref="refs/heads/" + head, sha=commit))
         _verify_commit(call, commit, tree, baseline, title)
         if call("GET", "/git/ref/heads/" + head)["object"]["sha"] != commit:
-            raise Error("The upstream branch moved. Check the repair before retrying.")
+            raise FollowUp("repair_check_branch", "The upstream branch moved.")
         number = call("POST", "/pulls", dict(head=head, base=base, title=title, body=body))["number"]
     pull = call("GET", f"/pulls/{number}")
     url = f"https://github.com/{repository}/pull/{number}"
@@ -209,12 +204,10 @@ def _deliver(call, path, proposal, *, repository=REPOSITORY):
         or pull["body"] != body
         or github.actor(pull) != proposal["app"]["slug"].casefold() + "[bot]"
     ):
-        raise Error(
-            "The upstream pull request differs from the approved proposal. Inspect it before retrying."
-        )
+        raise FollowUp("repair_proposal", "The upstream pull request differs from the approved proposal.")
     sha = pull["head"]["sha"]
     if not pulls and sha != commit:
-        raise Error("The new pull request head changed. Check the repair before retrying.")
+        raise FollowUp("repair_check_branch", "The new pull request head changed.")
     _verify_commit(call, sha, tree, baseline, title)
     return dict(url=url, head=sha)
 
@@ -256,7 +249,7 @@ def publish(store, topic, apps):
             if method == "POST":
                 with _record(store) as tx:
                     if _authorize(tx, topic, record, proposal) != authorization:
-                        raise Error("Authorization changed. Review the latest reply.")
+                        raise FollowUp("repair_latest", "Authorization changed.")
                     tx.event(
                         "repair.upstream_write",
                         project,
@@ -270,7 +263,7 @@ def publish(store, topic, apps):
         try:
             result = _deliver(call, path, proposal)
         except (KeyError, TypeError, IndexError) as exc:
-            raise Error("Could not verify GitHub's response. Inspect the repair branch and PR.") from exc
+            raise FollowUp("repair_verify", "Could not verify GitHub's response.") from exc
         details.update(pull_request=result["url"], upstream_head=result["head"])
         with _record(store) as tx:
             tx.execute("UPDATE repairs SET details=? WHERE id=?", encode(details), key)

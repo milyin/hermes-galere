@@ -118,8 +118,11 @@ def returned(lab, url=PR, head=HEAD, **kwargs):
 
 def tracker(lab, *, repo=REPO, lost=False):
     writes = []
+    original_pages = lab.forge.pages
 
-    def pages(name, path):
+    def pages(name, path, *, key=None):
+        if key in {"check_suites", "check_runs", "statuses"}:
+            return original_pages(name, path, key=key)
         assert name == repo and path == "issues?state=all"
         return list(lab.forge.issues.values())
 

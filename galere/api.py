@@ -158,6 +158,8 @@ def _call(envelope, *, write):
         store, staff = host.installation()
         app = Service(store)
         if write:
+            if staff and action == "installation_instructions":
+                raise Error("Open the default Hermes profile to edit installation instructions.")
             if staff and action in ("assign_app", "remove_app"):
                 raise Error(
                     "Open the current Galère tab in the default Hermes profile to manage GitHub Apps."

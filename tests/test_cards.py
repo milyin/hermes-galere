@@ -558,7 +558,7 @@ def test_pulse_rechecks_free_space_after_cleanup_before_starting_work(tmp_path, 
     with lab.store.transaction() as tx:
         tx.set_option("cron", {"enabled": True})
     monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
-    monkeypatch.setattr(runtime, "_quotas", lambda store: {})
+    monkeypatch.setattr(runtime, "_codex_quota", lambda store: None)
     monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
     lab.engine.probe = lambda: dict(lab.metrics, disk_mib=1 if folder.exists() else 3000)
     runtime.pulse(lab.store)

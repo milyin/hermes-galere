@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import VERSION, activation, host
+from .prompt_templates import FollowUp
 from .repairs import _git, _require_current
 from .store import Error
 
@@ -82,7 +83,7 @@ def _stage(base, current, patch, key):
         _git(root, "checkout-index", "--all", "--prefix=" + str(staged) + "/", index=index)
         build = activation.file_build(staged)[1]
         if activation.verified_version(build, staged) != VERSION:
-            raise Error("Rebuild the candidate with npm run build --prefix ui and propose it again.")
+            raise FollowUp("repair_rebuild", "The proposed build failed verification.")
         for path in [
             staged / "__init__.py",
             staged / "dashboard/plugin_api.py",
@@ -163,13 +164,13 @@ def install(store, key, patch, actor):
     previous = active.get("revision", "")
     with store.transaction(read=True) as tx:
         if tx.option("local-patch", {}) != active:
-            raise Error("A new release is being checked. Prepare a fresh repair after the check.")
+            raise FollowUp("repair_release", "A new release is being checked.")
     if _git(root, "status", "--porcelain"):
         raise Error("Unrecorded edits in the Galère checkout are preventing local patch installation.")
     build, revision = _stage(base, previous or base, patch, key)
     _require_current(root)
     if head() != base or replacement(base) != previous:
-        raise Error("The plugin changed while checking the repair. Prepare a fresh candidate.")
+        raise FollowUp("repair_changed", "The plugin changed while checking the repair.")
     updated = dict(base=base, revision=revision, build=build, repairs=[*active.get("repairs", []), key])
     with _activate(store, key, updated, previous, actor) as tx:
         yield tx, updated

@@ -7,7 +7,19 @@ from unittest.mock import Mock
 
 import pytest
 
-from galere import activation, diagnostics, host, patches, profiles, reassessment, repairs, updates
+from galere import (
+    activation,
+    diagnostics,
+    host,
+    patches,
+    profiles,
+    prompt_templates,
+    prompts,
+    reassessment,
+    repairs,
+    staff,
+    updates,
+)
 from galere.repairs import _git
 from galere.store import Error, Tx
 
@@ -220,6 +232,12 @@ def test_reassessment_is_bounded_and_respects_emergency_stop(installed):
     app.lab.engine.review_repairs()
     assert not app.lab.pending
     stop.unlink()
+    path = app.store.root / prompt_templates.STAFF_FILE
+    path.write_text("staff_mention: missing")
+    app.lab.engine.review_repairs()
+    assert not app.lab.pending and app.record(key)["details"]["review_attempts"] == 0
+    assert "staff-v1.yaml" in str(app.lab.service.read("overview", {})["notices"])
+    path.unlink()
     for attempt in range(1, 4):
         app.lab.engine.review_repairs()
         app.lab.act(ROLE)
@@ -349,8 +367,25 @@ def test_review_role_is_limited_to_its_assigned_repair(installed):
     app = installed
     key = app.apply()
     app.update(app.upstream())
+    policy = app.store.root / prompt_templates.STAFF_FILE
+    policy.write_text(
+        "repair_review: 'Verify {{repair}} read {{read_id}} replace {{replaces}}'\n"
+        "repair_help_assess: Record test evidence\nforum: Installation forum\n"
+    )
     app.lab.engine.review_repairs()
+    run = app.lab.active(ROLE)
+    app.patch.setenv("GALERE_STAFF_RUN", run["id"])
+    policy.write_text("repair_help_assess: Different version\n")
+    text = prompts.staff(run)
+    assert f"Verify {key} read {key} replace {key}" in text
+    assert "Installation forum" not in text
     help = app.call("help")
+    assert help["actions"]["assess"] == "Record test evidence"
+    assert key in help["actions"]["repairs"]
+    assert app.call("repairs", id=key)["id"] == key
+    for data in ({}, {"id": "other"}, {"status": "postponed"}):
+        with pytest.raises(Error, match="assigned repair"):
+            app.call("repairs", **data)
     assert help["first_read"] == dict(action="repairs", data={"id": key})
     assert set(help["actions"]) == reassessment.REVIEW_ACTIONS
     for action in ("state.apply", "upstream.publish", "forum.create", "retain", "documents", "configure"):
@@ -486,3 +521,68 @@ def test_failed_automatic_repair_keeps_the_release_and_its_evidence(installed, d
     assert not app.option("patch-switch") and not app.option("local-patch")
     assert not _git(app.root, "status", "--porcelain")
     assert activation._commit() == app.base
+
+
+@pytest.mark.parametrize("failure", ["rebuild", "release", "changed"])
+def test_registered_repair_recovery_uses_original_replacement(installed, failure):
+    app = installed
+    original = app.apply()
+    app.update(app.upstream())
+    policy = app.store.root / prompt_templates.STAFF_FILE
+    policy.write_text(
+        "repair_rebuild: Reserved rebuild " + "check " * 76 + "done\n"
+        "repair_release: Reserved release\n"
+        "repair_changed: Reserved changed\n"
+        "repair_retry_replacement: Prepare another with replaces={{replaces}}\n"
+    )
+    app.lab.engine.review_repairs()
+    app.patch.setenv("GALERE_STAFF_RUN", app.lab.active(ROLE)["id"])
+    policy.write_text(f"repair_{failure}: New policy\nrepair_retry_replacement: New retry {{{{replaces}}}}\n")
+    ctx = Mock()
+    staff.register_tool(ctx, resolver=lambda: (app.lab.service, app.staff))
+    handler = ctx.register_tool.call_args.kwargs["handler"]
+
+    def call(action, **data):
+        return json.loads(handler(dict(action=action, data=data)))
+
+    def prepare(*, build):
+        item = call("prepare", title="Restore the check", replaces=original)["result"]
+        root = Path(item["path"])
+        (root / "galere/new_check.py").write_text("def check():\n    return True\n")
+        if build:
+            stamp(root)
+        return item["id"]
+
+    failed = prepare(build=failure != "rebuild")
+    with app.patch.context() as during:
+        if failure == "release":
+            during.setattr(patches, "managed", lambda *_: {"revision": "new release"})
+        elif failure == "changed":
+            stage = patches._stage
+
+            def changed(*args):
+                result = stage(*args)
+                during.setattr(patches, "replacement", lambda _: "changed")
+                return result
+
+            during.setattr(patches, "_stage", changed)
+        error = call("propose", id=failed, **EVIDENCE)["error"]
+    assert "Reserved " + failure in error and "New policy" not in error
+    if failure == "rebuild":
+        assert "Reserved rebuild " + "check " * 76 + "done" in error
+    assert error.endswith("Prepare another with replaces=" + original)
+    assert failed in error and "retained" in error
+    assert {
+        "rebuild": "failed verification",
+        "release": "release is being checked",
+        "changed": "plugin changed",
+    }[failure] in error
+    assert not app.option("local-patch")
+    with app.store.transaction(read=True) as tx:
+        saved = tx.one("SELECT * FROM repairs WHERE id=?", failed)
+    assert saved["status"] == "retained" and Path(saved["details"]["patch"]).is_file()
+    assert not call("propose", id=failed, **EVIDENCE)["ok"]
+    fresh = prepare(build=True)
+    assert fresh != failed and call("propose", id=fresh, **EVIDENCE)["ok"]
+    assert app.record(original)["details"]["replaced_by"] == fresh
+    assert app.option("local-patch")["repairs"] == [fresh]

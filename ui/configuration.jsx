@@ -580,15 +580,15 @@ const promptLabels = {
   forum: 'Staff · Forum',
 }
 
-function BasePrompts({ workflow }) {
-  const [key, select] = useState('common')
+function BasePrompts({ workflow, initial }) {
+  const [key, select] = useState(initial || 'common')
   const prompts = workflow.cfg.base_prompts
   return (
     <Panel
       name="Project base prompts"
       sub="Shared by role across this project. Save to apply to future starts, schedules and Staff conversations. Started cards keep their captured prompts."
     >
-      <div className="gl-pad gl-stack">
+      <div className="gl-pad gl-stack" data-prompt-source="base">
         <Input
           label="Instructions for"
           options={Object.keys(prompts).map((name) => [
@@ -612,10 +612,10 @@ function BasePrompts({ workflow }) {
   )
 }
 
-function PromptTemplates({ workflow }) {
+function PromptTemplates({ workflow, initial }) {
   const { state } = useApp()
   const templates = workflow.cfg.prompt_templates
-  const [selected, select] = useState('quiet_host')
+  const [selected, select] = useState(initial || 'quiet_host')
   if (!templates)
     return (
       <Panel
@@ -629,9 +629,9 @@ function PromptTemplates({ workflow }) {
   return (
     <Panel
       name="Conditional prompts"
-      sub="Edit shared Worker instructions and defaults. Started cards keep the version they received at first dispatch."
+      sub="Edit instructions for this project’s Workers and managers. Started cards and reserved turns keep their saved text."
     >
-      <div className="gl-pad gl-stack">
+      <div className="gl-pad gl-stack" data-prompt-source="project">
         <Input
           label="Template"
           options={names.map((name) => [
@@ -673,12 +673,30 @@ function PromptTemplates({ workflow }) {
   )
 }
 
-export function Team({ workflow, installation = false }) {
+function FocusInstruction({ instruction }) {
+  const marker = React.useRef()
+  React.useEffect(() => {
+    const root = marker.current.closest('.gl-designer')
+    const field = instruction.group === 'project'
+      ? root.querySelector('[data-prompt-source="project"] textarea')
+      : root.querySelector('[data-prompt-source="base"] textarea')
+    field?.scrollIntoView({ block: 'center' })
+    field?.focus({ preventScroll: true })
+  }, [instruction])
+  return <span hidden ref={marker} />
+}
+
+export function Team({ workflow, installation = false, instruction }) {
   const { state, project, act, fail, go } = useApp()
   const model = useConfig(workflow)
   const { cfg, edit, draft } = model
   const [memory, view] = useState()
   const scope = installation ? '' : project.id
+  React.useEffect(() => {
+    const group = { Workers: 'workers', 'Project Staff': 'staff' }[instruction?.group]
+    const key = instruction?.key
+    if (group && Object.hasOwn(cfg[group], key)) edit(group, key, cfg[group][key])
+  }, [instruction])
   const data = useQuery('staff_models', { project: scope })
   const profileFor = (role) =>
     state.profiles.find((p) => p.role === role && p.project === scope && p.managed)
@@ -829,8 +847,10 @@ export function Team({ workflow, installation = false }) {
       >
         {agents(cfg.staff, true)}
       </Panel>
-      <BasePrompts workflow={workflow} />
-      <PromptTemplates workflow={workflow} />
+      <BasePrompts workflow={workflow} initial={instruction?.group === 'Project base prompts' &&
+        Object.hasOwn(cfg.base_prompts, instruction.key) ? instruction.key : undefined} />
+      <PromptTemplates workflow={workflow} initial={instruction?.group === 'project' ? instruction.key : undefined} />
+      {['project', 'Project base prompts'].includes(instruction?.group) && <FocusInstruction instruction={instruction} />}
 
       {form}
       {memory && <Memory name={memory} close={() => view()} />}
@@ -977,10 +997,14 @@ function JobEdit({ model }) {
     </Sheet>
   )
 }
-export function Schedules({ workflow }) {
+export function Schedules({ workflow, instruction }) {
   const { state, project, act, ask, go, live } = useApp()
   const model = useConfig(workflow)
   const { cfg, draft, edit } = model
+  React.useEffect(() => {
+    if (instruction?.key && Object.hasOwn(cfg.schedules, instruction.key))
+      edit('schedules', instruction.key, cfg.schedules[instruction.key])
+  }, [instruction])
   const reason = workflow.dirty
     ? 'Save or discard workflow changes before running a schedule.'
     : state.hermes_paused

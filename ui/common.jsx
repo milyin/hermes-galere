@@ -128,6 +128,7 @@ export function skipReason(reason) {
     cpu: 'CPU usage reached the installation limit.',
     cpu_temperature: 'CPU temperature reached the installation limit.',
     codex_quota: 'Codex usage reached the current allowance. Check Shared statistics in Stats.',
+    codex_priority: 'Codex Workers had priority. This check can run at its next scheduled time.',
   }
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason
 }
@@ -888,24 +889,26 @@ export function Tabs({ label, items, selected, choose, context, focusOnMount = f
   )
 }
 
-export function DeliveryChecks({ results, compact = false }) {
+export function DeliveryChecks({ results, compact = false, suiteControl }) {
   if (results?.unavailable) return <p>CI unavailable. Check every delivery on GitHub.</p>
   if (!results?.length) return null
   return (
     <div className="gl-stack gl-delivery-checks">
-      {results.map(({ pull, url, head, draft, state, problems }) => (
-        <div key={url}>
+      {results.map((result) => (
+        <div key={result.url}>
           <div className="gl-row">
-            <Link url={url}>{pull}</Link>
-            <Tag>{draft == null ? 'Readiness unknown' : draft ? 'Draft' : 'Ready'}</Tag>
-            <Tag tone={state === 'Passed' ? 'good' : state === 'Failed' ? 'red' : 'dim'}>CI · {state}</Tag>
-            {!compact && head && <code>{head.slice(0, 8)}</code>}
+            <Link url={result.url}>{result.pull}</Link>
+            <Tag>{result.draft == null ? 'Readiness unknown' : result.draft ? 'Draft' : 'Ready'}</Tag>
+            <Tag tone={result.state === 'Passed' ? 'good' : result.state === 'Failed' ? 'red' : 'dim'}>CI · {result.state}</Tag>
+            {!compact && result.head && <code>{result.head.slice(0, 8)}</code>}
           </div>
-          {problems.length > 0 && (
+          {result.problems.length > 0 && (
             <ul>
-              {problems.map(({ name, url, state }, i) => (
+              {result.problems.map((problem, i) => (
                 <li key={i}>
-                  <Link inline url={url}>{name}</Link> · {state.replaceAll('_', ' ')}
+                  <Link inline url={problem.url}>{problem.name}</Link> · {problem.state.replaceAll('_', ' ')}
+                  {problem.dormant_blocked && <> · {problem.dormant_blocked}</>}
+                  {suiteControl?.(result, problem)}
                 </li>
               ))}
             </ul>

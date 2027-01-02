@@ -10,6 +10,7 @@ import re
 from urllib.parse import urlsplit
 
 from . import logs
+from .prompt_templates import FollowUp
 from .safe_text import public
 from .store import Error, encode
 
@@ -57,23 +58,23 @@ CREATE INDEX IF NOT EXISTS forum_turn ON forum_deliveries(run);
 """
 
 
-def _text(value, label, limit):
+def _text(value, field, limit):
     if not isinstance(value, str) or not (1 <= len(value.strip()) <= limit) or "\0" in value:
-        raise Error(f"Supply {label} of 1 to {limit:,} characters.")
+        raise FollowUp("forum_text", f"{field} requires 1 to {limit:,} characters.")
     return public(value.strip())
 
 
 def _url(value):
     if not value:
         return None
-    text = _text(value, "a link", 2048)
+    text = _text(value, "url", 2048)
     try:
         parts = urlsplit(text)
         if parts.scheme in {"http", "https"} and parts.hostname and parts.username is None:
             return text
     except ValueError:
         pass
-    raise Error("Supply an HTTP or HTTPS link without credentials.")
+    raise FollowUp("forum_url")
 
 
 def _clean(value):
@@ -87,15 +88,15 @@ def _clean(value):
 def _handles(actor, project, data, body):
     extra = data.get("mentions", [])
     if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
-        raise Error("Supply mentions as an array of names from forum.members.")
+        raise FollowUp("forum_mentions")
     names = {m.casefold(): m for m in (OPERATOR, *SHARED, *PROJECT)}
     targets = []
     for value in [*extra, *HANDLE.findall(body)]:
         role = names.get(value.strip().removeprefix("@").casefold())
         if not role:
-            raise Error("Choose a Forum member from forum.members.")
+            raise FollowUp("forum_members")
         if role in PROJECT and not project:
-            raise Error("Select a project to address its GitHub Manager or Project Manager.")
+            raise FollowUp("forum_project")
         if role != actor and role not in targets:
             targets.append(role)
     return targets
@@ -233,19 +234,19 @@ def _validate(data):
     # before they can select a project, filter another member's posts or bind SQL.
     for field in ("project", "invite_project", "card", "repair", "run", "topic", "query", "url"):
         if field in data and not isinstance(data[field], str):
-            raise Error(f"Supply {field} as text.")
+            raise FollowUp("forum_type", f"{field} requires text.")
     for field in ("mine", "unread"):
         if field in data and type(data[field]) is not bool:
-            raise Error(f"Use true or false for {field}.")
+            raise FollowUp("forum_type", f"{field} requires true or false.")
 
 
 def _limit(data, default):
     limit = data.get("limit", default)
     before = data.get("before")
     if type(limit) is not int or not 1 <= limit <= 100:
-        raise Error("Choose between 1 and 100 entries per page.")
+        raise FollowUp("forum_limit")
     if before is not None and (type(before) is not int or not 0 < before <= 2**63 - 1):
-        raise Error("Supply the before cursor returned by the previous page.")
+        raise FollowUp("forum_cursor")
     return limit, before
 
 
@@ -254,7 +255,7 @@ def listing(tx, data, actor=OPERATOR, scope="", *, attention=False):
     clauses, params = [], [actor]
     status = data.get("status", "open")
     if status not in ("open", "closed", "all"):
-        raise Error("Choose open, closed or all topics.")
+        raise FollowUp("forum_filter")
     if attention:
         clauses.append("(t.closed IS NULL OR t.latest>m.seen)")
     elif status != "all":
@@ -275,7 +276,7 @@ def listing(tx, data, actor=OPERATOR, scope="", *, attention=False):
         params.append(before)
     query = data.get("query", "")
     if query:
-        query = _text(query, "a search term", 200).lower()
+        query = _text(query, "query", 200).lower()
         clauses.append("""(instr(lower(t.title),?) OR instr(lower(c.name),?) OR instr(lower(t.card),?) OR EXISTS (
                         SELECT 1 FROM forum_posts s WHERE s.topic=t.id AND instr(lower(s.body),?)))""")
         params.extend([query] * 4)
@@ -400,7 +401,7 @@ def _seen(tx, row, actor, through):
         or not (0 < through <= row["latest"])
         or not tx.one("SELECT 1 FROM forum_posts WHERE topic=? AND seq=?", row["id"], through)
     ):
-        raise Error("Choose a message from this topic.")
+        raise FollowUp("forum_message")
     tx.execute(
         "UPDATE forum_members SET seen=max(seen,?) WHERE topic=? AND member=?", through, row["id"], actor
     )
@@ -409,7 +410,7 @@ def _seen(tx, row, actor, through):
 
 def _title(value, body):
     if not isinstance(value, str) or value.strip():
-        return _text(value, "a topic title", 180)
+        return _text(value, "title", 180)
     # Derive a stable subject before the duplicate check, without a model call
     # inside the write transaction. Skip addressing at the start of the post.
     text = body
@@ -421,7 +422,7 @@ def _title(value, body):
 
 def _create(tx, data, actor, scope):
     project = scope or data.get("project", "")
-    body = _text(data.get("body"), "a message", 8000)
+    body = _text(data.get("body"), "body", 8000)
     title = _title(data.get("title", ""), body)
     if project:
         tx.project(project)
@@ -431,12 +432,12 @@ def _create(tx, data, actor, scope):
     if run:
         ref = tx.run(run)
         if ref["project"] != project or (card and ref["card"] != card):
-            raise Error("Choose a run for this project and card.")
+            raise FollowUp("forum_run")
     if repair and not tx.one("SELECT 1 FROM repairs WHERE id=? AND project=?", repair, project):
-        raise Error("Choose a repair for this project.")
+        raise FollowUp("forum_repair")
     mentions = _handles(actor, project, data, body)
     if not mentions:
-        raise Error("Address at least one other participant with @ or select a recipient.")
+        raise FollowUp("forum_address")
     url = _url(data.get("url"))
     # Scheduled passes can discover the same unanswered question repeatedly.
     # An identical request is idempotent. Distinct messages are never overwritten.
@@ -477,21 +478,21 @@ def write(tx, action, data, profile=None):
     if action == "forum.seen":
         return _seen(tx, row, actor, data.get("through"))
     if row["closed"] is not None:
-        raise Error("This topic is closed. Start a new topic to continue.")
+        raise FollowUp("forum_closed", "This topic is closed.")
     if action == "forum.close":
         expected = row["seen"] if profile and row["seen"] else row["latest"]
         through = data.get("through", expected)
         if type(through) is not int or through != row["latest"]:
-            raise Error("A new reply arrived. Read it before closing this topic.")
-        note = _text(data["body"], "a closing note", 8000) if data.get("body", "") != "" else ""
+            raise FollowUp("forum_stale", "A new reply arrived.")
+        note = _text(data["body"], "body", 8000) if data.get("body", "") != "" else ""
         _post(tx, topic, actor, note, closing=True)
     elif action == "forum.reply":
-        body = _text(data.get("body"), "a message", 8000)
+        body = _text(data.get("body"), "body", 8000)
         invite = data.get("invite_project")
         mentions = _handles(actor, row["project"] or invite, data, body)
         if invite:
             if row["project"] or not any(name in PROJECT for name in mentions):
-                raise Error("Choose a project only when first inviting a manager to an installation topic.")
+                raise FollowUp("forum_invite")
             tx.project(invite)
             tx.execute("UPDATE forum_topics SET project=? WHERE id=?", invite, topic)
         _post(tx, topic, actor, body, mentions)
