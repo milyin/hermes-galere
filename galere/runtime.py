@@ -56,6 +56,7 @@ from .github import (
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .prompt_templates import diagnostic
+from .quota import latest as latest_quota
 from .scheduler import Scheduler, complete
 from .store import Error
 
@@ -788,7 +789,15 @@ def _codex_quota(store):
 
 
 def _sample(scheduler):
+    with scheduler.store.transaction(read=True) as tx:
+        previous = latest_quota(tx)
+        limits = settings(tx)
     started = scheduler.store.now()
+    if previous and previous.started is not None and started < previous.schedule(limits)["next_check_at"]:
+        # Keep the host timeline and non-Codex work on the normal pulse.
+        scheduler.sample()
+        return None
+    diagnostics.step("Check Codex quota")
     report = _codex_quota(scheduler.store)
     scheduler.sample(quotas={"codex": report.windows} if report else {}, quota_started_at=started)
     return report
@@ -818,13 +827,13 @@ def pulse(store):
                 profiles.refresh_idle(store)
                 worker_quota = None
                 if pace_codex:
-                    diagnostics.step("Record machine and quota readings before admission")
+                    diagnostics.step("Record machine readings before admission")
                     worker_quota = _sample(scheduler)
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.start_work(checked_at=checked_at, worker_quota=worker_quota)
                 if not pace_codex:
                     # Avoid delaying starts for optional network telemetry.
-                    diagnostics.step("Record machine and quota readings")
+                    diagnostics.step("Record machine readings")
                     _sample(scheduler)
                 logs.prune(store)
             with store.transaction(read=True) as tx:

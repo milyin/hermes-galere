@@ -878,6 +878,78 @@ def test_ci_read_block_releases_reviewed_stack_only(tmp_path, monkeypatch, mode)
     assert sources(lab)[CLIENT]["waiting"] == [parent]
 
 
+@pytest.mark.parametrize("mode", ["first", "quiet"])
+@pytest.mark.parametrize("retry_cause", ["failed_check", "landing_receipt", "unreadable", "pending"])
+def test_ci_stack_uses_latest_queue_retry(tmp_path, monkeypatch, mode, retry_cause):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    if mode == "quiet":
+        original = quiet_stack(lab, run, second, api)
+    else:
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+        assert stack_scan(lab)[CHILD] == "intake"
+    child = sources(lab)[CHILD]["id"]
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    api.checks[SECOND] = Unavailable("no permission")
+    exhaust_ci(lab, run)
+    stack_scan(lab)
+    lab.operator("card.retry", card=parent)
+
+    if retry_cause == "failed_check":
+        api.checks[REPO] = [action(conclusion="failure", head=first.head)]
+    elif retry_cause == "pending":
+        api.checks[SECOND] = [action(conclusion=None, repo=SECOND, head=second.head)]
+    with monkeypatch.context() as failures:
+        if retry_cause == "landing_receipt":
+
+            def unavailable(*_):
+                raise Unavailable("Cannot read a landing receipt")
+
+            failures.setattr("galere.integration.Integration.reconcile", unavailable)
+        attempt, _ = run()
+    assert attempt["result"] == ("ci_pending" if retry_cause == "pending" else "retry")
+    assert attempt["metrics"].get("ci_unreadable", False) == (retry_cause == "unreadable")
+    lab.boot()
+    fake_load(monkeypatch, lambda: [0] * 8)
+
+    if retry_cause in {"failed_check", "landing_receipt"}:
+        # The board and dispatch must honor the new evidence before another scan.
+        assert lab.board()[child]["waiting"] == [parent]
+        lab.engine.dispatch()
+        assert not lab.pending
+        for _ in range(2):
+            assert stack_scan(lab)[CHILD] == "wait"
+            assert lab.board()[child]["waiting"] == [parent]
+        assert sources(lab)[CLIENT]["waiting"] == [parent]
+        lab.t += 31
+        if retry_cause == "landing_receipt":
+            with monkeypatch.context() as failures:
+                failures.setattr("galere.integration.Integration.reconcile", unavailable)
+                for expected in ("retry", "blocked"):
+                    result, _ = run()
+                    assert result["result"] == expected
+                    lab.t += 31
+            lab.operator("card.retry", card=parent)
+            assert lab.board()[child]["waiting"] == [parent]
+        api.checks[REPO] = [action(head=first.head)]
+        recovered, _ = run()
+        assert recovered["result"] == "retry" and recovered["metrics"]["ci_unreadable"]
+        lab.boot()
+    stack_scan(lab)
+    assert not lab.board()[child]["waiting"] and sources(lab)[CLIENT]["waiting"] == [parent]
+    lab.engine.dispatch()
+    worker = lab.active("Developer")
+    assert worker["card"] == child
+    if mode == "quiet":
+        assert worker["session"] == original["session"]
+    stack_scan(lab)
+    lab.boot()
+    lab.engine.dispatch()
+    assert list(lab.pending) == [worker["request"]]
+    assert not lab.forge.writes and (first.tip(), second.tip()) == (first.base, second.base)
+
+
 @pytest.mark.parametrize("change", ["head", "child_stop", "sample_expires"])
 def test_ci_stack_rechecks_after_quiet_sample(tmp_path, monkeypatch, change):
     lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)

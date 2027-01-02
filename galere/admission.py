@@ -98,7 +98,7 @@ def _reviewed_parent(reader, scan, parent):
         raise Unavailable("Refresh the prerequisite and all current deliveries")
     if case["issue"]["state"] != "open":
         raise Error("Resolve the closed prerequisite issue before stacking on its delivery")
-    if cards.ci_blocked(parent):
+    if parent.get("ci_block_run"):
         if parent["waiting"]:
             raise Error("Check the merge's other prerequisites before stacking on its delivery")
         reader.verify_ci_blocked_stack(parent, observed=case)
