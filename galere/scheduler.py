@@ -1078,13 +1078,8 @@ class Scheduler:
         if disks := workspace_disks(self.store):
             value["workspace_disks"] = disks
         with self.store.transaction() as tx:
-            if quotas:
-                value["quotas"] = quotas
-                if quota_started_at is not None:
-                    value["quota_started_at"] = quota_started_at
-                # Preserve the expected spacing even if the operator changes the schedule.
-                tick = tx.option("cron", {}).get("minutes", 1)
-                value["poll_seconds"] = math.ceil(settings(tx)["codex_recheck_minutes"] / tick) * tick * 60
+            if quotas is not None:
+                quota.record(tx, value, quotas, quota_started_at, settings(tx))
             value["slots"] = {
                 r["id"]: slots(tx, r["id"]) for r in tx.all("SELECT id FROM projects WHERE removed IS NULL")
             }
@@ -1383,7 +1378,7 @@ class Scheduler:
         # Leave a repeatedly edited timer due for the next pulse.
         return None
 
-    def _admit(self, tx, proj, metrics, *, job, staff=False, check=None):
+    def _admit(self, tx, proj, metrics, *, job, staff=False, check=None, scheduled=False):
         limits = settings(tx)
         project = proj["id"] if proj else ""
         if not staff:
@@ -1391,6 +1386,8 @@ class Scheduler:
                 return reason
             cfg = proj["config"]
             if cfg["workers"][cfg["schedules"][job]["agent"]]["harness"] == "codex":
+                if scheduled and quota.deferred(tx, limits):
+                    return "codex_quota"
                 check = WORKER_CODEX
         return self._resources(tx, project, metrics, limits, job=job, check=check)
 
@@ -1620,6 +1617,7 @@ class Scheduler:
                     job=name,
                     staff=agent in STAFF,
                     check=check,
+                    scheduled=trigger == "schedule",
                 )
         run = None
         if not reason:

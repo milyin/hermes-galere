@@ -75,16 +75,39 @@ class Poll:
         )
 
 
+def record(tx, metrics, quotas, started, limits):
+    # No key on machine-only pulses. An empty mapping means Codex is no
+    # longer configured and clears the previous schedule.
+    metrics["quotas"] = quotas
+    if "codex" not in quotas:
+        return
+    if started is not None:
+        metrics["quota_started_at"] = started
+        if not quotas["codex"] and (previous := latest(tx)):
+            # A failed retry cannot disprove a still-valid denial. Refer back
+            # to the observation without drawing a new point or extending it.
+            pickup = previous.schedule(limits)["pickup_at"]
+            if pickup and tx.at < pickup:
+                metrics["quota_hold_at"] = previous.at
+    tick = tx.option("cron", {}).get("minutes", 1)
+    metrics["poll_seconds"] = math.ceil(limits["codex_recheck_minutes"] / tick) * tick * 60
+
+
 def latest(tx):
-    # A machine sample between polls has no quotas key. An attempted but failed
-    # poll has an explicit empty bucket and supersedes the earlier reading.
     row = tx.one(
-        """SELECT at,metrics FROM samples WHERE json_type(metrics,'$.quotas.codex')='object'
+        """SELECT at,metrics FROM samples WHERE json_type(metrics,'$.quotas')='object'
            ORDER BY at DESC LIMIT 1"""
     )
-    if row:
-        metrics = row["metrics"]
-        return Poll(row["at"], metrics.get("quota_started_at"), metrics["quotas"]["codex"])
+    if not row or "codex" not in row["metrics"]["quotas"]:
+        return None
+    metrics = row["metrics"]
+    started = metrics.get("quota_started_at")
+    if "quota_hold_at" in metrics:
+        # History can be pruned while the provider is unavailable.
+        original = tx.one("SELECT metrics FROM samples WHERE at=?", metrics["quota_hold_at"])
+        if original:
+            return Poll(metrics["quota_hold_at"], started, original["metrics"]["quotas"]["codex"])
+    return Poll(row["at"], started, metrics["quotas"]["codex"])
 
 
 def deferred(tx, limits):

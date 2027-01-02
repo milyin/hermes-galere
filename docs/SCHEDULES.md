@@ -81,7 +81,9 @@ To leave time for health checks before Hermes stops the scheduler process, Galè
 
 Galère compares account IDs in memory during the scheduler check. It saves only the numeric quota windows from the CLI. When the IDs match, all valid limits from both readings apply. For example, a short window reported by Hermes cannot cancel a weekly limit reported by the CLI. Different accounts follow their own usage. If either ID is unavailable, Galère gives Workers priority and uses the Hermes reading, falling back to the CLI when Hermes has no usable window.
 
-A missing reading, unknown duration or missing or expired reset time skips that window’s check. Active turns can finish, and new Workers between checks share the last reading. A longer interval can let usage rise further above the line. Waiting cards keep their place without occupying slots. **Stats → Runs and skips** shows quota waits for schedules and **Run now** requests. Galère checks again at the next scheduled time. It does not replay skipped scans.
+If a regular CLI recheck fails while work is waiting, Galère keeps the previous pickup until a new reading arrives or that time is reached. The chart leaves a gap for the failed check. Without a usable reading, window duration and future reset time, Galère skips that window’s check.
+
+Active turns can finish, and new Workers between checks share the last reading. A longer interval can let usage rise further above the line. Waiting cards keep their place without occupying slots. **Stats → Runs and skips** shows quota waits for schedules and **Run now** requests. Galère checks again at the next scheduled time. It does not replay skipped scans.
 
 A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, local checkouts and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
