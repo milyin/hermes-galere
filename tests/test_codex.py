@@ -345,10 +345,10 @@ def test_codex_rechecks_explicit_worker_model_before_sending_a_prompt(tmp_path, 
             assert not calls
 
 
-def quota_lab(tmp_path, monkeypatch, *, scan=False, plan=False):
+def quota_lab(tmp_path, monkeypatch, *, scan="", plan=False):
     schedules = {}
     if scan:
-        schedules["scan"] = dict(agent="GitHubManager", cron="* * * * *")
+        schedules["scan"] = dict(agent="GitHubManager", cron=scan)
     if plan:
         schedules["plan"] = dict(agent="Architect", cron="* * * * *")
     lab = Lab(
@@ -507,7 +507,7 @@ def test_recheck_setting_changes_and_unpaced_telemetry(tmp_path, monkeypatch):
 
 
 def test_scheduled_profile_defers_blocked_polls_until_pickup(tmp_path, monkeypatch):
-    lab, poll = quota_lab(tmp_path, monkeypatch, scan=True)
+    lab, poll = quota_lab(tmp_path, monkeypatch, scan="* * * * *")
     start = lab.now()
     # A separate profile has an earlier pickup than the CLI.
     poll.return_value = codex.Quota(
@@ -531,8 +531,65 @@ def test_scheduled_profile_defers_blocked_polls_until_pickup(tmp_path, monkeypat
     assert len([e for e in data["timeline"] if e["kind"] == "refusal"]) == 1
 
 
+@pytest.mark.parametrize("account", ["cli", "other"])
+def test_offset_intake_keeps_its_own_recheck_interval(tmp_path, monkeypatch, account):
+    lab, poll = quota_lab(tmp_path, monkeypatch, scan="*/10 * * * *")
+    window = {"primary": dict(remaining=0, minutes=300, resets_at=lab.epoch + 7200)}
+    poll.return_value = codex.Quota(window, "cli")
+    checks = []
+
+    def profile(route):
+        checks.append(lab.t // 60)
+        return codex.Quota(window, account)
+
+    monkeypatch.setattr(staff_models, "codex_quota", profile)
+    # CLI reads at :05, :20, :35 and :50 fall between or on intake ticks.
+    for minute in (5, 10, 20, 30, 35, 40, 50, 60):
+        lab.t = minute * 60
+        runtime.pulse(lab.store)
+    assert checks == [10, 30, 50]
+    assert poll.call_count == 4 and not lab.pending
+    data = lab.service.read("stats", {})
+    assert [r["reason"] for r in data["occurrences"]] == ["codex_quota"] * 6
+    assert len([r for r in data["timeline"] if r["kind"] == "refusal"]) == 3
+
+
+@pytest.mark.parametrize("inherited", [True, False])
+def test_login_refresh_preserves_only_the_automatic_quota_wait(tmp_path, monkeypatch, inherited):
+    lab, poll = quota_lab(tmp_path, monkeypatch, scan="* * * * *")
+    folder = tmp_path / "profiles" / lab.profile["name"]
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(staff_models.profiles, "is_managed", lambda *args: True)
+    login = (tmp_path if inherited else folder) / "auth.json"
+    login.write_text("{}")
+    poll.return_value = codex.Quota({"primary": dict(remaining=0, minutes=300, resets_at=lab.now() + 3600)})
+    profile = Mock(return_value=poll.return_value)
+    monkeypatch.setattr(staff_models, "codex_quota", profile)
+    runtime.pulse(lab.store)
+    assert profile.call_count == 1
+
+    # Hermes can replace the login file without a profile or provider edit.
+    replacement = login.with_suffix(".tmp")
+    replacement.write_text("{}")
+    replacement.replace(login)
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert profile.call_count == 1
+    lab.t += 1
+    assert not lab.engine.now(lab.project, "scan")
+    assert profile.call_count == 2
+    (folder / "config.yaml").write_text("{}")
+    lab.t += 59
+    runtime.pulse(lab.store)
+    assert profile.call_count == 3
+    login.unlink()
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert profile.call_count == 4 and not lab.pending
+
+
 def test_sparse_polls_keep_profile_and_cli_limits_together(tmp_path, monkeypatch):
-    lab, poll = quota_lab(tmp_path, monkeypatch, scan=True)
+    lab, poll = quota_lab(tmp_path, monkeypatch, scan="* * * * *")
     short = dict(remaining=99, minutes=100, resets_at=lab.now() + 5400)
     long = dict(remaining=1, minutes=10080, resets_at=lab.now() + 3600 * 24 * 5)
     poll.return_value = codex.Quota(dict(primary=short, secondary=long), "private-account")

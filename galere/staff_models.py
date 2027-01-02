@@ -264,7 +264,8 @@ def _profile_uses_codex(directory, requested):
 class QuotaRoute:
     provider: str
     directory: Path | None
-    revision: tuple = ()
+    settings_revision: tuple = ()
+    login_revision: tuple = ()
 
 
 def _revision(path):
@@ -285,12 +286,15 @@ def quota_route(tx, project, role, provider):
             home = host.home(tx)
             directory = home / "profiles" / row["name"]
             if profiles.is_managed(tx, directory, row) and not (directory / "config.yaml").is_symlink():
-                revision = tuple(
-                    _revision(folder / name)
-                    for folder in (directory, home)
-                    for name in ("config.yaml", ".env", "auth.json")
+                folders = (directory, home)
+                return QuotaRoute(
+                    provider,
+                    directory,
+                    settings_revision=tuple(
+                        _revision(folder / name) for folder in folders for name in ("config.yaml", ".env")
+                    ),
+                    login_revision=tuple(_revision(folder / "auth.json") for folder in folders),
                 )
-                return QuotaRoute(provider, directory, revision)
         except OSError:
             # Keep the explicit selection and CLI fallback for this profile.
             pass

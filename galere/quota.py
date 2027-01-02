@@ -121,9 +121,11 @@ def deferred(tx, limits):
 
 
 def _selection(route, limits):
-    # Retain only file metadata and the provider setting. Never persist an
-    # account ID or assume two profiles use the same subscription.
-    return encode([route.provider, route.revision, limits["codex_allowance_percent"]])
+    # Hermes routinely rewrites auth.json. Keep a denial across refreshes,
+    # but reconsider it if a login appears or disappears. Admission still
+    # compares the entire route, including login revisions, before a start.
+    logins = [stamp is not None for stamp in route.login_revision]
+    return encode([route.provider, route.settings_revision, logins, limits["codex_allowance_percent"]])
 
 
 def defer_profile(tx, project, route, limits, pickup):
@@ -139,8 +141,6 @@ def profile_deferred(tx, project, route, limits):
     saved = tx.option("codex-wait-" + project)
     if not saved or saved["selection"] != _selection(route, limits):
         return False
-    if not saved["at"] <= tx.at < min(saved["pickup"], regular_check(saved["at"], limits)):
-        return False
-    # A new shared reading may have moved the forecast in either direction.
-    poll = latest(tx)
-    return not poll or poll.at <= saved["at"]
+    # CLI polling and profile checks can be out of phase and can refer to
+    # different accounts. A new CLI poll cannot cancel a profile's own wait.
+    return saved["at"] <= tx.at < min(saved["pickup"], regular_check(saved["at"], limits))
