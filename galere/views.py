@@ -4,10 +4,22 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, card_names, cards, decisions, diagnostics, forum, host, pipelines, queues, terminal
+from . import (
+    VERSION,
+    card_names,
+    cards,
+    decisions,
+    diagnostics,
+    forum,
+    host,
+    pipelines,
+    queues,
+    quota,
+    terminal,
+)
 from .app_settings import service_apps
 from .config import settings
-from .scheduler import WORKER_SLOT, quota_threshold, slots
+from .scheduler import WORKER_SLOT, slots
 from .store import Error
 from .usage import merge as merge_usage
 
@@ -499,14 +511,12 @@ def status_changes(tx, project, start, end):
         )
 
 
-def _samples(tx, start, end):
-    allowance = settings(tx)["codex_allowance_percent"]
+def _samples(tx, start, end, allowance):
     for row in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end):
         metrics = row["metrics"]
-        for window in metrics.get("quotas", {}).get("codex", {}).values():
-            threshold = quota_threshold(window, allowance, row["at"])
-            if threshold is not None:
-                window["threshold"] = threshold
+        readings = metrics.get("quotas", {}).get("codex", {})
+        for window in quota.windows(readings, allowance, row["at"], row["at"]):
+            readings[window.key]["threshold"] = window.threshold
         yield dict(at=row["at"], **metrics)
 
 
@@ -626,10 +636,13 @@ def stats(tx, project="", start=None, end=None):
         row["to"] = min(end, finish)
         row["working"] = totals[row["id"]]
         row["waiting"] = max(0, row["to"] - row["from"] - row["working"])
+    limits = settings(tx)
+    current = quota.latest(tx) if start <= tx.at <= end else None
     return {
         "start": start,
         "end": end,
         "now": tx.at,
+        "codex_schedule": current.schedule(limits) if current else None,
         "lanes": lanes,
         "timeline": sorted(timeline, key=lambda x: x["at"]),
         "occurrences": occurrences,
@@ -641,5 +654,5 @@ def stats(tx, project="", start=None, end=None):
             {"project": p, "worker": w, "tokens": None, "token_status": None, **v}
             for (p, w), v in usage.items()
         ],
-        "samples": list(_samples(tx, start, end)),
+        "samples": list(_samples(tx, start, end, limits["codex_allowance_percent"])),
     }
