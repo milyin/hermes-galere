@@ -139,8 +139,6 @@ def profile_deferred(tx, project, route, limits):
     saved = tx.option("codex-wait-" + project)
     if not saved or saved["selection"] != _selection(route, limits):
         return False
-    if not saved["at"] <= tx.at < min(saved["pickup"], regular_check(saved["at"], limits)):
-        return False
-    # A new shared reading may have moved the forecast in either direction.
-    poll = latest(tx)
-    return not poll or poll.at <= saved["at"]
+    # CLI polling and profile checks can be out of phase and can refer to
+    # different accounts. A new CLI poll cannot cancel a profile's own wait.
+    return saved["at"] <= tx.at < min(saved["pickup"], regular_check(saved["at"], limits))
