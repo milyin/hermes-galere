@@ -1385,6 +1385,18 @@
 .gl-sensor-track {
   min-height: 84px;
 }
+.gl-pickup-time {
+  display: grid;
+  margin-top: 6px;
+}
+.gl-pickup-time b {
+  color: var(--accent);
+}
+.gl-legend .gl-pickup-key {
+  width: 3px;
+  height: 12px;
+  background: var(--accent);
+}
 .gl-track .gl-wait,
 .gl-legend .gl-stripe {
   background: repeating-linear-gradient(

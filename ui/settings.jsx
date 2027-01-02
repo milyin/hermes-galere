@@ -1085,6 +1085,12 @@ const limits = {
     null,
     'Workers get priority over routine Staff checks on the same Codex subscription. At 100%, usage must be below the elapsed share of each measured window. Higher values allow earlier starts. Zero turns pacing off.',
   ],
+  codex_recheck_minutes: [
+    'Codex quota recheck (minutes)',
+    1,
+    null,
+    'Refresh usage every 15 minutes by default. If quota is expected sooner, Galère checks on the first scheduler pass at or after that time. See Stats for the expected pickup.',
+  ],
   retries: [
     'Resend attempts',
     0,
@@ -1195,7 +1201,8 @@ function Limits() {
           <p>Set a resource threshold to zero to disable that check. See Stats for machine readings.</p>
         </div>
         {fields('global_slots', 'memory_mib', 'disk_mib')}
-        {fields('cpu_percent', 'cpu_temperature_c', 'codex_allowance_percent')}
+        {fields('cpu_percent', 'cpu_temperature_c')}
+        {fields('codex_allowance_percent', 'codex_recheck_minutes')}
         <h4>Recovery</h4>
         {fields('retries', 'run_minutes', 'miss_limit', 'miss_minutes')}
         {value.run_minutes > 55 && (

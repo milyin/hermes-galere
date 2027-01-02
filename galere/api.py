@@ -127,8 +127,10 @@ def _check_data(action, data):
     if action == "stats":
         if "span" in data and (type(data["span"]) is not int or data["span"] <= 0):
             raise InvalidFields({"span": "Use a positive number of seconds for span."})
-        if "step" in data and (type(data["step"]) is not int or data["step"] < 0):
-            raise InvalidFields({"step": "Use 0 for the latest window or a positive integer to look back."})
+        if "step" in data and type(data["step"]) is not int:
+            raise InvalidFields(
+                {"step": "Use 0 for now, a positive integer for earlier or a negative one for later."}
+            )
     if action == "activity" and data.get("before") is not None and type(data["before"]) is not int:
         raise InvalidFields({"before": "Use the sequence number of the oldest event in the previous page."})
     if action == "memory" and "expected" in data and not isinstance(data["expected"], str):

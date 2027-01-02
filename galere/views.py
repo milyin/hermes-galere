@@ -4,10 +4,22 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, card_names, cards, decisions, diagnostics, forum, host, pipelines, queues, terminal
+from . import (
+    VERSION,
+    card_names,
+    cards,
+    decisions,
+    diagnostics,
+    forum,
+    host,
+    pipelines,
+    queues,
+    quota,
+    terminal,
+)
 from .app_settings import service_apps
 from .config import settings
-from .scheduler import WORKER_SLOT, quota_threshold, slots
+from .scheduler import WORKER_SLOT, slots
 from .store import Error
 from .usage import merge as merge_usage
 
@@ -501,14 +513,12 @@ def status_changes(tx, project, start, end):
         )
 
 
-def _samples(tx, start, end):
-    allowance = settings(tx)["codex_allowance_percent"]
+def _samples(tx, start, end, allowance):
     for row in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end):
         metrics = row["metrics"]
-        for window in metrics.get("quotas", {}).get("codex", {}).values():
-            threshold = quota_threshold(window, allowance, row["at"])
-            if threshold is not None:
-                window["threshold"] = threshold
+        readings = metrics.get("quotas", {}).get("codex", {})
+        for window in quota.windows(readings, allowance, row["at"], row["at"]):
+            readings[window.key]["threshold"] = window.threshold
         yield dict(at=row["at"], **metrics)
 
 
@@ -517,6 +527,21 @@ def stats(tx, project="", start=None, end=None):
     end = tx.at if end is None else float(end)
     if not start < end:
         raise Error("Choose a valid time range")
+    limits = settings(tx)
+    current = quota.latest(tx) if end >= tx.at else None
+    page = {
+        "start": start,
+        "end": end,
+        "now": tx.at,
+        "codex_schedule": current.schedule(limits) if current else None,
+        "jobs": tx.all(
+            "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
+        ),
+    }
+    if start >= tx.at:
+        # Now belongs to the current page. Open cards, active runs and the
+        # latest sample must not appear as observations on the next page.
+        return dict(page, lanes=[], timeline=[], occurrences=[], validation=[], usage=[], samples=[])
     runs = tx.all(
         f"""SELECT {RUN_FIELDS} FROM runs WHERE (?='' OR project=?) AND start<=?
             AND (finish IS NULL OR finish>=?) ORDER BY start,rowid""",
@@ -629,19 +654,14 @@ def stats(tx, project="", start=None, end=None):
         row["working"] = totals[row["id"]]
         row["waiting"] = max(0, row["to"] - row["from"] - row["working"])
     return {
-        "start": start,
-        "end": end,
-        "now": tx.at,
+        **page,
         "lanes": lanes,
         "timeline": sorted(timeline, key=lambda x: x["at"]),
         "occurrences": occurrences,
         "validation": validation_failures(tx, project, start, end),
-        "jobs": tx.all(
-            "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
-        ),
         "usage": [
             {"project": p, "worker": w, "tokens": None, "token_status": None, **v}
             for (p, w), v in usage.items()
         ],
-        "samples": list(_samples(tx, start, end)),
+        "samples": list(_samples(tx, start, end, limits["codex_allowance_percent"])),
     }

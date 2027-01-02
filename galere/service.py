@@ -350,8 +350,10 @@ class Service:
             if action == "stats":
                 if "span" in data:
                     span = int(data["span"])
-                    end = tx.at - int(data.get("step", 0)) * span
-                    return views.stats(tx, data.get("project", ""), end - span, end)
+                    step = int(data.get("step", 0))
+                    start = tx.at - (step + 1) * span
+                    end = tx.at - step * span
+                    return views.stats(tx, data.get("project", ""), start, end)
                 return views.stats(tx, data.get("project", ""), data.get("start"), data.get("end"))
             if action == "detail":
                 return views.detail(tx, data["card"])

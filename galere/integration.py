@@ -15,6 +15,10 @@ class PendingCI(Error):
     """Wait for GitHub without charging an integration retry."""
 
 
+class UnreadableCI(Unavailable):
+    """CI is unreadable and no failed check was observed."""
+
+
 class Paused(Error):
     """Stop before publishing. Release all destinations without charging a retry."""
 
@@ -110,9 +114,11 @@ class Integration:
         )
         self.metrics["ci"] = results
         ignore = self.run["context"].get("ignore_failed_ci") is True
+        known_failure = any(result["state"] == "Failed" for result in results)
         for result in results:
-            if result["state"] == "Unknown" or any(p["state"] == "unavailable" for p in result["problems"]):
-                raise Unavailable(
+            if ci.unreadable(result):
+                error = Unavailable if known_failure else UnreadableCI
+                raise error(
                     f"Cannot verify CI for {result['url']}. Check for incomplete results "
                     "or missing Checks and Commit statuses read access."
                 )
@@ -420,7 +426,10 @@ def execute(manager, run, check, log, prepare):
         raise
     except (Error, OSError) as exc:
         outcome = "blocked"
-        if isinstance(exc, MissingGenerators):
+        job.metrics["ci_unreadable"] = isinstance(exc, UnreadableCI)
+        if isinstance(exc, UnreadableCI):
+            outcome = "retry"
+        elif isinstance(exc, MissingGenerators):
             job.metrics["missing_generators"] = exc.names
         elif isinstance(exc, Rework):
             outcome = "decline"

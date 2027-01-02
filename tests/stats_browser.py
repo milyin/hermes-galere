@@ -697,12 +697,32 @@ def scenarios(w):
     inspect_queued_approval(w)
     inspect_decisions_and_waits(w)
     check_quota_polling(w)
+    check_quota_refresh(w)
+
+
+def check_time_scale(w, start, span):
+    axis = w.root.locator(".gl-axis > div:last-child")
+    ticks = axis.locator("time")
+    expect(ticks).to_have_count(5)
+    assert ticks.evaluate_all("ts => ts.map(t => Date.parse(t.dateTime)/1000)") == [
+        start + span * i / 4 for i in range(5)
+    ]
+    # Include every row, even when the small screen needs horizontal scrolling.
+    left, width, tracks = w.root.locator(".gl-timeline").evaluate("""el => {
+        const bounds = node => { const r = node.getBoundingClientRect(); return [r.x, r.width] }
+        return [...bounds(el.querySelector('.gl-axis > div:last-child')),
+                Array.from(el.querySelectorAll('.gl-track'), bounds)]
+    }""")
+    assert len(tracks) >= 5
+    assert all(abs(x - left) < 1 and abs(size - width) < 1 for x, size in tracks)
 
 
 def check_quota_polling(w):
     home = w.home
     home.scheduler(None, True, 5)
-    home.service.operator("settings", dict(settings=dict(codex_allowance_percent=100)))
+    home.service.operator(
+        "settings", dict(settings=dict(codex_allowance_percent=100, codex_recheck_minutes=5))
+    )
     home.now += 3600
     reset = home.now + 29 * 60
     for i in range(13):
@@ -721,6 +741,7 @@ def check_quota_polling(w):
 
     # Changing the schedule must not disconnect older five-minute readings.
     home.scheduler(None, True, 1)
+    home.service.operator("settings", dict(settings=dict(codex_allowance_percent=100)))
     w.click("Refresh")
     w.nav("Stats")
     w.field("Interval").select_option("3600")
@@ -731,7 +752,115 @@ def check_quota_polling(w):
     for path in paths.all():
         # Five segments before reset, then separate runs around both missed readings.
         assert "".join(re.findall("[ML]", path.get_attribute("d"))) == "MLLLLLMLMLM"
+    expect(chart).to_have_accessible_description(re.compile("Expected pickup"))
+    # The last reading at Now belongs at the far right of the shared axis.
+    assert "M1000 " in paths.first.get_attribute("d")
+    check_time_scale(w, home.now - 3600, 3600)
+    expect(w.root.locator(".gl-pickup-bar")).to_have_count(0)
+    w.contains("Next check")
     w.audit("quota-polling")
+
+
+def check_pickup_page(w):
+    w.click("Later")
+    marker = w.root.locator(".gl-pickup-bar")
+    expect(marker).to_have_count(1)
+    check_time_scale(w, w.home.now, 3600)
+    # 18% used at 31 minutes. The first eligible second is 23m 1s from now.
+    x = float(marker.get_attribute("x1"))
+    assert abs(x - 1000 * 1381 / 3600) < 0.1 and x == float(marker.get_attribute("x2"))
+    expect(w.root.locator(".gl-timeline [role=slider]")).to_have_count(0)
+    w.audit("quota-pickup")
+
+
+def check_quota_refresh(w):
+    home = w.home
+    header = w.root.locator(".gl-pickup-time b")
+    before = header.inner_text()
+    check_pickup_page(w)
+    expect(header).to_have_text(before)
+    w.click("Earlier")
+    expect(w.root.get_by_role("slider", name="Codex primary · 5h readings")).to_be_visible()
+    expect(w.root.locator(".gl-pickup-bar")).to_have_count(0)
+    w.click("Earlier")
+    expect(header).to_have_count(0)
+    w.click("Now")
+    expect(header).to_have_text(before)
+    home.now += 60
+    home.engine.sample()
+    w.click("Refresh")
+    expect(header).to_have_text(before)
+    home.now += 14 * 60
+    window = dict(remaining=75, minutes=300, resets_at=home.now + 254 * 60)
+    home.engine.sample(quotas={"codex": {"primary": window}})
+    w.click("Refresh")
+    expect(header).not_to_have_text(before)
+    chart = w.root.get_by_role("slider", name="Codex primary · 5h readings")
+    assert chart.locator("path").first.get_attribute("d").count("M") == 4
+    w.field("Interval").select_option("900")
+    marker = w.root.locator(".gl-pickup-bar")
+    expect(w.button("Show pickup")).to_be_visible()
+    w.click("Later")
+    w.contains("Future interval")
+    check_time_scale(w, home.now, 900)
+    expect(marker).to_have_count(0)
+    w.click("Later")
+    w.contains("in 29m 1s")
+    check_time_scale(w, home.now + 900, 900)
+    assert abs(float(marker.get_attribute("x1")) - 1000 * 841 / 900) < 0.1
+    w.click("Now")
+    toggle(w, "Shared statistics")
+    w.click("Show pickup")
+    expect(marker).to_have_count(1)
+    w.page.set_viewport_size(dict(width=320, height=800))
+    header.scroll_into_view_if_needed()
+    expect(header).to_be_in_viewport()
+    check_time_scale(w, home.now + 900, 900)
+    marker.scroll_into_view_if_needed()
+    expect(marker).to_be_in_viewport()
+    check_time_scale(w, home.now + 900, 900)
+    w.audit("quota-forecast-phone")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.click("Now")
+    expect(chart).to_be_visible()
+    expect(marker).to_have_count(0)
+    w.click("Later")
+    w.contains("Future interval")
+    # A recheck moves the estimate onto the boundary, then one second beyond.
+    home.now += 60
+    weekly = dict(remaining=0, minutes=10080, resets_at=home.now + 900)
+    home.engine.sample(quotas={"codex": {"secondary": weekly}})
+    w.click("Refresh")
+    expect(marker).to_have_attribute("x1", "1000")
+    w.click("Later")
+    check_time_scale(w, home.now + 900, 900)
+    expect(marker).to_have_count(0)
+    home.now += 60
+    home.engine.sample(quotas={"codex": {"secondary": dict(weekly, resets_at=home.now + 901)}})
+    w.click("Refresh")
+    expect(marker).to_have_count(1)
+    assert abs(float(marker.get_attribute("x1")) - 1000 / 900) < 0.1
+    w.tab("Events")
+    expect(w.button("Now")).to_have_count(0)
+    expect(w.button("Later")).to_be_disabled()
+    w.tab("Timeline")
+    expect(chart).to_be_visible()
+    w.nav("System")
+    field = w.field("Codex quota recheck (minutes)")
+    expect(field).to_have_value("15")
+    field.fill("0")
+    w.click("Save installation settings")
+    w.contains("Enter a whole number of at least 1")
+    field.fill("7")
+    w.click("Save installation settings")
+    w.has("Changes saved")
+    assert home.overview()["settings"]["codex_recheck_minutes"] == 7
+    home.now += 420
+    home.engine.sample(quotas={"codex": {"primary": dict(window, remaining=95)}})
+    w.nav("Stats")
+    expect(chart).to_be_visible()
+    expect(header).to_have_count(0)
+    expect(chart.locator(".gl-pickup-bar")).to_have_count(0)
 
 
 def inspect_recovered_stall(w, project):

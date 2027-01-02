@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 
 from . import (
     card_names,
+    ci,
     forum,
     intake_requirements,
     issue_dependencies,
@@ -387,6 +388,79 @@ def _fields(title, priority):
         raise FollowUp("tool_priority")
 
 
+def stackable(parent):
+    return (
+        current(parent).get("stackable")
+        and not parent.get("merge_retry_wait")
+        and (parent["phase"] not in STOPS or ci_blocked(parent))
+    )
+
+
+def ci_blocked(parent):
+    return bool(
+        parent["phase"] == "blocked"
+        and parent.get("ci_block_run")
+        and parent["acceptance"]
+        and current(parent).get("operation") == "merge"
+    )
+
+
+def _merge_stack_evidence(tx, row):
+    snap = row["snapshot"]
+    if not (
+        row["phase"] in {"blocked", "delivery"}
+        and row["acceptance"]
+        and current(row).get("operation") == "merge"
+    ):
+        return {}
+    attempt = tx.one(
+        """SELECT r.id, r.kind, r.generation, r.result, r.metrics, e.details, e.seq
+           FROM events e JOIN runs r ON r.id=e.run
+           WHERE e.seq=(SELECT seq FROM events WHERE card=? AND kind='pipeline.transition'
+                        ORDER BY seq DESC LIMIT 1)""",
+        row["id"],
+    )
+    if not (
+        attempt
+        and attempt["kind"] == "merge"
+        and attempt["generation"] == row["generation"]
+        and attempt["result"] == "blocked"
+        and attempt["details"]["step"] == snap["state"]
+        and attempt["details"]["pipeline"] == snap["active"]
+        and attempt["details"]["revision"] == snap["revision"]
+    ):
+        return {}
+    if row["phase"] == "delivery":
+        # A retry starts from the saved evidence until another attempt reports.
+        # Pausing the queue supplies no evidence about the delivery.
+        attempt = (
+            tx.one(
+                """SELECT r.id, r.result, r.metrics FROM events e JOIN runs r ON r.id=e.run
+               WHERE e.card=? AND e.seq>? AND e.kind='merge.deferred' AND r.kind='merge'
+                 AND r.generation=? AND r.result IN ('retry','ci_pending')
+               ORDER BY e.seq DESC LIMIT 1""",
+                row["id"],
+                attempt["seq"],
+                row["generation"],
+            )
+            or attempt
+        )
+    metrics = attempt["metrics"]
+    results = metrics.get("ci", [])
+    approved = row["acceptance"].get("pulls", {})
+    if results and all(
+        p["state"] != "Failed" and p["head"] == approved.get(p["url"], {}).get("head") for p in results
+    ):
+        unreadable = any(ci.unreadable(p) for p in results)
+        if attempt["result"] == "ci_pending":
+            if not unreadable:
+                return dict(ci_block_run=attempt["id"])
+        elif metrics.get("merge_result") == "retry" and unreadable and metrics.get("ci_unreadable", True):
+            # Older runs recorded the exact CI observations without a typed cause.
+            return dict(ci_block_run=attempt["id"])
+    return dict(merge_retry_wait=True)
+
+
 def waits_for(child, parent, cfg, require_closed):
     """Apply the same release rule to proposed and installed card dependencies."""
     if parent["hold"]:
@@ -395,12 +469,13 @@ def waits_for(child, parent, cfg, require_closed):
         return bool(
             require_closed and parent["source"] and not issue_dependencies.current_targets(cfg, parent)
         )
-    if require_closed or parent["phase"] in STOPS or not current(parent).get("stackable"):
+    if require_closed or not stackable(parent):
         return True
     view = live_position(child, cfg)
     state = flow.step(view) if view else {}
     return bool(
         state.get("requires_closed")
+        or (ci_blocked(parent) and not state.get("worker"))
         or (not child["snapshot"] and (child["selection"] or {}).get("passed_prerequisites"))
         or state.get("operation") in {"prerequisites", "close"}
     )
@@ -425,6 +500,7 @@ def board(tx, project):
     # constrain stacking. A parent waits for members at its configured wait step.
     children = defaultdict(set)
     for row in rows.values():
+        row.update(_merge_stack_evidence(tx, row))
         issue_dependencies.apply(row, cfg)
         for parent in row["parents"]:
             children[parent].add(row["id"])

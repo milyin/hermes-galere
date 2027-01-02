@@ -4,13 +4,16 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from galere import documents
+from galere import documents, workspace
 from galere.github import GitHub, Unavailable
 from galere.store import Error, encode
 
-from .fake import HEAD, ISSUE, PR, Lab
+from .fake import HEAD, ISSUE, PR, Lab, item
 from .queue_fixture import REPO, SECOND, Repo, integration_lab, resource
+from .test_admission import CHILD, CLIENT, apply, sources
 from .test_cards import change
+from .test_dispatch import QUIET, fake_load
+from .test_intake import Replay
 from .test_manager import OTHER, deliver, intake, review_again
 
 
@@ -782,6 +785,411 @@ def test_pending_and_unavailable_are_not_failures(tmp_path, monkeypatch):
     api.checks[REPO] = [action(head=repo.head)]
     result, detail = run()
     assert result["result"] == "ready", detail
+
+
+def reviewed_ci_stack(tmp_path, monkeypatch):
+    first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
+    lab, parent, run = integration_lab(tmp_path, monkeypatch, first, second=second)
+    for url, repo in ((PR, REPO), (OTHER, SECOND)):
+        lab.forge.pulls[url]["head"].update(ref="feature", repo=dict(full_name=repo))
+    api = Actions(lab.forge)
+    api.checks[REPO] = [action(head=first.head)]
+    return lab, parent, run, first, second, api
+
+
+def stack_scan(lab):
+    replay = Replay(lab)
+    for url, repo in ((PR, REPO), (OTHER, SECOND)):
+        head = lab.forge.pulls[url]["head"]
+        replay.routes[repo + "/activity"] = [
+            dict(ref="refs/heads/feature", after=head["sha"], timestamp=head["pushed_at"])
+        ]
+    preview = apply(lab, replay, preview=True)
+    assert apply(lab, replay) == preview
+    return preview
+
+
+def exhaust_ci(lab, run):
+    for expected in ("retry", "retry", "blocked"):
+        result, detail = run()
+        assert result["result"] == expected and not lab.forge.writes, detail
+        lab.t += 31
+    return result
+
+
+def quiet_stack(lab, run, second, api):
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert stack_scan(lab)[CHILD] == "intake"
+    api.checks[SECOND] = [action(conclusion=None, repo=SECOND, head=second.head)]
+    result, _ = run()
+    assert result["result"] == "ci_pending"
+    lab.engine.dispatch()
+    original = lab.reply(lab.active("Developer")["request"], "blocked", quiet_host=QUIET)
+    lab.engine.reconcile()
+    lab.t += 31
+    return original
+
+
+@pytest.mark.parametrize("mode", ["first", "quiet", "legacy"])
+def test_ci_read_block_releases_reviewed_stack_only(tmp_path, monkeypatch, mode):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    initial_tips = (first.tip(), second.tip())
+    if mode == "quiet":
+        original = quiet_stack(lab, run, second, api)
+
+    api.checks[SECOND] = Unavailable("no permission")
+    blocked = exhaust_ci(lab, run)
+    if mode == "legacy":
+        with lab.store.transaction() as tx:
+            tx.execute(
+                "UPDATE runs SET metrics=json_remove(metrics, '$.ci_unreadable') WHERE id=?", blocked["id"]
+            )
+    if mode != "quiet":
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+
+    lab.boot()
+    stack_scan(lab)
+    assert lab.board()[parent]["phase"] == "blocked"
+    assert not sources(lab)[CHILD]["waiting"] and sources(lab)[CLIENT]["waiting"] == [parent]
+    fake_load(monkeypatch, lambda: [0] * 8)
+    lab.engine.dispatch()
+    child = lab.active("Developer")
+    assert child["card"] == sources(lab)[CHILD]["id"]
+    if mode == "quiet":
+        assert child["session"] == original["session"] and child["id"] != original["id"]
+    stack_scan(lab)
+    lab.boot()
+    lab.engine.tick(timers=False)
+    assert [r["id"] for r in lab.pending.values()] == [child["id"]]
+    assert not lab.forge.writes and (first.tip(), second.tip()) == initial_tips
+
+    lab.operator("card.retry", card=parent)
+    result, _ = run()
+    assert result["result"] == "retry" and not lab.forge.writes
+    lab.t += 31
+    api.checks[SECOND] = [action(repo=SECOND, head=second.head)]
+    result, detail = run()
+    assert result["result"] == "ready", detail
+    assert lab.forge.writes == [REPO, SECOND]
+    assert sources(lab)[CLIENT]["waiting"] == [parent]
+
+
+@pytest.mark.parametrize("mode", ["first", "quiet"])
+@pytest.mark.parametrize(
+    "retry_cause", ["failed_check", "landing_receipt", "missing_checkout", "unreadable", "pending"]
+)
+def test_ci_stack_uses_latest_queue_retry(tmp_path, monkeypatch, mode, retry_cause):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    if mode == "quiet":
+        original = quiet_stack(lab, run, second, api)
+    else:
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+        assert stack_scan(lab)[CHILD] == "intake"
+    child = sources(lab)[CHILD]["id"]
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    api.checks[SECOND] = Unavailable("no permission")
+    exhaust_ci(lab, run)
+    stack_scan(lab)
+    lab.operator("card.retry", card=parent)
+
+    if retry_cause == "failed_check":
+        api.checks[REPO] = [action(conclusion="failure", head=first.head)]
+    elif retry_cause == "pending":
+        api.checks[SECOND] = [action(conclusion=None, repo=SECOND, head=second.head)]
+    elif retry_cause == "missing_checkout":
+        api.checks[SECOND] = [action(repo=SECOND, head=second.head)]
+    with monkeypatch.context() as failures:
+        if retry_cause == "landing_receipt":
+
+            def unavailable(*_):
+                raise Unavailable("Cannot read a landing receipt")
+
+            failures.setattr("galere.integration.Integration.reconcile", unavailable)
+        elif retry_cause == "missing_checkout":
+            prepare = workspace.prepare
+
+            def missing_checkout(*args, **kwargs):
+                folder, env, checkouts = prepare(*args, **kwargs)
+                return folder, env, [checkout for checkout in checkouts if checkout["name"] != SECOND]
+
+            monkeypatch.setattr(workspace, "prepare", missing_checkout)
+        attempt, _ = run()
+    assert attempt["result"] == {"pending": "ci_pending", "missing_checkout": "blocked"}.get(
+        retry_cause, "retry"
+    )
+    assert attempt["metrics"].get("ci_unreadable", False) == (retry_cause == "unreadable")
+    lab.boot()
+    fake_load(monkeypatch, lambda: [0] * 8)
+
+    if retry_cause == "missing_checkout":
+        assert attempt["metrics"]["merge_result"] == "blocked"
+        assert attempt["metrics"]["detail"] == "Missing checkouts for approved deliveries."
+        assert lab.board()[child]["waiting"] == [parent]
+        lab.engine.dispatch()
+        assert not lab.pending
+        lab.operator("card.retry", card=parent)
+        lab.boot()
+
+    if retry_cause in {"failed_check", "landing_receipt", "missing_checkout"}:
+        # The board and dispatch must honor the new evidence before another scan.
+        assert lab.board()[child]["waiting"] == [parent]
+        if retry_cause != "missing_checkout":
+            lab.engine.dispatch()
+            assert not lab.pending
+        for _ in range(2):
+            assert stack_scan(lab)[CHILD] == "wait"
+            assert lab.board()[child]["waiting"] == [parent]
+        assert sources(lab)[CLIENT]["waiting"] == [parent]
+        if retry_cause == "missing_checkout":
+            lab.engine.dispatch()
+            assert [r["kind"] for r in lab.pending.values()] == ["merge"]
+            lab.reply(next(iter(lab.pending)), "paused")
+            lab.engine.reconcile()
+            assert lab.board()[child]["waiting"] == [parent]
+            monkeypatch.setattr(workspace, "prepare", prepare)
+        lab.t += 31
+        if retry_cause == "landing_receipt":
+            with monkeypatch.context() as failures:
+                failures.setattr("galere.integration.Integration.reconcile", unavailable)
+                for expected in ("retry", "blocked"):
+                    result, _ = run()
+                    assert result["result"] == expected
+                    lab.t += 31
+            lab.operator("card.retry", card=parent)
+            assert lab.board()[child]["waiting"] == [parent]
+        api.checks[REPO] = [action(head=first.head)]
+        api.checks[SECOND] = Unavailable("no permission")
+        recovered, _ = run()
+        assert recovered["result"] == "retry" and recovered["metrics"]["ci_unreadable"]
+        lab.boot()
+    stack_scan(lab)
+    assert not lab.board()[child]["waiting"] and sources(lab)[CLIENT]["waiting"] == [parent]
+    lab.engine.dispatch()
+    worker = lab.active("Developer")
+    assert worker["card"] == child
+    if mode == "quiet":
+        assert worker["session"] == original["session"]
+    stack_scan(lab)
+    lab.boot()
+    lab.engine.dispatch()
+    assert list(lab.pending) == [worker["request"]]
+    assert not lab.forge.writes and (first.tip(), second.tip()) == (first.base, second.base)
+
+
+@pytest.mark.parametrize("change", ["head", "child_stop", "sample_expires"])
+def test_ci_stack_rechecks_after_quiet_sample(tmp_path, monkeypatch, change):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    original = quiet_stack(lab, run, second, api)
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    api.checks[SECOND] = Unavailable("no permission")
+    exhaust_ci(lab, run)
+    lab.boot()
+    stack_scan(lab)
+    pull = lab.forge.pulls[OTHER]
+    issue = lab.forge.issues[CHILD]
+    read_pull = lab.forge.pull
+    sampled = False
+
+    def idle():
+        nonlocal sampled
+        sampled = True
+        if change == "head":
+            pull["head"]["sha"] = "b" * 40
+        elif change == "child_stop":
+            issue["comments_log"].append(item("operator", CHILD + "#issuecomment-99", "Hold all work."))
+        return [0] * 8
+
+    def slow_pull(url, **options):
+        if sampled and url == OTHER:
+            lab.t += 11
+        return read_pull(url, **options)
+
+    with monkeypatch.context() as during_sample:
+        fake_load(during_sample, idle)
+        if change == "sample_expires":
+            during_sample.setattr(lab.forge, "pull", slow_pull)
+        lab.engine.dispatch()
+    assert sampled and not lab.pending
+    assert sources(lab)[CHILD]["phase"] == "quiet_host"
+    assert sources(lab)[CLIENT]["waiting"] == [parent]
+
+    pull["head"]["sha"] = second.head
+    issue["comments_log"].clear()
+    stack_scan(lab)
+    lab.boot()
+    fake_load(monkeypatch, lambda: [0] * 8)
+    lab.engine.dispatch()
+    resumed = lab.active("Developer")
+    assert resumed["session"] == original["session"] and resumed["id"] != original["id"]
+    lab.engine.dispatch()
+    assert list(lab.pending) == [resumed["request"]] and not lab.forge.writes
+    assert (first.tip(), second.tip()) == (first.base, second.base)
+
+
+@pytest.mark.parametrize("mode", ["first", "quiet"])
+@pytest.mark.parametrize("location", ["child_comment", "child_body", "parent_retry", "parent_pr"])
+def test_ci_stack_operator_stop_until_resolved(tmp_path, monkeypatch, mode, location):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    if mode == "quiet":
+        original = quiet_stack(lab, run, second, api)
+    else:
+        lab.forge.open(CHILD)
+        lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+        assert stack_scan(lab)[CHILD] == "intake"
+    child = sources(lab)[CHILD]["id"]
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    api.checks[SECOND] = Unavailable("no permission")
+    exhaust_ci(lab, run)
+    stack_scan(lab)
+
+    stop = "Hold all work. Do not start the dependent task until I give new instructions."
+    record = {
+        "parent_retry": lab.forge.issues[ISSUE],
+        "parent_pr": lab.forge.pulls[OTHER],
+    }.get(location, lab.forge.issues[CHILD])
+    field = "body" if location == "child_body" else "comments_log"
+    prior = record[field]
+    record[field] = (
+        prior + "\n\n" + stop
+        if field == "body"
+        else [
+            *prior,
+            item(
+                "operator", record["html_url"] + "#issuecomment-99", stop, created_at="2026-03-01T13:00:00Z"
+            ),
+        ]
+    )
+    lab.boot()
+    fake_load(monkeypatch, lambda: [0] * 8)
+    if location == "parent_retry":
+        lab.operator("card.retry", card=parent)
+        lab.engine.dispatch()
+        assert [r["kind"] for r in lab.pending.values()] == ["merge"]
+        lab.reply(next(iter(lab.pending)), "paused")
+        lab.engine.reconcile()
+    else:
+        # A GitHub hold can appear after admission and before dispatch.
+        lab.engine.dispatch()
+        assert not lab.pending
+    for _ in range(2):
+        assert stack_scan(lab)[CHILD] == "inconsistent"
+        assert lab.board()[child]["waiting"] == ([CHILD] if location.startswith("child") else [parent])
+    lab.boot()
+    unrelated = lab.create(title="Unrelated")
+    lab.engine.dispatch()
+    worker = lab.active("Developer")
+    assert worker["card"] == unrelated
+    lab.reply(worker["request"], "blocked")
+    lab.engine.reconcile()
+    assert sources(lab)[CLIENT]["waiting"] == [parent] and not lab.forge.writes
+
+    record[field] = prior
+    stack_scan(lab)
+    stack_scan(lab)
+    assert not lab.board()[child]["waiting"]
+    if location == "parent_retry":
+        result, _ = run()
+        assert result["result"] == "retry" and not lab.forge.writes
+    lab.boot()
+    lab.engine.dispatch()
+    worker = lab.active("Developer")
+    assert worker["card"] == child
+    if mode == "quiet":
+        assert worker["session"] == original["session"]
+    lab.engine.dispatch()
+    starts = [
+        event for event in lab.trace if event["operation"] == "worker.request" and CHILD in event["links"]
+    ]
+    assert len(starts) == (2 if mode == "quiet" else 1)
+    assert sources(lab)[CLIENT]["waiting"] == [parent]
+    assert not lab.forge.writes and (first.tip(), second.tip()) == (first.base, second.base)
+
+
+@pytest.mark.parametrize(
+    "obstacle", ["review", "peer", "operator", "operator_pr", "scope", "park", "failed_ci", "other_retry"]
+)
+def test_ci_stop_does_not_release_unverified_stack(tmp_path, monkeypatch, obstacle):
+    lab, parent, run, first, second, api = reviewed_ci_stack(tmp_path, monkeypatch)
+    lab.forge.open(CHILD)
+    lab.forge.issues[CHILD]["body"] = f"Blocked by {ISSUE}"
+    assert stack_scan(lab)[CHILD] == "intake"
+    child = sources(lab)[CHILD]["id"]
+    api.checks[SECOND] = Unavailable("no permission")
+    if obstacle == "failed_ci":
+        api.checks[REPO] = [action(conclusion="failure", head=first.head)]
+    with monkeypatch.context() as failures:
+        if obstacle == "other_retry":
+
+            def unavailable(*_):
+                raise Unavailable("Cannot read a landing receipt")
+
+            failures.setattr("galere.integration.Integration.reconcile", unavailable)
+        exhaust_ci(lab, run)
+    pull = lab.forge.pulls[OTHER]
+    original_notes, original_title = pull["comments_log"].copy(), pull["title"]
+    if obstacle == "review":
+        pull["comments_log"].clear()
+    elif obstacle == "peer":
+        pull["head"]["sha"] = "b" * 40
+    elif obstacle in {"operator", "operator_pr"}:
+        discussion = lab.forge.issues[ISSUE] if obstacle == "operator" else pull
+        discussion["comments_log"].append(
+            item(
+                "operator",
+                discussion["html_url"] + "#issuecomment-99",
+                "Hold all work.",
+                created_at="2026-03-01T13:00:00Z",
+            )
+        )
+    elif obstacle == "scope":
+        pull["title"] = "[HOLD] Do not start the dependent work"
+    elif obstacle == "park":
+        lab.operator("card.park", card=parent)
+
+    unrelated = lab.create(title="Unrelated")
+    lab.boot()
+    # Dispatch also checks evidence when no admission scan has run since the change.
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == unrelated
+    lab.forge.open(CLIENT)
+    lab.forge.issues[CLIENT]["body"] = f"Blocked by {ISSUE}"
+    plans = stack_scan(lab)
+    if obstacle in {"review", "peer", "operator", "operator_pr", "scope"}:
+        assert plans[CHILD] == plans[CLIENT] == "inconsistent"
+        assert CLIENT not in sources(lab)
+    else:
+        assert sources(lab)[CLIENT]["waiting"] == [parent]
+    assert lab.board()[child]["waiting"] == [parent]
+    lab.boot()
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == unrelated and not lab.forge.writes
+
+    if obstacle in {"park", "failed_ci", "other_retry"}:
+        return
+    lab.reply(lab.active("Developer")["request"], "blocked")
+    lab.engine.reconcile()
+    pull["head"]["sha"] = second.head
+    pull["comments_log"] = original_notes
+    pull["title"] = original_title
+    lab.forge.issues[ISSUE]["comments_log"].clear()
+    stack_scan(lab)
+    lab.boot()
+    lab.engine.dispatch()
+    stack_scan(lab)
+    lab.engine.dispatch()
+    assert not lab.board()[child]["waiting"]
+    starts = [
+        event for event in lab.trace if event["operation"] == "worker.request" and CHILD in event["links"]
+    ]
+    assert len(starts) == 1 and not lab.forge.writes
 
 
 @pytest.mark.parametrize("target,expected", [("statuses", "decline"), ("check_suites", "ci_pending")])

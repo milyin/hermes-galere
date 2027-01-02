@@ -120,6 +120,10 @@ def _dormant_suites(gh, resource, result, marked):
         problem["state"] = "dormant"
 
 
+def unreadable(result):
+    return result["state"] == "Unknown" or any(p["state"] == "unavailable" for p in result["problems"])
+
+
 def _problem(name, state, link):
     if not isinstance(name, str) or not name or not isinstance(state, str):
         raise Unavailable("Incomplete CI result.")

@@ -35,7 +35,7 @@ from .browser_engine import add_browser_options, browser_target
 from .fake import HEAD, ISSUE, PR, Forge, item, resolve_reasoning
 from .projects_browser import tab_to, visible_focus
 from .queues_browser import scenarios as merge_queues
-from .stats_browser import check_quota_polling
+from .stats_browser import check_pickup_page, check_quota_polling
 from .test_ci import (
     OTHER,
     REPO,
@@ -110,13 +110,21 @@ def rejected_turn(w, folder):
 def quota_polling(w, folder):
     w.home.create(name="Portside")
     check_quota_polling(w)
-    w.page.mouse.move(1, 1)
-    w.page.evaluate("document.activeElement?.blur()")
     w.page.set_viewport_size(dict(width=1280, height=1500))
-    header = w.root.locator(".gl-group").filter(has_text="Codex quota used").bounding_box()
-    primary = w.root.locator(".gl-axis-row").filter(has_text="Codex primary").bounding_box()
-    header["height"] = primary["y"] + primary["height"] - header["y"]
-    w.page.screenshot(path=folder / "quota-polling.png", clip=header)
+    w.click("Portside")
+    w.click("Installation Staff")
+
+    def capture(name):
+        w.page.mouse.move(1, 1)
+        w.page.evaluate("document.activeElement?.blur()")
+        clip = w.root.locator(".gl-time-window").bounding_box()
+        last = w.root.locator(".gl-axis-row").last.bounding_box()
+        clip["height"] = last["y"] + last["height"] - clip["y"] + 10
+        w.page.screenshot(path=folder / (name + ".png"), clip=clip, animations="disabled")
+
+    capture("quota-polling")
+    check_pickup_page(w)
+    capture("quota-pickup")
     assert not w.failures
 
 
