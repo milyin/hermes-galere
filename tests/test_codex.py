@@ -345,8 +345,219 @@ def test_codex_rechecks_explicit_worker_model_before_sending_a_prompt(tmp_path, 
             assert not calls
 
 
+def quota_lab(tmp_path, monkeypatch, *, scan=False, plan=False):
+    schedules = {}
+    if scan:
+        schedules["scan"] = dict(agent="GitHubManager", cron="* * * * *")
+    if plan:
+        schedules["plan"] = dict(agent="Architect", cron="* * * * *")
+    lab = Lab(
+        tmp_path / "plugin-data/galere",
+        schedules=schedules,
+        staff={"GitHubManager": {"provider": "openai-codex"}, "ProjectManager": {}},
+    )
+    lab.operator("settings", settings=dict(codex_allowance_percent=100))
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True, "minutes": 1})
+    lab.t = 60
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    poll = Mock()
+    monkeypatch.setattr(codex, "quota", poll)
+    return lab, poll
+
+
+def test_recheck_updates_pickup_and_keeps_real_machine_samples(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch)
+    card = lab.create()
+    start = lab.now()
+
+    # Ten minutes into a 100-minute window. A later check catches external use.
+    def report(used):
+        return codex.Quota({"primary": dict(remaining=100 - used, minutes=100, resets_at=start + 5400)})
+
+    poll.side_effect = [report(26), report(38), report(38)]
+    runtime.pulse(lab.store)
+
+    def stats():
+        return lab.service.read("stats", {})
+
+    assert stats()["codex_schedule"] == dict(
+        sampled_at=start, next_check_at=start + 900, pickup_at=start + 961, quota_window="primary"
+    )
+    assert stats()["samples"][-1]["poll_seconds"] == 900
+    for i in range(1, 15):
+        lab.t += 60
+        lab.metrics["cpu_percent"] = i
+        if i == 7:
+            lab.boot()
+        runtime.pulse(lab.store)
+    assert poll.call_count == 1 and not lab.pending
+    data = stats()
+    assert len(data["samples"]) == 15
+    assert [r["cpu_percent"] for r in data["samples"][1:]] == list(range(1, 15))
+    assert sum("quotas" in row for row in data["samples"]) == 1
+    assert len([r for r in data["timeline"] if r["kind"] == "refusal"]) == 1
+    assert not lab.board()[card]["snapshot"]
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert stats()["codex_schedule"] == dict(
+        sampled_at=start + 900, next_check_at=start + 1681, pickup_at=start + 1681, quota_window="primary"
+    )
+    lab.t += 780
+    runtime.pulse(lab.store)
+    assert poll.call_count == 2 and not lab.pending  # equality is still blocked
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert poll.call_count == 3 and lab.active("Developer")["card"] == card
+    assert stats()["codex_schedule"]["pickup_at"] is None
+    assert lab.service.read("stats", {"span": 900, "step": 1})["codex_schedule"] is None
+
+
+def test_use_latest_blocking_window_and_recheck_at_reset(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch)
+    start = lab.now()
+    card = lab.create()
+    poll.side_effect = [
+        codex.Quota(
+            dict(
+                primary=dict(remaining=49, minutes=100, resets_at=start + 3000),
+                secondary=dict(remaining=0, minutes=10080, resets_at=start + 300),
+            )
+        ),
+        codex.Quota(dict(primary=dict(remaining=48, minutes=100, resets_at=start + 3000))),
+    ]
+    runtime.pulse(lab.store)
+    status = lab.service.read("stats", {})["codex_schedule"]
+    assert status["pickup_at"] == status["next_check_at"] == start + 300
+    assert status["quota_window"] == "secondary"
+    lab.t += 120
+    runtime.pulse(lab.store)
+    assert poll.call_count == 1 and not lab.pending
+    lab.t += 180
+    runtime.pulse(lab.store)
+    assert poll.call_count == 2 and lab.active("Developer")["card"] == card
+
+
+def test_failed_rechecks_neither_release_work_early_nor_extend_the_hold(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch)
+    card = lab.create()
+    start = lab.now()
+    denied = codex.Quota({"primary": dict(remaining=0, minutes=100, resets_at=start + 2100)})
+    poll.side_effect = [denied, codex.Quota({}), codex.Quota({}), codex.Quota({})]
+    for offset, next_check in [(0, 900), (900, 1800), (960, 1800), (1800, 2100), (2040, 2100)]:
+        lab.t = start - lab.epoch + offset
+        runtime.pulse(lab.store)
+        assert not lab.pending
+        data = lab.service.read("stats", {})
+        assert data["codex_schedule"] == dict(
+            sampled_at=start, next_check_at=start + next_check, pickup_at=start + 2100, quota_window="primary"
+        )
+    assert data["samples"][0]["quotas"]["codex"]["primary"]["remaining"] == 0
+    assert [s["quotas"]["codex"] for s in data["samples"][1:] if "quotas" in s] == [{}, {}]
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert poll.call_count == 4 and lab.active("Developer")["card"] == card
+    assert lab.service.read("stats", {})["codex_schedule"]["pickup_at"] is None
+
+
+def test_waiting_worker_schedule_skips_repeated_admission_between_checks(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch, plan=True)
+    poll.return_value = codex.Quota({"primary": dict(remaining=0, minutes=100, resets_at=lab.now() + 3000)})
+    for _ in range(3):
+        runtime.pulse(lab.store)
+        lab.t += 60
+    data = lab.service.read("stats", {})
+    assert poll.call_count == 1 and not lab.pending
+    assert [r["reason"] for r in data["occurrences"]] == ["codex_quota"] * 3
+    assert len([r for r in data["timeline"] if r["kind"] == "refusal"]) == 1
+
+
+def test_unconfigured_codex_clears_the_previous_schedule(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch)
+    poll.return_value = codex.Quota({"primary": dict(remaining=0, minutes=100, resets_at=lab.now() + 3000)})
+    runtime.pulse(lab.store)
+    assert lab.service.read("stats", {})["codex_schedule"]["pickup_at"]
+    lab.t += 900
+    monkeypatch.setattr(runtime, "_codex_quota", lambda store: None)
+    runtime.pulse(lab.store)
+    assert lab.service.read("stats", {})["codex_schedule"] is None
+
+
+def test_recheck_setting_changes_and_unpaced_telemetry(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch)
+    assert lab.service.read("overview", {})["settings"]["codex_recheck_minutes"] == 15
+    with pytest.raises(ValueError):
+        lab.operator("settings", settings=dict(codex_recheck_minutes=0))
+    start = lab.now()
+    poll.return_value = codex.Quota({"primary": dict(remaining=1, minutes=300, resets_at=start + 3600)})
+    runtime.pulse(lab.store)
+    lab.t += 180
+    lab.operator("settings", settings=dict(codex_recheck_minutes=3))
+    assert lab.service.read("stats", {})["codex_schedule"]["pickup_at"] is None
+    lab.create()
+    runtime.pulse(lab.store)
+    assert lab.active("Developer") and poll.call_count == 2
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert poll.call_count == 2
+    lab.t += 120
+    runtime.pulse(lab.store)
+    assert poll.call_count == 3
+
+
+def test_scheduled_profile_defers_blocked_polls_until_pickup(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch, scan=True)
+    start = lab.now()
+    # A separate profile has an earlier pickup than the CLI.
+    poll.return_value = codex.Quota(
+        {"primary": dict(remaining=1, minutes=300, resets_at=start + 3600)}, "cli"
+    )
+    profile = Mock(
+        return_value=codex.Quota(
+            {"primary": dict(remaining=88, minutes=100, resets_at=start + 5400)}, "other"
+        )
+    )
+    monkeypatch.setattr(staff_models, "codex_quota", profile)
+    for _ in range(3):
+        runtime.pulse(lab.store)
+        lab.t += 60
+    assert profile.call_count == 1 and poll.call_count == 1 and not lab.pending
+    runtime.pulse(lab.store)
+    assert profile.call_count == 2 and lab.active("GitHubManager")
+    data = lab.service.read("stats", {})
+    assert "other" not in repr(data["codex_schedule"])
+    assert [e["reason"] for e in data["occurrences"]] == ["codex_quota"] * 3 + [""]
+    assert len([e for e in data["timeline"] if e["kind"] == "refusal"]) == 1
+
+
+def test_sparse_polls_keep_profile_and_cli_limits_together(tmp_path, monkeypatch):
+    lab, poll = quota_lab(tmp_path, monkeypatch, scan=True)
+    short = dict(remaining=99, minutes=100, resets_at=lab.now() + 5400)
+    long = dict(remaining=1, minutes=10080, resets_at=lab.now() + 3600 * 24 * 5)
+    poll.return_value = codex.Quota(dict(primary=short, secondary=long), "private-account")
+    profile = Mock(return_value=codex.Quota(dict(primary=short), "private-account"))
+    monkeypatch.setattr(staff_models, "codex_quota", profile)
+    runtime.pulse(lab.store)
+    for _ in range(4):
+        lab.t += 60
+        runtime.pulse(lab.store)
+    assert not lab.pending and profile.call_count == poll.call_count == 1
+    # A manual request always revalidates the profile and both CLI windows.
+    lab.t += 1
+    assert not lab.engine.now(lab.project, "scan")
+    assert profile.call_count == poll.call_count == 2
+    with lab.store.transaction(read=True) as tx:
+        assert "private-account" not in repr(tx.all("SELECT * FROM options"))
+    lab.operator("settings", settings=dict(codex_allowance_percent=400))
+    lab.t += 59
+    runtime.pulse(lab.store)
+    assert lab.active("GitHubManager") and profile.call_count == 3
+
+
 def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
+    lab.operator("settings", settings=dict(codex_recheck_minutes=1))
     lab.service.projects.create(project(name="Another"))
     client = Mock()
     monkeypatch.setattr(codex, "_probe", lambda store, timeout: nullcontext((client, None)))

@@ -454,6 +454,7 @@ These settings apply across projects and stay on this installation. Edit them in
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |
 | `cpu_temperature_c` | 0 | Wait when any available CPU sensor reaches or exceeds this temperature in °C. Zero disables the check. [Stats](SCHEDULES.md#activity-and-stats) still shows readings. |
 | `codex_allowance_percent` | 0 | [Pace Codex starts](SCHEDULES.md#machine-limits) against elapsed quota windows. Use a positive integer, including values above 100. Zero disables pacing. |
+| `codex_recheck_minutes` | 15 | Whole minutes between regular Codex usage checks, at least 1. Galère also checks when it expects quota to be available sooner. |
 | `retries` | 2 | Resends for a missing or invalid reply, 0–10. An explicit provider rejection stops the card immediately. |
 | `run_minutes` | 50 | Turn timeout, 1–1440 minutes. |
 | `miss_limit` | 6 | Misses that trigger repair, at least 2. |
