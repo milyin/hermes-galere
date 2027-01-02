@@ -32,7 +32,6 @@ from . import (
     profiles,
     prompts,
     protocol,
-    quota,
     reassessment,
     reports,
     roadmap,
@@ -57,6 +56,7 @@ from .github import (
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .prompt_templates import diagnostic
+from .quota import latest as latest_quota
 from .scheduler import Scheduler, complete
 from .store import Error
 
@@ -790,7 +790,7 @@ def _codex_quota(store):
 
 def _sample(scheduler):
     with scheduler.store.transaction(read=True) as tx:
-        previous = quota.latest(tx)
+        previous = latest_quota(tx)
         limits = settings(tx)
     started = scheduler.store.now()
     if previous and previous.started is not None and started < previous.schedule(limits)["next_check_at"]:
