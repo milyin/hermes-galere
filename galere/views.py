@@ -525,6 +525,21 @@ def stats(tx, project="", start=None, end=None):
     end = tx.at if end is None else float(end)
     if not start < end:
         raise Error("Choose a valid time range")
+    limits = settings(tx)
+    current = quota.latest(tx) if end >= tx.at else None
+    page = {
+        "start": start,
+        "end": end,
+        "now": tx.at,
+        "codex_schedule": current.schedule(limits) if current else None,
+        "jobs": tx.all(
+            "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
+        ),
+    }
+    if start >= tx.at:
+        # Now belongs to the current page. Open cards, active runs and the
+        # latest sample must not appear as observations on the next page.
+        return dict(page, lanes=[], timeline=[], occurrences=[], validation=[], usage=[], samples=[])
     runs = tx.all(
         f"""SELECT {RUN_FIELDS} FROM runs WHERE (?='' OR project=?) AND start<=?
             AND (finish IS NULL OR finish>=?) ORDER BY start,rowid""",
@@ -636,20 +651,12 @@ def stats(tx, project="", start=None, end=None):
         row["to"] = min(end, finish)
         row["working"] = totals[row["id"]]
         row["waiting"] = max(0, row["to"] - row["from"] - row["working"])
-    limits = settings(tx)
-    current = quota.latest(tx) if start <= tx.at <= end else None
     return {
-        "start": start,
-        "end": end,
-        "now": tx.at,
-        "codex_schedule": current.schedule(limits) if current else None,
+        **page,
         "lanes": lanes,
         "timeline": sorted(timeline, key=lambda x: x["at"]),
         "occurrences": occurrences,
         "validation": validation_failures(tx, project, start, end),
-        "jobs": tx.all(
-            "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
-        ),
         "usage": [
             {"project": p, "worker": w, "tokens": None, "token_status": None, **v}
             for (p, w), v in usage.items()
