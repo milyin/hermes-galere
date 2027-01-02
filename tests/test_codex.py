@@ -554,6 +554,40 @@ def test_offset_intake_keeps_its_own_recheck_interval(tmp_path, monkeypatch, acc
     assert len([r for r in data["timeline"] if r["kind"] == "refusal"]) == 3
 
 
+@pytest.mark.parametrize("inherited", [True, False])
+def test_login_refresh_preserves_only_the_automatic_quota_wait(tmp_path, monkeypatch, inherited):
+    lab, poll = quota_lab(tmp_path, monkeypatch, scan="* * * * *")
+    folder = tmp_path / "profiles" / lab.profile["name"]
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(staff_models.profiles, "is_managed", lambda *args: True)
+    login = (tmp_path if inherited else folder) / "auth.json"
+    login.write_text("{}")
+    poll.return_value = codex.Quota({"primary": dict(remaining=0, minutes=300, resets_at=lab.now() + 3600)})
+    profile = Mock(return_value=poll.return_value)
+    monkeypatch.setattr(staff_models, "codex_quota", profile)
+    runtime.pulse(lab.store)
+    assert profile.call_count == 1
+
+    # Hermes can replace the login file without a profile or provider edit.
+    replacement = login.with_suffix(".tmp")
+    replacement.write_text("{}")
+    replacement.replace(login)
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert profile.call_count == 1
+    lab.t += 1
+    assert not lab.engine.now(lab.project, "scan")
+    assert profile.call_count == 2
+    (folder / "config.yaml").write_text("{}")
+    lab.t += 59
+    runtime.pulse(lab.store)
+    assert profile.call_count == 3
+    login.unlink()
+    lab.t += 60
+    runtime.pulse(lab.store)
+    assert profile.call_count == 4 and not lab.pending
+
+
 def test_sparse_polls_keep_profile_and_cli_limits_together(tmp_path, monkeypatch):
     lab, poll = quota_lab(tmp_path, monkeypatch, scan="* * * * *")
     short = dict(remaining=99, minutes=100, resets_at=lab.now() + 5400)

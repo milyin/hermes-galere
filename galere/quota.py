@@ -121,9 +121,11 @@ def deferred(tx, limits):
 
 
 def _selection(route, limits):
-    # Retain only file metadata and the provider setting. Never persist an
-    # account ID or assume two profiles use the same subscription.
-    return encode([route.provider, route.revision, limits["codex_allowance_percent"]])
+    # Hermes routinely rewrites auth.json. Keep a denial across refreshes,
+    # but reconsider it if a login appears or disappears. Admission still
+    # compares the entire route, including login revisions, before a start.
+    logins = [stamp is not None for stamp in route.login_revision]
+    return encode([route.provider, route.settings_revision, logins, limits["codex_allowance_percent"]])
 
 
 def defer_profile(tx, project, route, limits, pickup):

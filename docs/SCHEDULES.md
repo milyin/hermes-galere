@@ -75,7 +75,9 @@ Set **Codex quota recheck (minutes)** under **Settings → System** to change th
 
 When usage reaches the line, Galère calculates the earliest time **all** measured windows would allow another start at the current usage. Equality still means wait. An exhausted window must reset. The gateway checks again on its first pass at or after the expected pickup or the next regular check, whichever comes first. Each reading can move the estimate, including when another application uses the account. While waiting, Galère keeps cards queued without recording the same refusal every minute.
 
-Scheduled Staff also check the managed Hermes profile when due. Each blocked profile waits for its own expected pickup or recheck interval, whichever comes first. With a 10-minute intake schedule and a 15-minute quota interval, the next scan skips the check and the one after that can check again. An earlier pickup, a profile change or **Run now** can trigger a sooner check. Galère can read the CLI on demand to compare live accounts. Quota checks do not start a model turn.
+Scheduled Staff also check the managed Hermes profile when due. Each blocked profile waits for its own expected pickup or recheck interval, whichever comes first. With a 10-minute intake schedule and a 15-minute quota interval, the next scan skips the check and the one after that can check again.
+
+A change to profile settings or adding or removing a login file triggers a fresh check when due. Routine login refreshes and CLI polls leave a blocked profile’s wait in place. If you switch accounts within an existing login file, use **Run now** for an immediate check. Galère can read the CLI on demand to compare live accounts. Quota checks do not start a model turn.
 
 To leave time for health checks before Hermes stops the scheduler process, Galère starts routine profile checks during the first minute of each scheduler pass. If several checks are slow, the remaining schedules stay due. Galère considers them oldest first on the next pass, using the usual rules for missed occurrences.
 
